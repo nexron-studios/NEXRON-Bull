@@ -1722,7 +1722,7 @@ export default {
     stale_agentd: {
       label: 'Hintergrund-Dienst',
       title: 'Hintergrund-Dienst ist veraltet',
-      sub: 'Neue Fixes wirken erst, wenn du alle Chats schließt und Bull neu startest.'
+      sub: 'Neue Fixes wirken erst, wenn alle Chats fertig sind und Bull eine halbe Minute zu war.'
     }
   },
   errors: {

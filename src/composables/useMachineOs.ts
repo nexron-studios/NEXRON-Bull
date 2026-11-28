@@ -1,10 +1,7 @@
 import { useQuery } from '@tanstack/vue-query'
-import { agentdService, type Machine } from '@/api/services/agentd.service'
+import { HELLO_TIMEOUT_MS, agentdService, type Machine } from '@/api/services/agentd.service'
 import { useMachineEntries } from '@/composables/useAgentdCatalog'
 import { machineOsList, type MachineOs } from '@/types/machine.type'
-
-/** An agentd from before `hello` carried its request id never answers it; give up early. */
-const HELLO_TIMEOUT_MS = 15 * 1000
 
 /**
  * The system each machine runs: this computer's from its agentd (in a browser that is the

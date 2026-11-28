@@ -7,6 +7,9 @@ import type { AgentdEvent, AgentdRequest } from '@/types/agentd.type'
 
 export { AgentdDisconnectedError, AgentdTimeoutError, type Machine }
 
+/** An agentd from before `hello` carried its request id never answers it; give up early. */
+export const HELLO_TIMEOUT_MS = 15 * 1000
+
 type Listener = (event: AgentdEvent) => void
 
 /** Chosen once: a page never moves between the app window and a browser. */

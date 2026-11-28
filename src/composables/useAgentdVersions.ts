@@ -1,9 +1,7 @@
 import { computed } from 'vue'
-import { agentdService, type Machine } from '@/api/services/agentd.service'
+import { HELLO_TIMEOUT_MS, agentdService, type Machine } from '@/api/services/agentd.service'
 import { usePerMachineQueries } from '@/composables/usePerMachineQueries'
 
-/** An agentd from before `hello` carried its request id never answers it; give up early. */
-const HELLO_TIMEOUT_MS = 15 * 1000
 /** The version only changes with a deploy. */
 const HELLO_STALE_TIME_MS = 5 * 60 * 1000
 

@@ -1684,7 +1684,7 @@ export default {
     stale_agentd: {
       label: 'Background service',
       title: 'Background service is out of date',
-      sub: 'New fixes only apply once you close all chats and restart Bull.'
+      sub: 'New fixes only apply once every chat is done and Bull was closed for half a minute.'
     }
   },
   errors: {

@@ -84,7 +84,9 @@ fn runs_a_session_end_to_end() {
     let hello = agentd.expect(|e| e["type"] == "hello");
     assert_eq!((hello["id"].as_u64(), hello["version"].as_str()), (Some(1), Some("0.1.0")));
     assert_eq!(hello["build"].as_str(), Some(env!("AGENTD_BUILD")));
-    assert_eq!(env!("AGENTD_BUILD").len(), 16);
+    let (changed_at, hash) = env!("AGENTD_BUILD").split_once('.').expect("build is <seconds>.<hash>");
+    assert!(changed_at.parse::<u64>().is_ok_and(|seconds| seconds > 0));
+    assert_eq!(hash.len(), 16);
 
     agentd.send(json!({ "id": 2, "op": "start", "tab": "t1", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
     let started = agentd.expect(|e| e["type"] == "started");

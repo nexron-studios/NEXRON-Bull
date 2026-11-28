@@ -1,7 +1,6 @@
 import { computed, type Ref } from 'vue'
 import { useImageRefFormat } from '@/composables/useImageRefFormat'
 import type { PendingImage } from '@/utils/content'
-import { isSpaceKey } from '@/utils/dictation'
 import {
   imageRefAt,
   insertImageRefs,
@@ -86,10 +85,16 @@ export const useImageReferences = (draft: Ref<string>, images: Ref<PendingImage[
     if (ref) field.setSelectionRange(ref.start, ref.end)
   }
 
-  /** Space right behind a reference's own space is swallowed, so the prompt keeps one. */
+  /**
+   * Space right behind a chip's own space is swallowed, so the prompt keeps one. Shift counts as
+   * typing too: it is often already down for the next word's capital.
+   */
   const skipDoubleSpace = (event: KeyboardEvent, field: HTMLTextAreaElement) => {
-    if (!isSpaceKey(event) || field.selectionStart !== field.selectionEnd) return
-    if (isSpaceAfterImageRef(draft.value, refs.value, field.selectionStart)) event.preventDefault()
+    if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return
+    if (field.selectionStart !== field.selectionEnd) return
+    if (isSpaceAfterImageRef(draft.value, highlights.value, field.selectionStart)) {
+      event.preventDefault()
+    }
   }
 
   return { format, highlights, follow, insert, selectWhole, skipDoubleSpace }

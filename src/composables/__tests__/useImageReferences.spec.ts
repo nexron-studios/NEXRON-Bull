@@ -125,22 +125,30 @@ describe('useImageReferences', () => {
   })
 
   describe('skipDoubleSpace', () => {
-    const spaceAt = (text: string, caret: number) => {
+    const spaceAt = (text: string, caret: number, init: KeyboardEventInit = {}) => {
       const { references } = setup(text, [shot])
       const field = document.createElement('textarea')
       field.value = text
       field.setSelectionRange(caret, caret)
-      const event = new KeyboardEvent('keydown', { key: ' ', cancelable: true })
+      const event = new KeyboardEvent('keydown', { key: ' ', cancelable: true, ...init })
       references.skipDoubleSpace(event, field)
       return event.defaultPrevented
     }
 
-    it('should swallow a space typed behind the space after a reference', () => {
-      expect(spaceAt('[Bild 1 (shot.png)] ', 20)).toBe(true)
+    it('should swallow a space typed behind the space after a chip', () => {
+      expect(spaceAt(unbroken('[Bild 1 (shot.png)] '), 20)).toBe(true)
+    })
+
+    it('should swallow it with Shift held for the next capital too', () => {
+      expect(spaceAt(unbroken('[Bild 1 (shot.png)] '), 20, { shiftKey: true })).toBe(true)
+    })
+
+    it('should type the space behind a reference written with plain spaces, as it has no chip', () => {
+      expect(spaceAt('[Bild 1 (shot.png)] ', 20)).toBe(false)
     })
 
     it('should type a space anywhere else', () => {
-      expect(spaceAt('see [Bild 1 (shot.png)] now', 27)).toBe(false)
+      expect(spaceAt(unbroken('see [Bild 1 (shot.png)] now'), 27)).toBe(false)
     })
   })
 })

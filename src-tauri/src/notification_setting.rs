@@ -6,6 +6,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::installed_app::is_build_dir;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 // Only Windows answers with more than `Unknown`.
@@ -27,8 +29,7 @@ const POWERSHELL_APP_ID: &str =
 /// The plugin keeps this rule private (`desktop.rs` in tauri-plugin-notification 2.8), so it is
 /// repeated here; check it again when the plugin moves to a new minor version.
 fn toast_app_id<'a>(exe_dir: &Path, identifier: &'a str) -> &'a str {
-    let is_build_dir = exe_dir.ends_with("target/debug") || exe_dir.ends_with("target/release");
-    if is_build_dir {
+    if is_build_dir(exe_dir) {
         POWERSHELL_APP_ID
     } else {
         identifier

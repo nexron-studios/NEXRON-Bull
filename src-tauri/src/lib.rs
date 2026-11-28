@@ -4,6 +4,7 @@ mod connections;
 mod dictation;
 mod dictation_screen;
 mod dictation_session;
+mod installed_app;
 mod local_agentd;
 mod machine_install;
 mod machine_os;
@@ -61,6 +62,7 @@ pub fn run() {
             machine_setup::test_machine,
             ssh_config::machine_host_name,
             machine_install::install_agentd,
+            installed_app::is_installed_app_running,
             notification_quiet::notification_quiet,
             notification_setting::notification_setting,
             terminal::terminal_shells,

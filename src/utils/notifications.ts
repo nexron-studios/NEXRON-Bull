@@ -204,20 +204,25 @@ export interface DeliveryContext {
   isFocused: boolean
   canUseOs: boolean
   background: NotifyDelivery
+  /** A dev build beside the installed Bull, which tells of the same chats */
+  isInstalledAppTelling: boolean
 }
 
 /**
  * Where to tell it: never for the tab the user is looking at. An unfocused window gets what the
  * user picked for the background; without system notifications that is an in-app toast, which is
- * waiting when the user comes back.
+ * waiting when the user comes back. A dev build in the background leaves it to the installed Bull
+ * beside it, sound included, so the same chat is not told twice (Jonas, 28.11.2026).
  */
 export const deliveryOf = ({
   tabId,
   activeId,
   isFocused,
   canUseOs,
-  background
+  background,
+  isInstalledAppTelling
 }: DeliveryContext): NotifyDelivery | null => {
+  if (!isFocused && isInstalledAppTelling) return null
   if (!isFocused) return background === 'os' && canUseOs ? 'os' : 'toast'
   return tabId !== null && tabId === activeId ? null : 'toast'
 }

@@ -10,6 +10,7 @@ import { useQuota } from '@/composables/useQuota'
 import { handleError } from '@/lib/error'
 import {
   canShowOsNotification,
+  isInstalledAppRunning,
   focusWindow,
   readSystemQuiet,
   isWindowFocused,
@@ -115,10 +116,11 @@ export const useTabNotifications = () => {
   }
 
   const deliver = async ({ tabId, title, body, sound }: Message): Promise<boolean> => {
-    const [canUseOs, isFocused, quiet] = await Promise.all([
+    const [canUseOs, isFocused, quiet, isInstalledAppTelling] = await Promise.all([
       canShowOsNotification(),
       isWindowFocused(),
-      readSystemQuiet()
+      readSystemQuiet(),
+      isInstalledAppRunning()
     ])
     const { background, hasSound, sounds } = settings.value
     const delivery = deliveryOf({
@@ -126,7 +128,8 @@ export const useTabNotifications = () => {
       activeId: activeId.value,
       isFocused,
       canUseOs,
-      background
+      background,
+      isInstalledAppTelling
     })
     if (!delivery) return false
     // Under "Do not disturb" no sound at all, not even the system's fallback below.

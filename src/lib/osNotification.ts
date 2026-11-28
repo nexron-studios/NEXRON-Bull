@@ -52,6 +52,21 @@ export const readSystemQuiet = async (): Promise<SystemQuiet> => {
   }
 }
 
+/**
+ * Whether this is a dev build with the installed Bull running beside it (Windows only); then the
+ * installed app tells of the chats both windows show. Asked before every notification, as the
+ * installed app comes and goes; a failed ask counts as no, so nothing goes missing.
+ */
+export const isInstalledAppRunning = async (): Promise<boolean> => {
+  if (!isTauri()) return false
+  try {
+    return await invoke<boolean>('is_installed_app_running')
+  } catch (error) {
+    console.warn('notifications.installed_app_failed', { error })
+    return false
+  }
+}
+
 /** Whether the system shows Bull's notifications; asks Windows itself, not only the plugin. */
 export const readOsPermission = async (): Promise<OsPermission> => {
   if (!hasOsNotifications()) return 'unavailable'

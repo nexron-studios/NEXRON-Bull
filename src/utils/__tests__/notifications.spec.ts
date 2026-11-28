@@ -218,11 +218,20 @@ describe('deliveryOf', () => {
     isFocused: true,
     canUseOs: true,
     background: 'os',
+    isInstalledAppTelling: false,
     ...fields
   })
 
   it('should use the system while the window is not focused', () => {
     expect(deliveryOf(context({ isFocused: false }))).toBe('os')
+  })
+
+  it('should leave a background dev build quiet while the installed app tells', () => {
+    expect(deliveryOf(context({ isFocused: false, isInstalledAppTelling: true }))).toBeNull()
+  })
+
+  it('should still toast in a focused dev build beside the installed app', () => {
+    expect(deliveryOf(context({ activeId: 't2', isInstalledAppTelling: true }))).toBe('toast')
   })
 
   it('should fall back to a toast when system notifications are unavailable', () => {

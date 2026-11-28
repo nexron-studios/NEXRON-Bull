@@ -1,4 +1,5 @@
 import { nextTick } from 'vue'
+import { cssDurationMsOf } from '@/utils/motion'
 import { ROUTE_TRANSITION_ATTRIBUTE } from '@/utils/viewTransitions'
 
 /** On `<html>` while a column glides to its new width; only then do columns transition it. */
@@ -11,7 +12,7 @@ const GLIDE_MS_FALLBACK = 410
 let releaseTimer: ReturnType<typeof setTimeout> | undefined
 
 const glideMsOf = (root: HTMLElement) =>
-  Number.parseFloat(getComputedStyle(root).getPropertyValue('--duration-spring-smooth')) ||
+  cssDurationMsOf(getComputedStyle(root).getPropertyValue('--duration-spring-smooth')) ??
   GLIDE_MS_FALLBACK
 
 /**

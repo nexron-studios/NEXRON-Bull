@@ -32,6 +32,20 @@ export const isAnimatedOnArrival = (item: StreamItem): boolean => {
   return item.kind !== 'message' || item.message.role !== 'assistant'
 }
 
+const CSS_DURATION_PATTERN = /^(\d*\.?\d+)(ms|s)$/i
+const MS_PER_SECOND = 1000
+
+/**
+ * A CSS duration token (`410ms`, `.41s`) in ms; null when it is no duration. The build's CSS
+ * minifier writes `410ms` as `.41s`, so reading only the number gave 0.41 ms in a release.
+ */
+export const cssDurationMsOf = (raw: string): number | null => {
+  const match = CSS_DURATION_PATTERN.exec(raw.trim())
+  if (!match) return null
+  const value = Number(match[1])
+  return match[2].toLowerCase() === 's' ? value * MS_PER_SECOND : value
+}
+
 /** Where a segmented control's marker sits: offset and width inside its group, in px. */
 export interface MarkerBox {
   x: number

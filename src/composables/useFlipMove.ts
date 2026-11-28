@@ -1,5 +1,6 @@
 import { nextTick, watch, type Ref, type WatchSource } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
+import { cssDurationMsOf } from '@/utils/motion'
 
 /** Fallbacks only: the spring lives in motion.css as `--ease-spring-smooth`. */
 const MOVE_MS_FALLBACK = 280
@@ -50,7 +51,7 @@ export const useFlipMove = (
       await nextTick()
       const style = getComputedStyle(el)
       const duration =
-        Number.parseFloat(style.getPropertyValue('--duration-spring-smooth')) || MOVE_MS_FALLBACK
+        cssDurationMsOf(style.getPropertyValue('--duration-spring-smooth')) ?? MOVE_MS_FALLBACK
       const easing = style.getPropertyValue('--ease-spring-smooth').trim() || MOVE_EASING_FALLBACK
       for (const [key, item] of itemsOf(el)) {
         const from = before.get(key)

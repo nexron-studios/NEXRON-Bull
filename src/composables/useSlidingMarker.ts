@@ -1,6 +1,12 @@
 import { nextTick, onMounted, ref, shallowRef, watch, type Ref, type WatchSource } from 'vue'
 import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
-import { isSameMarkerBox, layoutLeftOf, markerGlideOf, type MarkerBox } from '@/utils/motion'
+import {
+  cssDurationMsOf,
+  isSameMarkerBox,
+  layoutLeftOf,
+  markerGlideOf,
+  type MarkerBox
+} from '@/utils/motion'
 
 /** Fallbacks only: the spring lives in motion.css as `--ease-spring-smooth`. */
 const GLIDE_MS_FALLBACK = 280
@@ -83,7 +89,7 @@ export const useSlidingMarker = (
     if (!keyframes) return
     const style = getComputedStyle(marker.value)
     const duration =
-      Number.parseFloat(style.getPropertyValue('--duration-spring-smooth')) || GLIDE_MS_FALLBACK
+      cssDurationMsOf(style.getPropertyValue('--duration-spring-smooth')) ?? GLIDE_MS_FALLBACK
     const easing = style.getPropertyValue('--ease-spring-smooth').trim() || GLIDE_EASING_FALLBACK
     running = marker.value.animate(keyframes, { duration, easing })
   }

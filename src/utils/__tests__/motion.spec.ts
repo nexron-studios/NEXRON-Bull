@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   appendedKeys,
+  cssDurationMsOf,
   isAnimatedOnArrival,
   isSameMarkerBox,
   layoutLeftOf,
@@ -140,5 +141,19 @@ describe('springStepOf', () => {
 
   it('should stay put for a step of no time', () => {
     expect(springStepOf({ offset: -40, velocity: 120 }, 0)).toEqual({ offset: -40, velocity: 120 })
+  })
+})
+
+describe('cssDurationMsOf', () => {
+  it('should read a duration written in milliseconds', () => {
+    expect(cssDurationMsOf('410ms')).toBe(410)
+  })
+
+  it('should read the seconds the minified build writes', () => {
+    expect(cssDurationMsOf(' .41s')).toBe(410)
+  })
+
+  it('should return null for a value that is no duration', () => {
+    expect(cssDurationMsOf('')).toBeNull()
   })
 })

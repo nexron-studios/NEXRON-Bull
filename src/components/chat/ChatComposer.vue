@@ -227,7 +227,10 @@ const handleKeydown = (event: KeyboardEvent) => {
   if (event.isComposing || dictation.handleKeydown(event)) return
   if (menu.handleKey(event) || handleShellKey(event)) return
   const textarea = field.value?.field
-  if (textarea) references.selectWhole(event, textarea)
+  if (textarea) {
+    references.selectWhole(event, textarea)
+    references.skipDoubleSpace(event, textarea)
+  }
   if (textarea && history.handleKey(event, textarea)) return
   if (event.key !== 'Enter' || event.shiftKey) return
   event.preventDefault()

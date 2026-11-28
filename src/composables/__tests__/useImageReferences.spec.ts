@@ -123,4 +123,24 @@ describe('useImageReferences', () => {
     references.selectWhole(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true }), field)
     expect([field.selectionStart, field.selectionEnd]).toEqual([23, 23])
   })
+
+  describe('skipDoubleSpace', () => {
+    const spaceAt = (text: string, caret: number) => {
+      const { references } = setup(text, [shot])
+      const field = document.createElement('textarea')
+      field.value = text
+      field.setSelectionRange(caret, caret)
+      const event = new KeyboardEvent('keydown', { key: ' ', cancelable: true })
+      references.skipDoubleSpace(event, field)
+      return event.defaultPrevented
+    }
+
+    it('should swallow a space typed behind the space after a reference', () => {
+      expect(spaceAt('[Bild 1 (shot.png)] ', 20)).toBe(true)
+    })
+
+    it('should type a space anywhere else', () => {
+      expect(spaceAt('see [Bild 1 (shot.png)] now', 27)).toBe(false)
+    })
+  })
 })

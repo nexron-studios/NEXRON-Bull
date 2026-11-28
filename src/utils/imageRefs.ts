@@ -171,6 +171,18 @@ export const insertImageRefs = (
   return { text: head + inserted + tail, caret: head.length + inserted.length }
 }
 
+/**
+ * Whether a space typed at `caret` would double the one `insertImageRefs` put behind a reference.
+ * Next to the chip that space hardly shows, so people type their own and sent prompts read
+ * "[Bild 1 (…)]  text". A space in front of another space is someone's own and stays.
+ */
+export const isSpaceAfterImageRef = (
+  text: string,
+  refs: readonly ImageRef[],
+  caret: number
+): boolean =>
+  text[caret - 1] === ' ' && text[caret] !== ' ' && refs.some((ref) => ref.end === caret - 1)
+
 export const deleteDirectionList = ['backward', 'forward'] as const
 export type DeleteDirection = (typeof deleteDirectionList)[number]
 

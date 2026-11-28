@@ -1,9 +1,11 @@
 import { computed, type Ref } from 'vue'
 import { useImageRefFormat } from '@/composables/useImageRefFormat'
 import type { PendingImage } from '@/utils/content'
+import { isSpaceKey } from '@/utils/dictation'
 import {
   imageRefAt,
   insertImageRefs,
+  isSpaceAfterImageRef,
   remapImageRefs,
   validImageRefsOf,
   type DeleteDirection,
@@ -84,5 +86,11 @@ export const useImageReferences = (draft: Ref<string>, images: Ref<PendingImage[
     if (ref) field.setSelectionRange(ref.start, ref.end)
   }
 
-  return { format, highlights, follow, insert, selectWhole }
+  /** Space right behind a reference's own space is swallowed, so the prompt keeps one. */
+  const skipDoubleSpace = (event: KeyboardEvent, field: HTMLTextAreaElement) => {
+    if (!isSpaceKey(event) || field.selectionStart !== field.selectionEnd) return
+    if (isSpaceAfterImageRef(draft.value, refs.value, field.selectionStart)) event.preventDefault()
+  }
+
+  return { format, highlights, follow, insert, selectWhole, skipDoubleSpace }
 }

@@ -6,6 +6,7 @@ import {
   imageRefNumberAt,
   imageRefsOf,
   insertImageRefs,
+  isSpaceAfterImageRef,
   remapImageRefs,
   sentImageRefHighlightsOf,
   validImageRefsOf,
@@ -132,6 +133,29 @@ describe('insertImageRefs', () => {
       text: 'see [A] here',
       caret: 7
     })
+  })
+})
+
+describe('isSpaceAfterImageRef', () => {
+  const text = 'a [Bild 1 (x.png)] b'
+  const refs = imageRefsOf(text, FORMAT)
+
+  it('should be true right behind the space that follows a reference', () => {
+    expect(isSpaceAfterImageRef(text, refs, 19)).toBe(true)
+  })
+
+  it('should be false right behind the reference itself', () => {
+    expect(isSpaceAfterImageRef(text, refs, 18)).toBe(false)
+  })
+
+  it('should be false when another space follows, as that one is typed on purpose', () => {
+    expect(
+      isSpaceAfterImageRef('[Bild 1 (x.png)]  b', imageRefsOf('[Bild 1 (x.png)]  b', FORMAT), 17)
+    ).toBe(false)
+  })
+
+  it('should be false behind a space that follows plain text', () => {
+    expect(isSpaceAfterImageRef('see you', [], 4)).toBe(false)
   })
 })
 

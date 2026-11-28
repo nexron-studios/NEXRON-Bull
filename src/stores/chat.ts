@@ -550,6 +550,12 @@ export const useChatStore = defineStore(
       if (prompt) send(id, prompt.text, prompt.images, 'intoTurn')
     }
 
+    /** Ctrl/Cmd+Enter: every held message goes into the turn, oldest first; slash commands wait. */
+    const sendAllHeldNow = (id: string) => {
+      for (const prompt of useHeldPromptsStore().heldOf(id))
+        if (!parseSlashInput(prompt.text)) sendHeldNow(id, prompt.id)
+    }
+
     const dispatch = (id: string, text: string, images: PendingImage[]) => {
       const tab = tabOf(id)
       if (!tab) return
@@ -968,6 +974,7 @@ export const useChatStore = defineStore(
       send,
       sendCommand,
       sendHeldNow,
+      sendAllHeldNow,
       isSteering,
       ensureStarted,
       askClaude,

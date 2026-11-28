@@ -212,10 +212,12 @@ const handleKeydown = (event: KeyboardEvent) => {
   if (textarea && history.handleKey(event, textarea)) return
   if (event.key !== 'Enter' || event.shiftKey) return
   event.preventDefault()
-  // While Claude works, Enter queues for the turn's end and Ctrl/Cmd+Enter sends into the turn.
+  // While Claude works, Enter queues for the turn's end and Ctrl/Cmd+Enter sends into the turn:
+  // the held messages first, in the order they were written, then the draft.
   // During an approval the turn is blocked: a quick Ctrl+Enter there is mostly meant for the card,
   // so it waits too; the queue's own button still sends it in on purpose.
   const isIntoTurn = isSendShortcut(event) && tab.status !== 'asking'
+  if (isIntoTurn && !isShell.value) chat.sendAllHeldNow(tab.id)
   submit(isIntoTurn ? 'intoTurn' : 'afterTurn')
 }
 
@@ -262,6 +264,7 @@ defineExpose({ addFiles: attachFiles, fill, focus: focusField, quote, handOver, 
     <ChatComposerQueue
       v-if="heldPrompts.length"
       :prompts="heldPrompts"
+      :can-send-by-key="tab.status !== 'asking'"
       @edit="editHeld"
       @remove="held.release(tab.id, $event)"
       @send-now="chat.sendHeldNow(tab.id, $event)"

@@ -17,8 +17,9 @@ import { textPiecesOf } from '@/utils/textPieces'
 
 // Figma 30: what was sent while Claude works or waits for a decision, numbered above the composer
 // until the turn ends. Each one can go into the running turn at once, as Ctrl/Cmd+Enter does for
-// the draft; a slash command cannot, Claude runs it only as a turn of its own.
-defineProps<{ prompts: HeldPrompt[] }>()
+// the draft; a slash command cannot, Claude runs it only as a turn of its own. During an approval
+// the shortcut waits too (`ChatComposer`), so its hint goes; the buttons still send.
+const { canSendByKey = true } = defineProps<{ prompts: HeldPrompt[]; canSendByKey?: boolean }>()
 const emit = defineEmits<{ edit: [id: string]; remove: [id: string]; sendNow: [id: string] }>()
 
 const { t } = useI18n()
@@ -56,6 +57,7 @@ const openPreview = (prompt: HeldPrompt, n: number) => {
       <Clock class="size-3.5 shrink-0" aria-hidden="true" />
       <p class="min-w-0 flex-1 truncate">{{ t('prompt_input.queue_title') }}</p>
       <i18n-t
+        v-if="canSendByKey"
         keypath="prompt_input.queue_into_turn_hint"
         tag="p"
         scope="global"

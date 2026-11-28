@@ -109,6 +109,14 @@ const handleKeydown = (event: KeyboardEvent) => {
     void apply('send')
     return
   }
+  // Esc closes the preview at once, before Reka hands it to the newest layer: with the pointer
+  // resting on a tool, that is the tool's tooltip, and Esc only hid the hint. A note being written
+  // stops its Esc on the way here, to cancel the note instead.
+  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+    event.preventDefault()
+    setOpen(false)
+    return
+  }
   // The comment field keeps its own keys: text undo, and arrows that move the caret.
   if (isTextField(event.target)) return
   if (isMarking.value && handleMarkKey(event)) return

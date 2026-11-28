@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VueWrapper } from '@vue/test-utils'
 import ChatImageLightbox from '../ChatImageLightbox.vue'
 import i18n from '@/i18n'
@@ -50,7 +50,19 @@ const mountLightbox = () => {
 }
 
 describe('ChatImageLightbox', () => {
+  // An open tooltip measures its content; jsdom has no ResizeObserver.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = () => {}
+        unobserve = () => {}
+        disconnect = () => {}
+      }
+    )
+  })
   afterEach(() => {
+    vi.unstubAllGlobals()
     mounted?.unmount()
     mounted = null
   })
@@ -72,6 +84,18 @@ describe('ChatImageLightbox', () => {
     await flushPromises()
 
     pressEscape(document.activeElement ?? document.body)
+    await flushPromises()
+
+    expect(isOpen.value).toBe(false)
+  })
+
+  it('should close on Esc from the page while a tooltip opened after it', async () => {
+    const { isOpen, isTooltipOpen } = mountLightbox()
+    await flushPromises()
+    isTooltipOpen.value = true
+    await flushPromises()
+
+    pressEscape(document.body)
     await flushPromises()
 
     expect(isOpen.value).toBe(false)

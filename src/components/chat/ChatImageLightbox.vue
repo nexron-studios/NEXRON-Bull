@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import ChatLightboxHeader from '@/components/chat/ChatLightboxHeader.vue'
 import ChatLightboxPhoneBar from '@/components/chat/ChatLightboxPhoneBar.vue'
@@ -109,14 +110,6 @@ const handleKeydown = (event: KeyboardEvent) => {
     void apply('send')
     return
   }
-  // Esc closes the preview at once, before Reka hands it to the newest layer: with the pointer
-  // resting on a tool, that is the tool's tooltip, and Esc only hid the hint. A note being written
-  // stops its Esc on the way here, to cancel the note instead.
-  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
-    event.preventDefault()
-    setOpen(false)
-    return
-  }
   // The comment field keeps its own keys: text undo, and arrows that move the caret.
   if (isTextField(event.target)) return
   if (isMarking.value && handleMarkKey(event)) return
@@ -127,6 +120,16 @@ const handleKeydown = (event: KeyboardEvent) => {
   event.preventDefault()
   step(delta)
 }
+
+// Esc closes the preview at once, before Reka hands it to the newest layer: with the pointer
+// resting on a tool, that is the tool's tooltip, and Esc only hid the hint. On the window, as focus
+// drops to the page once a note closes. A note being written stops its Esc before it gets here, to
+// cancel the note instead. A held key repeats: that is no second answer to the unsaved-marks warning.
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (!isOpen.value || event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+  event.preventDefault()
+  if (!event.repeat) setOpen(false)
+})
 
 // A marked copy marked again numbers on after what is painted into it already, and its notes
 // from earlier rounds come along to change.

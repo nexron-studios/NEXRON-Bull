@@ -13,7 +13,6 @@ import {
   withSeen,
   withUnseen
 } from '../finishOrder'
-import { shownStatusOf } from '../shownStatus'
 import type { ChatMessage } from '@/types/agentd.type'
 
 const tab = (id: string, fields: Partial<ChatTabState> = {}): ChatTabState => ({
@@ -93,7 +92,19 @@ describe('tabFinishOrderOf', () => {
     const held = withTurnClock({ ...asked, status: 'idle', backgroundTasks: agents }, 4000)
     const other = tab('other', { status: 'idle', finishedAt: 1000 })
 
-    expect([shownStatusOf(held), tabFinishOrderOf([held, other])]).toEqual(['working', ['other']])
+    expect(tabFinishOrderOf([held, other])).toEqual(['other'])
+  })
+
+  it('should skip an unseen chat while its background agent still runs', () => {
+    const agents = {
+      active: [{ id: 'a7f', description: 'Check the release', kind: 'agent' as const }],
+      at: 3500,
+      agentsSince: 3500
+    }
+    const held = tab('held', { status: 'idle', unseenAt: 3000, backgroundTasks: agents })
+    const other = tab('other', { status: 'idle', finishedAt: 1000 })
+
+    expect(tabFinishOrderOf([held, other])).toEqual(['other'])
   })
 })
 

@@ -1,6 +1,6 @@
 import type { Block, ChatMessage } from '@/types/agentd.type'
 import type { ChatTabState } from '@/utils/chatTab'
-import { shownStatusOf } from '@/utils/shownStatus'
+import { isHeldByAgentsOf, shownStatusOf } from '@/utils/shownStatus'
 
 type TextBlock = Extract<Block, { type: 'text' }>
 const isText = (block: Block): block is TextBlock => block.type === 'text'
@@ -43,15 +43,18 @@ export const finishRanksOf = (tabs: RankedTab[]): Map<string, number> =>
   ranksOf(finishOrderOf(tabs))
 
 /**
- * When the tab's last turn ended, seen or not. A seen tab counts only while it shows as ready: a
- * turn that crashed, a dropped connection or an answer a background agent holds leaves
- * `finishedAt` from the turn before, and the pause icon or the spinner matters more then. A tab
- * restored after a restart knows only its unseen finish: `finishedAt` is not saved, and Claude is
- * not running there until the next prompt anyway.
+ * When the tab's last turn ended, seen or not. A tab that shows as running counts not at all, seen
+ * or not: its spinner matters more than a number (an answer a background agent holds keeps
+ * `unseenAt` and `finishedAt` from before). A seen tab counts only while it is ready: a turn
+ * that crashed or a dropped connection leaves `finishedAt` from the turn before, and the pause
+ * icon matters more then. A tab restored after a restart knows only its unseen finish:
+ * `finishedAt` is not saved, and Claude is not running there until the next prompt anyway.
  */
 const lastFinishOf = (tab: ChatTabState): number | null => {
+  // The hold check first: it is cheap, `shownStatusOf` parses the last answer's callouts.
+  if (isHeldByAgentsOf(tab) && shownStatusOf(tab) === 'working') return null
   if (tab.unseenAt !== null) return tab.unseenAt
-  return shownStatusOf(tab) === 'idle' && tab.turn === null ? tab.finishedAt : null
+  return tab.status === 'idle' && tab.turn === null ? tab.finishedAt : null
 }
 
 /**

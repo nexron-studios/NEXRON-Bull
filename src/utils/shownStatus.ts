@@ -11,9 +11,12 @@ import { backgroundAgentsOf, type ChatTabState, type TabStatus } from '@/utils/c
 export const shownStatusOf = (tab: ChatTabState): TabStatus => {
   if (tab.status !== 'idle' || tab.notice !== null || openQuestionOf(tab) !== null)
     return tab.status
-  const isHeld = backgroundAgentsOf(tab).length > 0 || tab.finishHold?.kind === 'agents'
-  return isHeld ? 'working' : 'idle'
+  return isHeldByAgentsOf(tab) ? 'working' : 'idle'
 }
+
+/** A background agent runs, or its end still waits for Claude's reply. Cheap: no callout parsing. */
+export const isHeldByAgentsOf = (tab: ChatTabState): boolean =>
+  backgroundAgentsOf(tab).length > 0 || tab.finishHold?.kind === 'agents'
 
 /**
  * The tab as lists show it: with its background agents as work, and during a move to another

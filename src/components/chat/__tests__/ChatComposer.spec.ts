@@ -109,15 +109,40 @@ describe('ChatComposer', () => {
     expect([sentTexts(), heldTexts()]).toEqual([['and check light mode', 'then the phone'], []])
   })
 
-  it('should keep a held slash command waiting on Ctrl+Enter', async () => {
+  it('should send held messages up to the first slash command on Ctrl+Enter', async () => {
     const chat = openTab('working')
-    chat.send('t1', '/review', [])
     chat.send('t1', 'and check light mode', [])
+    chat.send('t1', '/review', [])
+    chat.send('t1', 'then fix what it finds', [])
     const wrapper = mountComposer()
 
     await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
 
-    expect([sentTexts(), heldTexts()]).toEqual([['and check light mode'], ['/review']])
+    expect([sentTexts(), heldTexts()]).toEqual([
+      ['and check light mode'],
+      ['/review', 'then fix what it finds']
+    ])
+  })
+
+  it('should queue the draft behind a held slash command on Ctrl+Enter', async () => {
+    const chat = openTab('working')
+    chat.send('t1', '/review', [])
+    const wrapper = mountComposer()
+    await wrapper.find('textarea').setValue('then fix what it finds')
+
+    await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
+
+    expect([sentTexts(), heldTexts()]).toEqual([[], ['/review', 'then fix what it finds']])
+  })
+
+  it('should leave out the shortcut hint while a held slash command comes first', () => {
+    const chat = openTab('working')
+    chat.send('t1', '/review', [])
+    chat.send('t1', 'then fix what it finds', [])
+
+    const wrapper = mountComposer()
+
+    expect(wrapper.text()).not.toContain('Straight into the turn:')
   })
 
   it('should keep held messages waiting on Ctrl+Enter during an approval', async () => {

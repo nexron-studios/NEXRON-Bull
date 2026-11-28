@@ -550,10 +550,14 @@ export const useChatStore = defineStore(
       if (prompt) send(id, prompt.text, prompt.images, 'intoTurn')
     }
 
-    /** Ctrl/Cmd+Enter: every held message goes into the turn, oldest first; slash commands wait. */
+    /**
+     * Ctrl/Cmd+Enter: the held messages go into the turn, oldest first, up to the first slash
+     * command. That one runs only as a turn of its own, and what was written after it waits for it.
+     */
     const sendAllHeldNow = (id: string) => {
-      for (const prompt of useHeldPromptsStore().heldOf(id))
-        if (!parseSlashInput(prompt.text)) sendHeldNow(id, prompt.id)
+      const held = useHeldPromptsStore().heldOf(id)
+      const slashAt = held.findIndex((prompt) => parseSlashInput(prompt.text) !== null)
+      for (const prompt of slashAt < 0 ? held : held.slice(0, slashAt)) sendHeldNow(id, prompt.id)
     }
 
     const dispatch = (id: string, text: string, images: PendingImage[]) => {

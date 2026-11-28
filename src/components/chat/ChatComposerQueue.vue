@@ -16,9 +16,9 @@ import { parseSlashInput } from '@/utils/slashCommands'
 import { textPiecesOf } from '@/utils/textPieces'
 
 // Figma 30: what was sent while Claude works or waits for a decision, numbered above the composer
-// until the turn ends. Each one can go into the running turn at once, as Ctrl/Cmd+Enter does for
-// the draft; a slash command cannot, Claude runs it only as a turn of its own. During an approval
-// the shortcut waits too (`ChatComposer`), so its hint goes; the buttons still send.
+// until the turn ends. Each one can go into the running turn at once, as Ctrl/Cmd+Enter does with
+// all of them; a slash command cannot, Claude runs it only as a turn of its own. Where the shortcut
+// would send nothing (`ChatComposer`), its hint goes; the buttons still send.
 const { canSendByKey = true } = defineProps<{ prompts: HeldPrompt[]; canSendByKey?: boolean }>()
 const emit = defineEmits<{ edit: [id: string]; remove: [id: string]; sendNow: [id: string] }>()
 

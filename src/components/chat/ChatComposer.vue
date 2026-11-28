@@ -146,6 +146,12 @@ const canSend = computed(
 )
 const highlights = computed(() => [...references.highlights.value, ...dictation.highlights.value])
 const heldPrompts = computed(() => held.heldOf(tab.id))
+// During an approval Ctrl+Enter waits for the card, in the shell it runs the command, and a held
+// slash command in front lets nothing overtake it: the queue's hint only shows when the key sends.
+const canSendHeldByKey = computed(() => {
+  const [first] = heldPrompts.value
+  return tab.status !== 'asking' && !isShell.value && !!first && !parseSlashInput(first.text)
+})
 const isShellReady = computed(() => isShell.value && !!draft.value.trim())
 // A chat waiting for its limit to reset says where a message goes meanwhile.
 const placeholder = computed(() => {
@@ -189,6 +195,19 @@ const submit = (delivery: Delivery = 'afterTurn') => {
   if (canSend.value) submitText(draft.value.trim(), delivery)
 }
 
+/**
+ * Ctrl/Cmd+Enter while Claude works: the held messages go into the turn first, in the order they
+ * were written, then the draft. A draft that cannot go yet sends nothing, so nothing is split up,
+ * and a slash command (held or typed) runs only as a turn of its own, so the draft queues behind it.
+ */
+const submitIntoTurn = () => {
+  if (isShell.value) return runShell()
+  if (isReading.value || dictation.isDictating.value) return
+  if (parseSlashInput(draft.value.trim())) return submit('intoTurn')
+  chat.sendAllHeldNow(tab.id)
+  submit(heldPrompts.value.length ? 'afterTurn' : 'intoTurn')
+}
+
 // `!` typed into the empty field is the switch, not part of the command; Esc or Backspace in the
 // empty field leaves the shell, like the terminal's bash mode.
 const handleShellKey = (event: KeyboardEvent): boolean => {
@@ -212,13 +231,11 @@ const handleKeydown = (event: KeyboardEvent) => {
   if (textarea && history.handleKey(event, textarea)) return
   if (event.key !== 'Enter' || event.shiftKey) return
   event.preventDefault()
-  // While Claude works, Enter queues for the turn's end and Ctrl/Cmd+Enter sends into the turn:
-  // the held messages first, in the order they were written, then the draft.
+  // While Claude works, Enter queues for the turn's end and Ctrl/Cmd+Enter sends into the turn.
   // During an approval the turn is blocked: a quick Ctrl+Enter there is mostly meant for the card,
   // so it waits too; the queue's own button still sends it in on purpose.
-  const isIntoTurn = isSendShortcut(event) && tab.status !== 'asking'
-  if (isIntoTurn && !isShell.value) chat.sendAllHeldNow(tab.id)
-  submit(isIntoTurn ? 'intoTurn' : 'afterTurn')
+  if (isSendShortcut(event) && tab.status !== 'asking') return submitIntoTurn()
+  submit('afterTurn')
 }
 
 /** A held message goes back into the field to change it; sent again, it queues anew. */
@@ -264,7 +281,7 @@ defineExpose({ addFiles: attachFiles, fill, focus: focusField, quote, handOver, 
     <ChatComposerQueue
       v-if="heldPrompts.length"
       :prompts="heldPrompts"
-      :can-send-by-key="tab.status !== 'asking'"
+      :can-send-by-key="canSendHeldByKey"
       @edit="editHeld"
       @remove="held.release(tab.id, $event)"
       @send-now="chat.sendHeldNow(tab.id, $event)"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newTab, type ChatTabState } from '../chatTab'
+import { newTab, withTurnClock, type ChatTabState } from '../chatTab'
 import {
   finishOrderOf,
   finishRanksOf,
@@ -13,6 +13,7 @@ import {
   withSeen,
   withUnseen
 } from '../finishOrder'
+import { shownStatusOf } from '../shownStatus'
 import type { ChatMessage } from '@/types/agentd.type'
 
 const tab = (id: string, fields: Partial<ChatTabState> = {}): ChatTabState => ({
@@ -79,6 +80,20 @@ describe('tabFinishOrderOf', () => {
       tab('never', { status: 'idle' })
     ]
     expect(tabFinishOrderOf(tabs)).toEqual(['seen', 'unseen'])
+  })
+
+  it('should skip a chat whose new answer ended while its background agent still runs', () => {
+    const agents = {
+      active: [{ id: 'a7f', description: 'Check the release', kind: 'agent' as const }],
+      at: 3500,
+      agentsSince: 3500
+    }
+    const done = tab('held', { status: 'idle', finishedAt: 2000 })
+    const asked = withTurnClock({ ...done, status: 'working' }, 3000)
+    const held = withTurnClock({ ...asked, status: 'idle', backgroundTasks: agents }, 4000)
+    const other = tab('other', { status: 'idle', finishedAt: 1000 })
+
+    expect([shownStatusOf(held), tabFinishOrderOf([held, other])]).toEqual(['working', ['other']])
   })
 })
 

@@ -27,6 +27,13 @@ pub(crate) fn bundled_exe() -> io::Result<PathBuf> {
     Ok(std::env::current_exe()?.with_file_name(exe_name()))
 }
 
+/// The build of the agentd this app ships (`agentd/build_id.rs`). A local server whose `hello`
+/// says another one started from an older copy and keeps serving until it is idle.
+#[tauri::command]
+pub fn bundled_agentd_build() -> &'static str {
+    env!("BUNDLED_AGENTD_BUILD")
+}
+
 /// The copy to start `connect` from; `connect` starts the server from its own path, so the
 /// server runs from it as well.
 ///

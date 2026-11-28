@@ -1718,6 +1718,11 @@ export default {
       show: 'Ansehen',
       restart: 'Neu starten',
       details: 'Details'
+    },
+    stale_agentd: {
+      label: 'Hintergrund-Dienst',
+      title: 'Hintergrund-Dienst ist veraltet',
+      sub: 'Neue Fixes wirken erst, wenn du alle Chats schließt und Bull neu startest.'
     }
   },
   errors: {

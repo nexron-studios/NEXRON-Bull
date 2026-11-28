@@ -63,6 +63,7 @@ pub fn run() {
             ssh_config::machine_host_name,
             machine_install::install_agentd,
             installed_app::is_installed_app_running,
+            local_agentd::bundled_agentd_build,
             notification_quiet::notification_quiet,
             notification_setting::notification_setting,
             terminal::terminal_shells,

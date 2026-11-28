@@ -198,7 +198,12 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let tab = tab_of(&request);
         let outcome = match request {
             Request::Hello => {
-                self.emit(&Event::Hello { id, version: env!("CARGO_PKG_VERSION"), os: std::env::consts::OS });
+                self.emit(&Event::Hello {
+                    id,
+                    version: env!("CARGO_PKG_VERSION"),
+                    build: env!("AGENTD_BUILD"),
+                    os: std::env::consts::OS,
+                });
                 Ok(())
             }
             Request::Start(params) => self.start(id, params),

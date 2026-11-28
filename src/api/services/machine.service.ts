@@ -49,6 +49,9 @@ export const machineService = {
   remove: (name: string): Promise<MachineEntry[]> =>
     invoke<MachineEntry[]>('remove_machine', { name }),
 
+  /** The build of the agentd this app ships, as its `hello` reports it */
+  bundledAgentdBuild: (): Promise<string> => invoke<string>('bundled_agentd_build'),
+
   /** The host ssh connects to for this machine (`HostName` from `ssh -G`); `null` if unknown */
   hostName: (name: string): Promise<string | null> =>
     invoke<string | null>('machine_host_name', { name }),

@@ -305,8 +305,9 @@ pub enum LiveBlock {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    /// `id` is new: an older agentd answers `hello` without one.
-    Hello { id: Option<u64>, version: &'static str, os: &'static str },
+    /// `id` is new: an older agentd answers `hello` without one. `build` fingerprints the
+    /// sources it was built from (`build_id.rs`), so the app can tell an older server still runs.
+    Hello { id: Option<u64>, version: &'static str, build: &'static str, os: &'static str },
     /// `working` is true while a turn runs; an app attaching mid-turn shows Claude as busy.
     /// `profile` and `account` are where it runs now: a limit may have moved it meanwhile. `cwd` is
     /// where: a chat with a `worktree` plan works in its new worktree.

@@ -17,6 +17,7 @@ import SessionMachinePicker from '@/components/session/SessionMachinePicker.vue'
 import SessionMachineTab from '@/components/session/SessionMachineTab.vue'
 import SessionPhoneHeader from '@/components/session/SessionPhoneHeader.vue'
 import SessionQuotaFooter from '@/components/session/SessionQuotaFooter.vue'
+import StaleAgentdCard from '@/components/update/StaleAgentdCard.vue'
 import UpdateSidebarCard from '@/components/update/UpdateSidebarCard.vue'
 import { isDesktopApp } from '@/lib/platform'
 import SessionSearchField from '@/components/session/SessionSearchField.vue'
@@ -214,6 +215,7 @@ onMounted(() => {
       </TabsContent>
     </Tabs>
     <UpdateSidebarCard v-if="!isPhone && isDesktopApp()" />
+    <StaleAgentdCard v-if="!isPhone && isDesktopApp()" />
     <SessionQuotaFooter v-if="!isPhone" />
   </div>
 </template>

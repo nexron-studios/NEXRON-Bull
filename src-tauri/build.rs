@@ -7,6 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+include!("../agentd/build_id.rs");
+
 fn main() {
     build_agentd();
     tauri_build::build()
@@ -17,12 +19,17 @@ fn build_agentd() {
     let app_dir =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let agentd_dir = app_dir.join("..").join("agentd");
-    for watched in ["src", "Cargo.toml", "Cargo.lock"] {
+    for watched in ["src", "Cargo.toml", "Cargo.lock", "build.rs", "build_id.rs"] {
         println!(
             "cargo:rerun-if-changed={}",
             agentd_dir.join(watched).display()
         );
     }
+    // The build the sidecar reports in `hello`; a server that says another one is older.
+    println!(
+        "cargo:rustc-env=BUNDLED_AGENTD_BUILD={}",
+        agentd_build_id(&agentd_dir)
+    );
     let target_dir = agentd_dir.join("target");
     // Release even in dev: unoptimised, the first usage scan over gigabytes of transcripts takes
     // 15 s instead of 1 s. Its own target folder, or this cargo would wait on the outer one's lock.

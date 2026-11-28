@@ -269,7 +269,8 @@ export interface TabInfoProps {
 
 export type AgentdEvent =
   /** An older agentd on another machine leaves `id` out: such a hello answers no request */
-  | { type: 'hello'; id: number | null; version: string; os: string }
+  /** `build`: the sources agentd was built from; an agentd from before it leaves it out */
+  | { type: 'hello'; id: number | null; version: string; build?: string; os: string }
   /** `working`: the session was already running and is in the middle of a turn */
   /** `profile` and `account`: where it runs now, a limit may have moved it; `null` from an older agentd */
   | {

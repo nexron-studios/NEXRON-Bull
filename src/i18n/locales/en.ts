@@ -1680,6 +1680,11 @@ export default {
       show: 'Show',
       restart: 'Restart',
       details: 'Details'
+    },
+    stale_agentd: {
+      label: 'Background service',
+      title: 'Background service is out of date',
+      sub: 'New fixes only apply once you close all chats and restart Bull.'
     }
   },
   errors: {

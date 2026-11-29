@@ -11,6 +11,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -24,6 +25,9 @@ use crate::machines::{self, MachineEntry, MachineStore};
 /// 10 s still leaves a slow Tailscale relay path plenty of room. On the command line it wins over
 /// a `ConnectTimeout` in `~/.ssh/config`.
 pub(crate) const SSH_CONNECT_TIMEOUT: &str = "ConnectTimeout=10";
+/// Longer than a swap of this machine's server takes, short enough not to hold a request long.
+const LOCAL_RESTART_WAIT: Duration = Duration::from_secs(5);
+const LOCAL_RESTART_POLL: Duration = Duration::from_millis(50);
 
 /// An SSH host alias; `None` is this machine.
 pub type Machine = Option<String>;
@@ -38,7 +42,7 @@ pub enum ConnectionError {
     Local(#[from] local_agentd::LocalAgentdError),
     #[error(transparent)]
     Machine(#[from] machines::MachinesError),
-    #[error("agentd is being installed on {}", name_of(.0))]
+    #[error("agentd is being replaced on {}", name_of(.0))]
     Installing(Machine),
 }
 
@@ -111,6 +115,9 @@ impl Connections {
 
     /// Sends one protocol line, connecting first if needed, and returns the connection's id.
     pub fn send(&self, machine: &Machine, line: &str) -> Result<u64, ConnectionError> {
+        if machine.is_none() {
+            self.wait_out_local_restart();
+        }
         let mut connections = lock(&self.connections);
         if lock(&self.installing).contains(machine) {
             return Err(ConnectionError::Installing(machine.clone()));
@@ -130,6 +137,15 @@ impl Connections {
             return Err(ConnectionError::Closed(machine.clone()));
         }
         Ok(connection.id)
+    }
+
+    /// This machine's server is swapped in under a second (`local_restart`); a request meanwhile
+    /// waits for the new one instead of failing.
+    fn wait_out_local_restart(&self) {
+        let deadline = Instant::now() + LOCAL_RESTART_WAIT;
+        while lock(&self.installing).contains(&None) && Instant::now() < deadline {
+            thread::sleep(LOCAL_RESTART_POLL);
+        }
     }
 
     fn connect(&self, machine: &Machine) -> Result<Connection, ConnectionError> {

@@ -39,36 +39,38 @@ pub enum RestartError {
     InstallFailed { detail: String },
 }
 
-/// Stops the server when no Claude runs there and puts the app's agentd in place of its copy;
-/// the next request starts the new server. Refuses while a chat runs, or when the server cannot
-/// say: stopping it would end them.
+/// Puts the app's agentd in place of the copy and stops the server running from the old one; the
+/// next request starts the new server. Refuses while a chat runs, or when the server cannot say:
+/// stopping it would end them.
 #[tauri::command(async)]
 pub fn restart_local_agentd(connections: State<'_, Connections>) -> Result<(), RestartError> {
-    // Bull's own connection would hold the server and the exe meanwhile; the next request after
-    // this opens a new one.
-    let _paused = connections.pause(&None);
-    restart()
-}
-
-fn restart() -> Result<(), RestartError> {
     let installed = local_agentd::installed_path().map_err(|err| RestartError::InstallFailed {
         detail: err.to_string(),
     })?;
-    if is_server_up() {
-        // shortcut: a chat another app (the phone bridge) starts between this answer and the stop
-        // ends with the server. The window is a few milliseconds; a server op that exits once idle
-        // would close it.
-        match running_tabs(&installed) {
-            Some(0) => {}
-            Some(count) => return Err(RestartError::TabsRunning { count }),
-            None => return Err(RestartError::TabsUnknown),
-        }
-        stop_server()?;
+    if !is_server_up() {
+        return replace(&installed);
     }
-    retry(|| local_agentd::replace_installed(&installed)).map_err(|err| {
-        RestartError::InstallFailed {
-            detail: err.to_string(),
-        }
+    // Looked up before the pause, so Bull's own requests wait only for the swap itself.
+    let pid = listener_pid(server_address().port());
+    // Bull's own requests wait meanwhile instead of starting a chat the stop would end.
+    let _paused = connections.pause(&None);
+    // shortcut: a chat another app (the phone bridge) starts between this answer and the stop ends
+    // with the server; the window is a fraction of a second. A server op that refuses new chats and
+    // exits once idle would close it, but the servers already out there do not know one.
+    match running_tabs(&installed) {
+        Some(0) => {}
+        Some(count) => return Err(RestartError::TabsRunning { count }),
+        None => return Err(RestartError::TabsUnknown),
+    }
+    // First the new exe, then the stop: a relay that starts a server once the old one is gone
+    // (the phone bridge's) starts the new one.
+    replace(&installed)?;
+    stop_server(pid)
+}
+
+fn replace(installed: &Path) -> Result<(), RestartError> {
+    local_agentd::replace_running(installed).map_err(|err| RestartError::InstallFailed {
+        detail: err.to_string(),
     })
 }
 
@@ -94,14 +96,18 @@ fn running_tabs(installed: &Path) -> Option<usize> {
         .and_then(|answer| answer["tabs"].as_array().map(Vec::len))
 }
 
-/// Ends the process listening on the server's port, and only that one: relays (the phone
-/// bridge's) see their connection close and are started again on demand.
-fn stop_server() -> Result<(), RestartError> {
-    let port = server_address().port();
-    let pid = listener_pid(port).ok_or_else(|| RestartError::StopFailed {
-        detail: format!("no process found listening on port {port}"),
-    })?;
-    let mut stop = kill_command(pid);
+/// Ends the process listening on the server's port, and only that one: relays see their
+/// connection close and start the server again on demand.
+fn stop_server(pid: Option<u32>) -> Result<(), RestartError> {
+    let mut stop = match pid {
+        Some(pid) => kill_command(pid),
+        None => fallback_stop_command().ok_or_else(|| RestartError::StopFailed {
+            detail: format!(
+                "no process found listening on port {}",
+                server_address().port()
+            ),
+        })?,
+    };
     connections::hide_console(&mut stop);
     // Its exit code says little (the server may have exited by itself); the port tells.
     let status = stop.status().map_err(|err| RestartError::StopFailed {
@@ -110,6 +116,20 @@ fn stop_server() -> Result<(), RestartError> {
     retry(|| if is_server_up() { Err(()) } else { Ok(()) }).map_err(|()| RestartError::StopFailed {
         detail: format!("the server still listens after the stop ({status})"),
     })
+}
+
+/// Without `lsof` a Unix system cannot name the server's process: every agentd of this user ends,
+/// as an install on another machine does it. Windows always can, through PowerShell.
+#[cfg(not(windows))]
+fn fallback_stop_command() -> Option<Command> {
+    let mut command = Command::new("sh");
+    command.args(["-c", r#"pkill -u "$(id -u)" -x agentd"#]);
+    Some(command)
+}
+
+#[cfg(windows)]
+fn fallback_stop_command() -> Option<Command> {
+    None
 }
 
 /// The id of the process listening on `port` on this machine, `None` when the system cannot say.
@@ -183,7 +203,9 @@ mod tests {
         assert_eq!(result, Ok(3));
     }
 
-    /// Stands in for the server: a process of this test listening on a port of its own.
+    /// Stands in for the server: a process of this test listening on a port of its own. Windows
+    /// only: a Unix runner need not have `lsof`, and the restart falls back to `pkill` there.
+    #[cfg(windows)]
     #[test]
     fn finds_the_process_listening_on_a_port() {
         let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

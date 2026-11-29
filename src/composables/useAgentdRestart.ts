@@ -1,15 +1,19 @@
 import { computed, ref, watch } from 'vue'
-import { useIntervalFn } from '@vueuse/core'
+import { promiseTimeout, useIntervalFn } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
+import { HELLO_TIMEOUT_MS, agentdService } from '@/api/services/agentd.service'
 import { machineService } from '@/api/services/machine.service'
 import { useStaleAgentd } from '@/composables/useStaleAgentd'
 import { useChatStore } from '@/stores/chat'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { isRestartable } from '@/utils/agentdRestart'
+import type { ChatTabState } from '@/utils/chatTab'
 
 /** How long every chat here must have been quiet: a reply read and answered at once keeps its Claude. */
 const QUIET_MS = 60 * 1000
 const CHECK_MS = 15 * 1000
+/** An idle Claude exits at once when its input closes; past this something else went wrong. */
+const STOP_TIMEOUT_MS = 15 * 1000
 
 /**
  * Brings this computer's agentd server up to the app's build without the user's help. An app
@@ -28,22 +32,43 @@ export const useAgentdRestart = () => {
   let isRestarting = false
 
   const localTabs = computed(() => chat.tabs.filter((tab) => tab.machine === null))
-  const isQuiet = computed(() =>
-    localTabs.value.every((tab) =>
-      isRestartable(tab, {
-        hasHeld: held.heldOf(tab.id).length > 0,
-        hasQueued: chat.hasQueued(tab.id)
-      })
-    )
-  )
+  const isQuietTab = (tab: ChatTabState) =>
+    isRestartable(tab, {
+      hasHeld: held.heldOf(tab.id).length > 0,
+      hasQueued: chat.hasQueued(tab.id)
+    })
+  const isQuiet = computed(() => localTabs.value.every(isQuietTab))
+
+  /** Whether the server runs Claude for a chat this window does not have: the phone's, say. */
+  const hasForeignChats = async () => {
+    const { tabs } = await agentdService.ask<'running'>({ op: 'running' }, null, HELLO_TIMEOUT_MS)
+    const own = new Set(localTabs.value.map((tab) => tab.id))
+    return tabs.some((id) => !own.has(id))
+  }
+
+  const stopIdle = async () => {
+    for (const { id } of localTabs.value) {
+      // Read again for each: a prompt held or sent meanwhile keeps the chat as it is.
+      const tab = chat.tabs.find((t) => t.id === id)
+      if (!tab || tab.status === 'ended') continue
+      if (!isQuietTab(tab)) throw new Error(`chat ${id} got busy`)
+      await Promise.race([
+        chat.stopAndWait(id),
+        promiseTimeout(STOP_TIMEOUT_MS).then(() => {
+          throw new Error(`Claude in chat ${id} did not stop`)
+        })
+      ])
+    }
+  }
 
   const restart = async () => {
     isRestarting = true
     try {
-      for (const tab of localTabs.value) {
-        if (tab.status === 'idle') await chat.stopAndWait(tab.id)
-      }
+      // Stopping the chats here would gain nothing while another app's chat keeps the server.
+      if (await hasForeignChats()) return
+      await stopIdle()
       await machineService.restartLocalAgentd()
+      await chat.reattach(null)
       await queryClient.invalidateQueries({ queryKey: ['agentd', 'hello'] })
     } catch (error) {
       // Something started meanwhile; the next quiet minute tries again.

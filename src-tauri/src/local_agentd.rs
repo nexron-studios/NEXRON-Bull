@@ -63,8 +63,34 @@ pub fn installed_exe() -> Result<PathBuf, LocalAgentdError> {
 }
 
 /// Makes `installed` the agentd this app ships.
-pub(crate) fn replace_installed(installed: &Path) -> io::Result<()> {
+fn replace_installed(installed: &Path) -> io::Result<()> {
     install(&bundled_exe()?, installed)
+}
+
+/// Makes `installed` the agentd this app ships even while a server runs from it, so whatever
+/// starts a server afterwards starts the new one.
+pub(crate) fn replace_running(installed: &Path) -> io::Result<()> {
+    install_beside_running(&bundled_exe()?, installed)
+}
+
+/// Windows refuses to replace an exe in use but lets it be renamed: the running one moves aside to
+/// `agentd.old` first.
+fn install_beside_running(source: &Path, target: &Path) -> io::Result<()> {
+    if install(source, target).is_ok() {
+        return Ok(());
+    }
+    let aside = target.with_file_name(format!("agentd.old{}", std::env::consts::EXE_SUFFIX));
+    match fs::remove_file(&aside) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+        _ => {}
+    }
+    fs::rename(target, &aside)?;
+    install(source, target).inspect_err(|_| {
+        // Without the way back there would be no agentd at all; its own failure changes nothing.
+        if let Err(err) = fs::rename(&aside, target) {
+            eprintln!("warning: cannot put {} back: {err}", target.display());
+        }
+    })
 }
 
 /// Replaces `target` with `source` unless both are the same. Written beside it and renamed, so
@@ -171,5 +197,31 @@ mod tests {
         assert!(install(&dir.join("bundled"), &dir.join("agentd.exe")).is_err());
         assert_eq!(fs::read_to_string(dir.join("agentd.exe")).unwrap(), "v1");
         assert!(!dir.join("agentd.new").exists());
+    }
+
+    /// A real running exe, a copy of `ping` that waits a few seconds: an open file handle does not
+    /// lock the way a running image does.
+    #[cfg(windows)]
+    #[test]
+    fn moves_a_running_exe_aside_to_replace_it() {
+        let dir = temp_folder("running");
+        let system = std::env::var("SystemRoot").unwrap();
+        fs::copy(
+            Path::new(&system).join("System32").join("PING.EXE"),
+            dir.join("agentd.exe"),
+        )
+        .unwrap();
+        fs::write(dir.join("bundled"), "v2").unwrap();
+        let mut running = std::process::Command::new(dir.join("agentd.exe"))
+            .args(["-n", "5", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let outcome = install_beside_running(&dir.join("bundled"), &dir.join("agentd.exe"));
+        running.kill().unwrap();
+        running.wait().unwrap();
+        outcome.unwrap();
+        assert_eq!(fs::read_to_string(dir.join("agentd.exe")).unwrap(), "v2");
+        assert!(dir.join("agentd.old.exe").is_file());
     }
 }

@@ -59,8 +59,10 @@ On this machine the app copies its sidecar to `%USERPROFILE%\.nexron-chat\agentd
 server locks. While an older server still runs, the copy fails and the app keeps using it
 (warning on stderr). The window swaps it by itself (`useAgentdRestart`, `local_restart.rs`): once
 every chat here was quiet for a minute (no turn, question, background task, move or waiting
-prompt), it stops the idle chats' Claude, kills the process on the server port, copies the new
-agentd and lets the next request start it; each chat resumes its session with its next prompt.
+prompt) and no other app has a chat on the server, it stops the idle chats' Claude, puts the new
+agentd in place (Windows: the running exe moves aside to `agentd.old.exe`, since a running exe can
+be renamed but not replaced), then kills the process on the server port. Whatever connects next
+starts the new server; each chat resumes its session with its next prompt.
 
 Claude itself runs from a copy as well (`agentd/src/claude_copy.rs`, Windows only): one per
 version in `%USERPROFILE%\.nexron-chat\claude\<version>\`, so tabs never lock the installed

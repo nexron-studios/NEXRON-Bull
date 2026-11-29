@@ -215,5 +215,5 @@ export const useChatAttach = ({
     if (!isDesktopApp() || isWatchedOnly(id)) useWatchedTabsStore().markClosed(id)
   }
 
-  return { attachAll, markDisconnected, adoptStarted, isWatchedOnly, forgetClosed }
+  return { attach, attachAll, markDisconnected, adoptStarted, isWatchedOnly, forgetClosed }
 }

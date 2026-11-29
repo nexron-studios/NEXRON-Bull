@@ -981,6 +981,12 @@ export const useChatStore = defineStore(
       saved.save
     )
 
+    /**
+     * Attaches to a machine again after its server was swapped: a drop with no live tab there
+     * schedules no reconnect, and chats other apps start are only adopted on an attached machine.
+     */
+    const reattach = (machine: Machine) => attach.attach(machine)
+
     return {
       tabs,
       activeId,
@@ -1015,6 +1021,7 @@ export const useChatStore = defineStore(
       queueRemove,
       queueSend,
       stopAndWait,
+      reattach,
       clearChat,
       setMuted,
       setContextWindow,

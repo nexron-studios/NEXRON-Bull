@@ -36,3 +36,23 @@ export const textPiecesOf = (text: string, highlights: readonly Highlight[]): Te
   if (from < text.length) pieces.push({ text: text.slice(from), mark: null })
   return pieces
 }
+
+/** A piece as drawn: an image reference may take the space behind it into its chip. */
+export interface DrawnPiece extends TextPiece {
+  /** The space after an image reference, drawn under its chip; empty otherwise */
+  trailing: string
+}
+
+const isSpaceAfterChip = (piece: TextPiece | undefined, next: TextPiece | undefined) =>
+  piece?.mark?.kind === 'image' && next?.mark === null && next.text.startsWith(' ')
+
+/**
+ * The pieces with the space after each image reference moved under its chip, so the next word
+ * starts right at the chip's edge, the way a tag ends. The text itself keeps the space.
+ */
+export const drawnPiecesOf = (pieces: readonly TextPiece[]): DrawnPiece[] =>
+  pieces.flatMap((piece, index) => {
+    const text = isSpaceAfterChip(pieces[index - 1], piece) ? piece.text.slice(1) : piece.text
+    const trailing = isSpaceAfterChip(piece, pieces[index + 1]) ? ' ' : ''
+    return text || trailing ? [{ ...piece, text, trailing }] : []
+  })

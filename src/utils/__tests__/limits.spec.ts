@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyEvent, newTab, type ChatTabState } from '../chatTab'
 import { offerKeyOf, resetOf, waitHintKeyOf, waitingTabsOf, withLimit } from '../limits'
 import { sessionRowsOf } from '../sessionList'
-import type { AccountRefProps, LimitState } from '@/types/agentd.type'
+import { waitReasonList, type AccountRefProps, type LimitState } from '@/types/agentd.type'
 
 const NOW = new Date(2026, 10, 18, 0, 20).getTime()
 
@@ -90,14 +90,13 @@ describe('withLimit', () => {
 
 describe('waitHintKeyOf', () => {
   it('should explain each reason with its own text', () => {
-    expect(['policy', 'ask', 'no_account', 'undone'].map((r) => waitHintKeyOf(r as never))).toEqual(
-      [
-        'chat.limit.wait_policy',
-        'chat.limit.wait_ask',
-        'chat.limit.wait_no_account',
-        'chat.limit.wait_undone'
-      ]
-    )
+    expect(waitReasonList.map(waitHintKeyOf)).toEqual([
+      'chat.limit.wait_policy',
+      'chat.limit.wait_ask',
+      'chat.limit.wait_no_account',
+      'chat.limit.wait_undone',
+      'chat.limit.wait_login'
+    ])
   })
 })
 

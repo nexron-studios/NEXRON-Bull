@@ -555,7 +555,7 @@ export interface QueuedPromptProps {
   images: number
 }
 
-export const waitReasonList = ['policy', 'ask', 'no_account', 'undone'] as const
+export const waitReasonList = ['policy', 'ask', 'no_account', 'undone', 'login'] as const
 export type WaitReason = (typeof waitReasonList)[number]
 
 export type LimitState =

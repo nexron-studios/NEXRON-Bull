@@ -313,6 +313,8 @@ export default {
       wait_no_account:
         '{account} is full, and no account this folder may use has room. Bull sends the messages at the reset, even with the window closed.',
       wait_undone: 'The chat is back on {account} and waits there for the reset.',
+      wait_login:
+        'The login of {account} has expired. Log in again in Settings › Accounts and the chat goes on.',
       move_to: 'Move to {account}',
       move_once: 'Once on {account}',
       send_now: 'Send now',

@@ -15,6 +15,7 @@ use crate::catalog::{self, Profile};
 use crate::chat;
 use crate::daemon::{Daemon, DaemonError, Session};
 use crate::handoff::{self, Facts};
+use crate::handoff_store;
 use crate::limits::{self, RateInfo};
 use crate::paths::{find_transcript, home, profile_dir};
 use crate::protocol::{AccountRef, AfterMove, Event, LimitMode, LimitPolicy, LimitState, StartParams, WaitReason};
@@ -34,6 +35,8 @@ const RESET_SLACK_MS: u64 = 60_000;
 /// Neither Claude nor the quota named a reset: try again after this.
 const UNKNOWN_RESET_RETRY_MS: u64 = 30 * 60_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a refused login stays out of the moves when no file tells of a new one (macOS).
+const FAILED_LOGIN_MEMORY: Duration = Duration::from_secs(30 * 60);
 const STOP_POLL: Duration = Duration::from_millis(100);
 
 /// A message sent to a waiting chat, kept whole (with its images) until the reset.
@@ -48,9 +51,22 @@ enum TurnEnd {
     Done { is_move_settled: bool, next: Option<Vec<Value>> },
     /// The account is full or its login failed; handle it with these start params and Claude's
     /// last rate info.
-    Limit { params: StartParams, rate: Option<RateInfo>, is_login_failed: bool },
+    Limit { params: StartParams, rate: Option<RateInfo>, reason: LimitReason },
     /// A further failure of a limit already being handled.
     Ignored,
+}
+
+/// Why Claude refused a turn in a way that a move or a wait can solve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LimitReason {
+    Full,
+    LoginFailed,
+}
+
+/// A login Claude refused, and when its credentials last changed then.
+pub(crate) struct FailedLogin {
+    credentials_changed: Option<SystemTime>,
+    at: Instant,
 }
 
 /// What follows a move.
@@ -88,6 +104,11 @@ impl<W: Write + Send + 'static> Daemon<W> {
         }
         match self.with_session(tab, |session| turn_end(session, event)) {
             Some(TurnEnd::Done { is_move_settled, next }) => {
+                // A turn went through, so the login works again (on macOS no file tells, see
+                // `has_failed_login`).
+                if let Some(Ok(profile)) = self.with_session(tab, |session| profile_dir(session.params.profile.clone())) {
+                    self.failed_logins().remove(&profile);
+                }
                 if is_move_settled {
                     self.emit(&Event::Limit { tab: tab.into(), state: LimitState::None });
                 }
@@ -97,8 +118,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
                     }
                 }
             }
-            Some(TurnEnd::Limit { params, rate, is_login_failed }) => self.in_thread(tab, move |daemon, tab| {
-                let handled = daemon.on_limit(tab, &params, rate.as_ref(), is_login_failed);
+            Some(TurnEnd::Limit { params, rate, reason }) => self.in_thread(tab, move |daemon, tab| {
+                let handled = daemon.on_limit(tab, &params, rate.as_ref(), reason);
                 // A park or move that failed leaves the next limit to be handled again.
                 if handled.is_err() {
                     daemon.with_session(tab, |session| session.is_handling_limit = false);
@@ -129,7 +150,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let current_dir = profile_dir(params.profile.clone())?;
         let current = accounts.profile(&current_dir);
         let policy = self.policy().clone();
-        let candidate = limits::candidates(&policy, &limits::project_of(&params.cwd), &current_dir, &accounts.profiles, &accounts.quotas, true)
+        let candidate = limits::candidates(&policy, &limits::project_of(&params.cwd), &current_dir, &accounts.open(self), &accounts.quotas, true)
             .into_iter()
             .next();
         // Without a place to go there is nothing to suggest or prepare; the limit will park the chat.
@@ -144,11 +165,19 @@ impl<W: Write + Send + 'static> Daemon<W> {
         Ok(())
     }
 
-    /// Right away when Claude is free, else once its turn ends (`turn_end`).
+    /// Right away when Claude is free, else once its turn ends (`turn_end`). A free chat counts as
+    /// working from here, so a prompt the user sends meanwhile waits behind the request.
     fn ask_for_summary(&self, tab: &str) -> Result<(), DaemonError> {
         let is_free = self.with_session(tab, |session| {
-            session.wants_summary = session.is_working;
-            !session.is_working
+            if session.handoff != handoff::Phase::None {
+                return false;
+            }
+            if session.is_working {
+                session.handoff = handoff::Phase::WantsSummary;
+                return false;
+            }
+            session.is_working = true;
+            true
         });
         if is_free == Some(true) {
             self.send_prompt(tab, &[json!({ "type": "text", "text": handoff::PREPARE_PROMPT })])?;
@@ -156,31 +185,34 @@ impl<W: Write + Send + 'static> Daemon<W> {
         Ok(())
     }
 
-    fn on_limit(self: &Arc<Self>, tab: &str, params: &StartParams, rate: Option<&RateInfo>, is_login_failed: bool) -> Result<(), DaemonError> {
+    fn on_limit(self: &Arc<Self>, tab: &str, params: &StartParams, rate: Option<&RateInfo>, reason: LimitReason) -> Result<(), DaemonError> {
         let _one_move_at_a_time = self.move_turn();
         let current_dir = profile_dir(params.profile.clone())?;
-        if is_login_failed {
-            self.note_failed_login(&current_dir);
-            let (_, label) = Self::account_of(Some(current_dir.clone()));
-            let label = label.unwrap_or_else(|| current_dir.display().to_string());
-            let message = format!("The login of {label} no longer works. Log in again in Settings › Accounts.");
-            self.emit(&Event::Error { id: None, tab: Some(tab.into()), message });
-        }
         let accounts = Accounts::fetch(self, true)?;
         let current = accounts.profile(&current_dir);
+        if reason == LimitReason::LoginFailed && self.note_failed_login(&current_dir) {
+            let message = format!("The login of {} no longer works. Log in again in Settings › Accounts.", current.label);
+            self.emit(&Event::Error { id: None, tab: Some(tab.into()), message });
+        }
         let quota = accounts.quota(&current_dir);
         let window = limits::full_window(rate, quota);
         let account = limits::full_account(&current, quota, rate, window.as_deref());
         let policy = self.policy().clone();
         let project = limits::project_of(&params.cwd);
-        let allowed = limits::candidates(&policy, &project, &current_dir, &accounts.profiles, &accounts.quotas, true);
-        match (policy.mode, allowed.first()) {
-            (LimitMode::Auto, Some(target)) => self.move_tab(tab, target.clone(), After::Continue { from: account }),
-            (LimitMode::Ask, Some(_)) => self.park(tab, account, window, WaitReason::Ask, allowed),
-            (LimitMode::Wait, _) => self.park(tab, account, window, WaitReason::Policy, allowed),
-            (_, None) => {
+        let open = accounts.open(self);
+        let allowed = limits::candidates(&policy, &project, &current_dir, &open, &accounts.quotas, true);
+        match (policy.mode, allowed.first(), reason) {
+            (LimitMode::Auto, Some(target), _) => self.move_tab(tab, target.clone(), After::Continue { from: account }),
+            (LimitMode::Ask, Some(_), _) => self.park(tab, account, window, WaitReason::Ask, allowed),
+            // No reset helps a dead login; it is tried again now and then in case one was made.
+            (_, _, LimitReason::LoginFailed) => {
+                let account = AccountRef { resets_at_ms: None, ..account };
+                self.park(tab, account, None, WaitReason::Login, allowed)
+            }
+            (LimitMode::Wait, _, LimitReason::Full) => self.park(tab, account, window, WaitReason::Policy, allowed),
+            (_, None, LimitReason::Full) => {
                 // Offered once against the folder's rule; the user decides.
-                let anyway = limits::candidates(&policy, &project, &current_dir, &accounts.profiles, &accounts.quotas, false);
+                let anyway = limits::candidates(&policy, &project, &current_dir, &open, &accounts.quotas, false);
                 self.park(tab, account, window, WaitReason::NoAccount, anyway)
             }
         }
@@ -321,7 +353,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.with_session(tab, |session| session.is_handling_limit = false);
         match after {
             After::Continue { from } => {
-                let is_handoff = self.with_session(tab, |session| session.handoff.is_some()).unwrap_or_default();
+                let is_handoff = self.with_session(tab, |session| session.handoff.note().is_some()).unwrap_or_default();
                 let state = LimitState::Moved { from, to: target, is_handoff };
                 self.with_session(tab, |session| session.limit = state.clone());
                 self.emit(&Event::Limit { tab: tab.into(), state });
@@ -341,12 +373,12 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     /// Claude of `tab` again, from `to`'s profile; the waiting messages survive the restart (the
     /// old Claude's exit hands them over, with everything sent until then). A failed copy or start
-    /// leaves the chat where it was.
-    /// A long chat goes on as a new chat that starts with a handoff note (`handoff`), so the new
-    /// account does not write the whole conversation into its cache again; a short one moves whole.
+    /// leaves the chat where it was. A long chat goes on as a new chat that starts with a handoff
+    /// note (`handoff`), so the new account does not write the whole conversation into its cache
+    /// again; a short one moves whole.
     fn restart_on(self: &Arc<Self>, tab: &str, from: &Path, to: &Path, resumed: StartParams, session_id: &str) -> Result<(), DaemonError> {
         // A note whose first turn never went through (the target's login failed) moves on as it is.
-        let carried_note = self.with_session(tab, |session| session.handoff.clone()).flatten();
+        let carried_note = self.with_session(tab, |session| session.handoff.note().map(str::to_string)).flatten();
         self.moving().insert(tab.to_string());
         let stopped = self.stop(tab).and_then(|()| self.wait_until_stopped(tab));
         if let Err(err) = stopped {
@@ -363,21 +395,24 @@ impl<W: Write + Send + 'static> Daemon<W> {
             (None, None) => None,
         };
         let target = StartParams { profile: Some(to.to_path_buf()), ..resumed.clone() };
-        let moved = match note {
-            Some(_) => self.start(None, StartParams { resume: None, is_fresh: true, ..target }),
+        // The new chat's id is known before it starts, so its note is on disk when it does (`start`
+        // picks it up, also after a failed start or an agentd restart).
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let moved = match &note {
+            Some(note) => handoff_store::save(&new_id, note)
+                .map_err(DaemonError::from)
+                .and_then(|()| self.start(None, StartParams { resume: Some(new_id.clone()), is_fresh: true, ..target })),
             // A new chat still without a transcript has nothing to copy.
             None if resumed.is_fresh && transcript.is_none() => self.start(None, target),
             None => transfer::copy_session(from, to, session_id).map_err(DaemonError::from).and_then(|()| self.start(None, target)),
         };
         if let Err(err) = moved {
+            handoff_store::remove(&new_id);
             self.start(None, resumed)?;
             self.with_session(tab, |session| session.queue = queue);
             return Err(err);
         }
-        self.with_session(tab, |session| {
-            session.queue = queue;
-            session.handoff = note;
-        });
+        self.with_session(tab, |session| session.queue = queue);
         Ok(())
     }
 
@@ -385,17 +420,23 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.move_turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn note_failed_login(&self, profile: &Path) {
-        let changed = credentials_changed(profile);
-        self.failed_logins().insert(profile.to_path_buf(), changed);
+    /// True the first time, so the user hears of a dead login once, not with every retry.
+    fn note_failed_login(&self, profile: &Path) -> bool {
+        let is_new = !self.has_failed_login(profile);
+        let noted = FailedLogin { credentials_changed: credentials_changed(profile), at: Instant::now() };
+        self.failed_logins().insert(profile.to_path_buf(), noted);
+        is_new
     }
 
-    /// Refused once and not logged in again since.
+    /// Refused lately and not logged in again since. macOS keeps the login in the Keychain, where
+    /// no file changes, so a refusal is also forgotten after a while.
     fn has_failed_login(&self, profile: &Path) -> bool {
-        self.failed_logins().get(profile).is_some_and(|then| *then == credentials_changed(profile))
+        self.failed_logins().get(profile).is_some_and(|failed| {
+            failed.credentials_changed == credentials_changed(profile) && failed.at.elapsed() < FAILED_LOGIN_MEMORY
+        })
     }
 
-    fn failed_logins(&self) -> MutexGuard<'_, HashMap<PathBuf, Option<SystemTime>>> {
+    pub(crate) fn failed_logins(&self) -> MutexGuard<'_, HashMap<PathBuf, FailedLogin>> {
         self.failed_logins.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
@@ -460,19 +501,23 @@ impl<W: Write + Send + 'static> Daemon<W> {
 /// merges messages sent together into one turn, and then nobody can tell which got through.
 fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
     let is_failed = limits::is_failed_result(event);
-    let is_login_failed = is_failed && limits::says_login_failed(event);
-    let is_limit = is_login_failed
-        || (is_failed && (session.rate.as_ref().is_some_and(|rate| rate.is_rejected) || limits::says_limit(event)));
-    if is_limit {
+    let reason = if is_failed && limits::says_login_failed(event) {
+        Some(LimitReason::LoginFailed)
+    } else {
+        let is_full = session.rate.as_ref().is_some_and(|rate| rate.is_rejected) || limits::says_limit(event);
+        (is_failed && is_full).then_some(LimitReason::Full)
+    };
+    if let Some(reason) = reason {
         if session.is_handling_limit || session.waiting_until.is_some() {
             return TurnEnd::Ignored;
         }
         session.is_handling_limit = true;
-        return TurnEnd::Limit { params: session.params.clone(), rate: session.rate.take(), is_login_failed };
+        return TurnEnd::Limit { params: session.params.clone(), rate: session.rate.take(), reason };
     }
     // Claude has the note now; after a turn that failed otherwise it goes along again.
-    if !is_failed {
-        session.handoff = None;
+    if !is_failed && session.handoff.note().is_some() {
+        session.handoff = handoff::Phase::None;
+        handoff_store::remove(&session.session_id);
     }
     session.in_flight.clear();
     let is_move_settled = matches!(session.limit, LimitState::Moved { .. });
@@ -484,9 +529,9 @@ fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
         let content = queued.content.clone();
         session.in_flight.push(queued);
         Some(content)
-    } else if session.wants_summary {
+    } else if session.handoff == handoff::Phase::WantsSummary {
         session.is_draining = false;
-        session.wants_summary = false;
+        session.handoff = handoff::Phase::None;
         Some(vec![json!({ "type": "text", "text": handoff::PREPARE_PROMPT })])
     } else {
         session.is_draining = false;
@@ -540,11 +585,15 @@ struct Accounts {
 impl Accounts {
     fn fetch<W: Write + Send + 'static>(daemon: &Daemon<W>, force: bool) -> Result<Self, DaemonError> {
         let home = home().ok_or(DaemonError::NoHome)?;
-        // A refused login is no place to move to, even while its numbers still look fine.
-        let profiles: Vec<Profile> =
-            catalog::profiles(&home).into_iter().filter(|profile| !daemon.has_failed_login(&profile.dir)).collect();
+        let profiles = catalog::profiles(&home);
         let quotas = daemon.quota.current(&profiles, force);
         Ok(Self { profiles, quotas })
+    }
+
+    /// The profiles a chat may move to: a refused login is no place to go, even while its
+    /// numbers still look fine.
+    fn open<W: Write + Send + 'static>(&self, daemon: &Daemon<W>) -> Vec<Profile> {
+        self.profiles.iter().filter(|profile| !daemon.has_failed_login(&profile.dir)).cloned().collect()
     }
 
     /// A profile that left the catalog (deleted meanwhile) still has a folder and a name.

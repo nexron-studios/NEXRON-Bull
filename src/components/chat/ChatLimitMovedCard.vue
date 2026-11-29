@@ -24,7 +24,8 @@ const chat = useChatStore()
 
 const canUndo = computed(() => {
   const tab = chat.activeTab
-  if (tab?.limit.kind !== 'moved') return false
+  // After a handoff the old chat stays where it was; moving the new one back would not reach it.
+  if (isHandoff || tab?.limit.kind !== 'moved') return false
   const latest = tab.messages.findLast((message) =>
     message.blocks.some((block) => block.type === 'account_moved')
   )

@@ -71,6 +71,8 @@ export const waitHintKeyOf = (reason: WaitReason): string => {
       return 'chat.limit.wait_no_account'
     case 'undone':
       return 'chat.limit.wait_undone'
+    case 'login':
+      return 'chat.limit.wait_login'
     default: {
       const unhandled: never = reason
       throw new Error(`Unhandled wait reason: ${unhandled}`)

@@ -28,6 +28,7 @@ pub mod commands;
 pub mod file_diff;
 pub mod files;
 pub mod handoff;
+pub mod handoff_store;
 pub mod hooks;
 pub mod profile_defaults;
 pub mod session_settings;

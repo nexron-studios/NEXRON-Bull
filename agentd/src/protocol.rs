@@ -200,6 +200,8 @@ pub enum WaitReason {
     NoAccount,
     /// The user moved the chat back to its full account.
     Undone,
+    /// Claude refused the account's login; it is tried again now and then.
+    Login,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

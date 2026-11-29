@@ -908,9 +908,10 @@ fn a_refused_login_is_reported_and_handled_like_a_full_account() {
 
     agentd.send(json!({ "op": "send", "tab": "t91", "content": [{ "type": "text", "text": "login" }] }));
     let error = agentd.expect(|e| e["type"] == "error" && e["tab"] == "t91");
-    agentd.expect(|e| e["tab"] == "t91" && limit_state(e, "waiting"));
+    let waiting = agentd.expect(|e| e["tab"] == "t91" && limit_state(e, "waiting"));
 
     assert!(error["message"].as_str().is_some_and(|m| m.contains("no longer works")), "{error}");
+    assert_eq!(waiting["state"]["reason"], "login");
     agentd.send(json!({ "op": "stop", "tab": "t91" }));
 }
 
@@ -936,5 +937,28 @@ fn a_long_stopped_chat_moved_by_hand_starts_over_with_the_note() {
     let text = reply["message"]["blocks"][0]["text"].as_str().unwrap_or_default();
     assert!(text.starts_with("echo: [Bull: Kontowechsel]") && text.contains("Bau den Kalender"), "{text}");
     agentd.send(json!({ "op": "stop", "tab": "t93" }));
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[test]
+fn the_note_of_a_chat_moved_by_hand_outlives_an_agentd_restart() {
+    let (home, profile, _) = home_with_long_session("handoff-restart-home");
+    let target = home.join(".claude-spare");
+    std::fs::create_dir_all(&target).unwrap();
+    let cwd = temp_dir("handoff-restart-cwd");
+    let mut first = Agentd::spawn_in_home(&home);
+    first.send(json!({ "id": 94, "op": "move_session", "from": profile, "to": target, "session_id": "s40", "is_fresh": false }));
+    let new_id = first.expect(|e| e["id"] == 94)["session_id"].as_str().unwrap_or_default().to_string();
+    drop(first);
+
+    let mut second = Agentd::spawn_in_home(&home);
+    second.send(json!({ "id": 95, "op": "start", "tab": "t95", "cwd": cwd, "profile": target, "resume": new_id, "is_fresh": true, "model": null, "permission_mode": null }));
+    second.expect(|e| e["type"] == "started" && e["tab"] == "t95");
+    second.send(json!({ "op": "send", "tab": "t95", "content": [{ "type": "text", "text": "weiter" }] }));
+    let reply = second.expect(|e| e["type"] == "message" && e["tab"] == "t95" && e["message"]["role"] == "assistant");
+
+    let text = reply["message"]["blocks"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with("echo: [Bull: Kontowechsel]"), "{text}");
+    second.send(json!({ "op": "stop", "tab": "t95" }));
     std::fs::remove_dir_all(&home).ok();
 }

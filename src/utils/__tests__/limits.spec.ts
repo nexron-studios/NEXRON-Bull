@@ -40,11 +40,12 @@ const waiting: LimitState = {
 
 describe('withLimit', () => {
   it('should move the tab to the new account and note the move in the chat', () => {
-    const moved: LimitState = {
+    const moved = {
       kind: 'moved',
       from: account('privat', 100, null),
-      to: account('office', 42, null)
-    }
+      to: account('office', 42, null),
+      is_handoff: true
+    } satisfies LimitState
 
     const result = withLimit(tab({ notice: "You've hit your limit" }), moved, NOW)
 
@@ -54,7 +55,7 @@ describe('withLimit', () => {
       null
     ])
     expect(result.messages.at(-1)?.blocks).toEqual([
-      { type: 'account_moved', from: moved.from, to: moved.to }
+      { type: 'account_moved', from: moved.from, to: moved.to, is_handoff: true }
     ])
   })
 
@@ -62,7 +63,8 @@ describe('withLimit', () => {
     const moved: LimitState = {
       kind: 'moved',
       from: account('privat', 100, null),
-      to: account('office', 42, null)
+      to: account('office', 42, null),
+      is_handoff: false
     }
 
     const once = withLimit(tab(), moved, NOW)

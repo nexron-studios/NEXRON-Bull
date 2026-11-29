@@ -518,6 +518,19 @@ describe('useChatStore: switching the account', () => {
     })
   })
 
+  it('should start a long chat agentd turned into a new one as that new session', async () => {
+    ask.mockResolvedValue({ type: 'moved', id: 1, session_id: 's2' })
+    const chat = useChatStore()
+    chat.tabs = [stoppedTab(false)]
+
+    await chat.switchAccount('t1', gmail)
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ op: 'start', profile: gmail.dir, resume: 's2', is_fresh: true }),
+      null
+    )
+  })
+
   it('should ignore a second switch while the first one runs', async () => {
     const chat = useChatStore()
     chat.tabs = [{ ...stoppedTab(false), statusBeforeMove: 'idle' as const }]

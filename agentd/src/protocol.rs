@@ -209,8 +209,9 @@ pub enum LimitState {
     None,
     /// The 5-hour window passed 90 %; `candidate` is where the chat would go.
     Warning { account: AccountRef, candidate: Option<AccountRef> },
-    /// The chat moved because `from` was full; Claude goes on on `to`.
-    Moved { from: AccountRef, to: AccountRef },
+    /// The chat moved because `from` was full; Claude goes on on `to`, as a new chat with a
+    /// handoff note when it was long (`is_handoff`).
+    Moved { from: AccountRef, to: AccountRef, is_handoff: bool },
     /// The chat waits for `account` to reset; `window` is `five_hour`, `seven_day`, ….
     Waiting {
         account: AccountRef,

@@ -854,3 +854,87 @@ fn streams_the_reply_in_order_without_a_subagents_pieces() {
     agentd.send(json!({ "op": "stop", "tab": "t1" }));
     agentd.expect(|e| e["type"] == "exited");
 }
+
+/// A chat whose last request carried 550k tokens, as on 28.11.2026.
+fn home_with_long_session(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let home = temp_dir(name);
+    let profile = home.join(".claude-work");
+    let project = profile.join("projects").join("C--work");
+    std::fs::create_dir_all(&project).unwrap();
+    let lines = [
+        json!({ "type": "user", "uuid": "u1", "message": { "role": "user", "content": "Bau den Kalender" } }),
+        json!({ "type": "assistant", "uuid": "a1", "message": { "id": "m1", "role": "assistant", "model": "claude-opus-5-5",
+            "content": [{ "type": "text", "text": "Monatsansicht fertig" }],
+            "usage": { "input_tokens": 2, "cache_read_input_tokens": 540_000, "cache_creation_input_tokens": 10_000, "output_tokens": 5 } } }),
+    ];
+    let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+    std::fs::write(project.join("s40.jsonl"), text.join("\n")).unwrap();
+    (home, profile, project)
+}
+
+#[test]
+fn a_long_chat_moves_as_a_new_chat_with_a_handoff_note() {
+    let (home, profile, _) = home_with_long_session("handoff-home");
+    let target = home.join(".claude-spare");
+    std::fs::create_dir_all(&target).unwrap();
+    let cwd = temp_dir("handoff-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 90, "op": "start", "tab": "t90", "cwd": cwd, "profile": profile, "resume": "s40", "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+
+    agentd.send(json!({ "op": "limit_move", "tab": "t90", "profile": target, "then": "continue" }));
+    agentd.expect(|e| e["type"] == "exited" && e["tab"] == "t90");
+    let restarted = agentd.expect(|e| e["type"] == "started" && e["tab"] == "t90");
+    let reply = agentd.expect(|e| e["type"] == "message" && e["tab"] == "t90" && e["message"]["role"] == "assistant");
+    agentd.send(json!({ "op": "send", "tab": "t90", "content": [{ "type": "text", "text": "danach" }] }));
+    let next = agentd.expect(|e| e["type"] == "message" && e["tab"] == "t90" && e["message"]["role"] == "assistant");
+
+    assert_ne!(restarted["session_id"], "s40", "a new chat, not the old one resumed");
+    assert!(!target.join("projects").join("C--work").join("s40.jsonl").exists(), "the old transcript stays behind");
+    let first = reply["message"]["blocks"][0]["text"].as_str().unwrap_or_default();
+    assert!(first.starts_with("echo: [Bull: Kontowechsel]") && first.contains("Bau den Kalender") && first.contains("Monatsansicht fertig"), "{first}");
+    assert_eq!(next["message"]["blocks"][0]["text"], "echo: danach", "the note goes along only until a turn went through");
+    agentd.send(json!({ "op": "stop", "tab": "t90" }));
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[test]
+fn a_refused_login_is_reported_and_handled_like_a_full_account() {
+    let home = temp_dir("login-home");
+    let cwd = temp_dir("login-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 91, "op": "start", "tab": "t91", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+
+    agentd.send(json!({ "op": "send", "tab": "t91", "content": [{ "type": "text", "text": "login" }] }));
+    let error = agentd.expect(|e| e["type"] == "error" && e["tab"] == "t91");
+    agentd.expect(|e| e["tab"] == "t91" && limit_state(e, "waiting"));
+
+    assert!(error["message"].as_str().is_some_and(|m| m.contains("no longer works")), "{error}");
+    agentd.send(json!({ "op": "stop", "tab": "t91" }));
+}
+
+#[test]
+fn a_long_stopped_chat_moved_by_hand_starts_over_with_the_note() {
+    let (home, profile, _) = home_with_long_session("handoff-hand-home");
+    let target = home.join(".claude-spare");
+    std::fs::create_dir_all(&target).unwrap();
+    let cwd = temp_dir("handoff-hand-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+
+    agentd.send(json!({ "id": 92, "op": "move_session", "from": profile, "to": target, "session_id": "s40", "is_fresh": false }));
+    let moved = agentd.expect(|e| e["id"] == 92);
+    let new_id = moved["session_id"].as_str().unwrap_or_default().to_string();
+    agentd.send(json!({ "id": 93, "op": "start", "tab": "t93", "cwd": cwd, "profile": target, "resume": new_id, "is_fresh": true, "model": null, "permission_mode": null }));
+    let started = agentd.expect(|e| e["type"] == "started" && e["tab"] == "t93");
+    agentd.send(json!({ "op": "send", "tab": "t93", "content": [{ "type": "text", "text": "weiter" }] }));
+    let reply = agentd.expect(|e| e["type"] == "message" && e["tab"] == "t93" && e["message"]["role"] == "assistant");
+
+    assert_ne!(new_id, "s40");
+    assert_eq!(started["session_id"], new_id.as_str());
+    assert!(!target.join("projects").join("C--work").join("s40.jsonl").exists(), "the old transcript stays behind");
+    let text = reply["message"]["blocks"][0]["text"].as_str().unwrap_or_default();
+    assert!(text.starts_with("echo: [Bull: Kontowechsel]") && text.contains("Bau den Kalender"), "{text}");
+    agentd.send(json!({ "op": "stop", "tab": "t93" }));
+    std::fs::remove_dir_all(&home).ok();
+}

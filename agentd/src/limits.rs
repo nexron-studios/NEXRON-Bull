@@ -59,6 +59,12 @@ pub fn says_limit(event: &Value) -> bool {
     event["result"].as_str().is_some_and(|text| text.contains("hit your") && text.contains("limit"))
 }
 
+/// Claude could not use the account's login, e.g. "this login reached its time limit and cannot
+/// be renewed" (28.11.2026): the account answers nothing until someone logs in again.
+pub fn says_login_failed(event: &Value) -> bool {
+    event["result"].as_str().is_some_and(|text| text.contains("Failed to authenticate"))
+}
+
 /// The repository a chat works in; a worktree counts as its main checkout, so one rule covers both.
 pub fn project_of(cwd: &Path) -> String {
     let root = usage::repository_root(cwd).unwrap_or_else(|| cwd.to_path_buf());
@@ -261,6 +267,8 @@ mod tests {
         assert!(is_failed_result(&failed) && says_limit(&failed));
         let other = json!({ "type": "result", "is_error": true, "result": "Login expired" });
         assert!(is_failed_result(&other) && !says_limit(&other));
+        let login = json!({ "type": "result", "is_error": true, "result": "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude /login`" });
+        assert!(says_login_failed(&login) && !says_login_failed(&other));
     }
 
     #[test]

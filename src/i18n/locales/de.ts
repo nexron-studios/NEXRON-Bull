@@ -86,6 +86,10 @@ export default {
     loading_older: 'Ältere Nachrichten werden geladen',
     load_older_failed: 'Ältere Nachrichten nicht geladen · erneut versuchen',
     compacted: 'Verlauf wurde zusammengefasst',
+    handoff: {
+      note: 'Übergabe vom alten Chat',
+      summary_request: 'Bull bittet um eine Übergabe für den Kontowechsel'
+    },
     interrupted: 'Abgebrochen',
     agent_report: 'Rückmeldung von Subagent „{name}“',
     agent_report_unnamed: 'Rückmeldung von einem Subagent',
@@ -298,6 +302,8 @@ export default {
       moved_title: 'Auf {account} umgezogen',
       moved_text:
         '{from} ist voll. Der Chat läuft auf {to} weiter, Verlauf, Subagents und /rewind-Stände sind mitgekommen.',
+      moved_handoff_text:
+        '{from} ist voll. Der Chat geht auf {to} als neuer Chat mit einer Übergabe weiter. Den langen Verlauf müsste {to} sonst komplett neu bezahlen.',
       moved_continue: 'Claude macht weiter, wo der Turn abbrach',
       undo: 'Rückgängig',
       full: 'voll',

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -23,7 +23,8 @@ use crate::files;
 use crate::shell;
 use crate::stream_coalesce::{is_subagent_stream, Coalescer};
 use crate::git;
-use crate::limit_flow::Queued;
+use crate::handoff;
+use crate::limit_flow::{self, Queued};
 use crate::limits::{self, RateInfo};
 use crate::live;
 use crate::quota::QuotaCache;
@@ -106,6 +107,10 @@ pub(crate) struct Session {
     pub(crate) replayable: Arc<Mutex<Replayable>>,
     /// Mode, model or effort changes Claude has not answered yet.
     pub(crate) configuring: Vec<PendingChange>,
+    /// After a move as a new chat: the note that goes ahead of each prompt until a turn went through.
+    pub(crate) handoff: Option<String>,
+    /// The account passed 90 %: Claude writes its summary for a move once the current turn ends.
+    pub(crate) wants_summary: bool,
 }
 
 impl Session {
@@ -135,6 +140,14 @@ pub struct Daemon<W: Write + Send + 'static> {
     pub(crate) moving: Mutex<HashSet<String>>,
     /// The waiting messages of a moving tab, from its old Claude's exit until the new one starts.
     pub(crate) carried: Mutex<HashMap<String, Vec<Queued>>>,
+    /// One move at a time, so each picks its account from numbers the move before it left.
+    pub(crate) move_turn: Mutex<()>,
+    /// Profiles whose login Claude refused, with their credentials' last change then: a new
+    /// login changes the file and makes the profile usable again.
+    pub(crate) failed_logins: Mutex<HashMap<PathBuf, Option<SystemTime>>>,
+    /// Handoff notes of chats `move_session` turned into new ones, by the new session id, until
+    /// the app starts it.
+    pending_notes: Mutex<HashMap<String, String>>,
     /// Chat titles by session id, see `title_flow`.
     pub(crate) titles: TitleStore,
     /// Tabs with a title call running, each with the newest message sent meanwhile.
@@ -158,6 +171,9 @@ impl<W: Write + Send + 'static> Daemon<W> {
             policy: Mutex::new(policy),
             moving: Mutex::new(HashSet::new()),
             carried: Mutex::new(HashMap::new()),
+            move_turn: Mutex::new(()),
+            failed_logins: Mutex::new(HashMap::new()),
+            pending_notes: Mutex::new(HashMap::new()),
             titles: TitleStore::load(home().as_deref()),
             title_waiting: Mutex::new(HashMap::new()),
             creating_worktrees: Mutex::new(HashMap::new()),
@@ -372,6 +388,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             return self.start_in_worktree(id, params, plan);
         }
         let (params, session_id) = session_to_start(params);
+        let handoff = self.pending_notes().remove(&session_id);
         let program = claude::find_claude()?;
         let generation = claude::generation_of(&program);
         let mut child = claude::command(&program, &params, &session_id, generation).spawn()?;
@@ -397,6 +414,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
             is_draining: false,
             configuring: Vec::new(),
             replayable: Arc::clone(&replayable),
+            handoff,
+            wants_summary: false,
         };
         self.sessions().insert(tab.clone(), session);
         // Lists the commands and skills and makes Claude ready for control requests.
@@ -674,8 +693,15 @@ impl<W: Write + Send + 'static> Daemon<W> {
             return Err(DaemonError::SessionRunning(session_id));
         }
         // Claude writes the transcript with the first message; a new chat starts without one.
-        let has_nothing_to_copy = is_fresh && find_transcript(Some(from.clone()), &session_id)?.is_none();
-        if !has_nothing_to_copy {
+        let transcript = find_transcript(Some(from.clone()), &session_id)?;
+        // A long chat goes on as a new one with a note, like a limit move (`limit_flow::restart_on`).
+        if let Some(note) = transcript.as_deref().map(|path| limit_flow::handoff_note(path, &from, &to, None)).transpose()?.flatten() {
+            let new_id = uuid::Uuid::new_v4().to_string();
+            self.pending_notes().insert(new_id.clone(), note);
+            self.emit(&Event::Moved { id, session_id: new_id });
+            return Ok(());
+        }
+        if !(is_fresh && transcript.is_none()) {
             transfer::copy_session(&from, &to, &session_id)?;
         }
         self.emit(&Event::Moved { id, session_id });
@@ -692,6 +718,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     fn send_stamped(&self, tab: &str, content: &[Value], uuid: Option<&str>) -> Result<(), DaemonError> {
+        let note = self.with_session(tab, |session| session.handoff.clone()).flatten();
+        let content = note.map_or_else(|| content.to_vec(), |note| handoff::prepend(&note, content));
         let mut message = json!({ "type": "user", "message": { "role": "user", "content": content } });
         if let Some(uuid) = uuid {
             message["uuid"] = Value::String(uuid.to_string());
@@ -720,6 +748,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     pub(crate) fn creating_worktrees(&self) -> MutexGuard<'_, HashMap<String, bool>> {
         self.creating_worktrees.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn pending_notes(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.pending_notes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {

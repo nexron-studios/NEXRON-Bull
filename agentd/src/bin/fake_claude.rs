@@ -2,7 +2,7 @@
 //! tests: acknowledges control requests (with the request as response), echoes user text as an assistant
 //! reply and asks for a permission when the text says "write". "args" answers with its
 //! own command line; "/clear" starts a new session like the real one; "limit" fails the turn
-//! like a full account. `get_context_usage` answers with a token count, a control request of
+//! like a full account, "login" like a login that cannot be renewed. `get_context_usage` answers with a token count, a control request of
 //! subtype "refuse" with an error. "stream" starts a streamed reply and leaves it unfinished
 //! ("Hallo ", the second part a moment later, so a test can detach in between); "finish" ends it
 //! with "Welt", the complete message and the result. "burst" streams "Hal", "lo ", "Welt" at once
@@ -86,6 +86,12 @@ fn main() {
                 }
                 // A full account, as Claude Code reports it; the reset lies far ahead so no test resumes.
                 // "limit twice": two prompts queued in Claude both fail on the full account.
+                // A login Claude can no longer renew, as on 28.11.2026.
+                if text == "login" {
+                    say(json!({ "type": "result", "subtype": "success", "is_error": true,
+                        "result": "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude /login`" }));
+                    continue;
+                }
                 if text == "limit" || text == "limit twice" {
                     say(json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected",
                         "resetsAt": 4_102_444_800_u64, "rateLimitType": "five_hour" } }));

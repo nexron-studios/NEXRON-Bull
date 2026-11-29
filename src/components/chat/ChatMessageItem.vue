@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Archive, Copy, CornerDownLeft, OctagonX, SquareSlash } from '@lucide/vue'
+import { Archive, ArrowLeftRight, Copy, CornerDownLeft, OctagonX, SquareSlash } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import type { ChatMessage } from '@/types/agentd.type'
 import { copyText } from '@/lib/clipboard'
 import { imageBlocksOf, toDataUrl } from '@/utils/attachments'
+import { isHandoffNote, isSummaryRequest } from '@/utils/handoff'
 import { sentImageRefHighlightsOf } from '@/utils/imageRefs'
 import { textPiecesOf } from '@/utils/textPieces'
 import type { ToolResultBlock } from '@/utils/toolPairs'
 import type { TurnStats } from '@/utils/turnStats'
 import NchIconButton from '@/components/common/NchIconButton.vue'
 import ChatAgentMessage from '@/components/chat/ChatAgentMessage.vue'
+import ChatHandoffNote from '@/components/chat/ChatHandoffNote.vue'
 import ChatHookLine from '@/components/chat/ChatHookLine.vue'
 import ChatImageGallery from '@/components/chat/ChatImageGallery.vue'
 import ChatImageLightbox from '@/components/chat/ChatImageLightbox.vue'
@@ -127,6 +129,7 @@ const shellOutputAt = (index: number) => {
         v-else-if="block.type === 'account_moved'"
         :from="block.from"
         :to="block.to"
+        :is-handoff="block.is_handoff"
         :message-id="message.uuid"
       />
     </template>
@@ -148,6 +151,17 @@ const shellOutputAt = (index: number) => {
         {{ t('chat.interrupted') }}
         <span class="h-px flex-1 bg-border" aria-hidden="true" />
       </div>
+      <ChatHandoffNote
+        v-else-if="block.type === 'text' && message.role === 'user' && isHandoffNote(block.text)"
+        :text="block.text"
+      />
+      <span
+        v-else-if="block.type === 'text' && message.role === 'user' && isSummaryRequest(block.text)"
+        class="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-small text-muted-foreground"
+      >
+        <ArrowLeftRight class="size-4 text-brand" aria-hidden="true" />
+        {{ t('chat.handoff.summary_request') }}
+      </span>
       <div
         v-else-if="block.type === 'text' && message.role === 'user'"
         class="max-w-[72ch] rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-body break-words whitespace-pre-wrap"

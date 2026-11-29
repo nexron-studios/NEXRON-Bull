@@ -85,6 +85,10 @@ export default {
     loading_older: 'Loading older messages',
     load_older_failed: 'Older messages did not load · try again',
     compacted: 'Conversation was compacted',
+    handoff: {
+      note: 'Handoff from the earlier chat',
+      summary_request: 'Bull asks for a handoff before the account switch'
+    },
     interrupted: 'Stopped',
     agent_report: 'Report from subagent “{name}”',
     agent_report_unnamed: 'Report from a subagent',
@@ -294,6 +298,8 @@ export default {
       moved_title: 'Moved to {account}',
       moved_text:
         '{from} is full. The chat goes on on {to}; history, subagents and /rewind points came along.',
+      moved_handoff_text:
+        '{from} is full. The chat goes on on {to} as a new chat with a handoff note. {to} would otherwise pay for the whole long history again.',
       moved_continue: 'Claude carries on where the turn stopped',
       undo: 'Undo',
       full: 'full',

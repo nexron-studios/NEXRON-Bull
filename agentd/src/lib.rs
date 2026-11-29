@@ -27,6 +27,7 @@ pub mod worktree_flow;
 pub mod commands;
 pub mod file_diff;
 pub mod files;
+pub mod handoff;
 pub mod hooks;
 pub mod profile_defaults;
 pub mod session_settings;

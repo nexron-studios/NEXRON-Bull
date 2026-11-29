@@ -11,9 +11,11 @@ import { glowClassOf } from '@/theme/glow'
 // agentd moved the chat because `from` was full (Figma "24", "M25"). The card stands in the chat
 // where it happened. Only the latest move of the chat on screen can be undone: the chat then goes
 // back to `from` and waits there for the reset.
-const { from, to, messageId } = defineProps<{
+const { from, to, isHandoff, messageId } = defineProps<{
   from: AccountRefProps
   to: AccountRefProps
+  /** A long chat went on as a new one with a handoff note instead of its history. */
+  isHandoff: boolean
   messageId: string
 }>()
 
@@ -46,7 +48,12 @@ const undo = () => {
       <span class="font-semibold">{{ t('chat.limit.moved_title', { account: to.label }) }}</span>
     </h2>
     <p class="text-small text-muted-foreground">
-      {{ t('chat.limit.moved_text', { from: from.label, to: to.label }) }}
+      {{
+        t(isHandoff ? 'chat.limit.moved_handoff_text' : 'chat.limit.moved_text', {
+          from: from.label,
+          to: to.label
+        })
+      }}
     </p>
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       <ChatLimitAccount :account="from" is-full />

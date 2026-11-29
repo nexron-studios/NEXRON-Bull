@@ -12,7 +12,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::catalog::{self, Profile};
+use crate::chat;
 use crate::daemon::{Daemon, DaemonError, Session};
+use crate::handoff::{self, Facts};
 use crate::limits::{self, RateInfo};
 use crate::paths::{find_transcript, home, profile_dir};
 use crate::protocol::{AccountRef, AfterMove, Event, LimitMode, LimitPolicy, LimitState, StartParams, WaitReason};
@@ -44,8 +46,9 @@ pub(crate) struct Queued {
 enum TurnEnd {
     /// It went through: maybe the move card is done, maybe the next waiting message goes out.
     Done { is_move_settled: bool, next: Option<Vec<Value>> },
-    /// The account is full; handle it with these start params and Claude's last rate info.
-    Limit(StartParams, Option<RateInfo>),
+    /// The account is full or its login failed; handle it with these start params and Claude's
+    /// last rate info.
+    Limit { params: StartParams, rate: Option<RateInfo>, is_login_failed: bool },
     /// A further failure of a limit already being handled.
     Ignored,
 }
@@ -94,8 +97,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
                     }
                 }
             }
-            Some(TurnEnd::Limit(params, rate)) => self.in_thread(tab, move |daemon, tab| {
-                let handled = daemon.on_limit(tab, &params, rate.as_ref());
+            Some(TurnEnd::Limit { params, rate, is_login_failed }) => self.in_thread(tab, move |daemon, tab| {
+                let handled = daemon.on_limit(tab, &params, rate.as_ref(), is_login_failed);
                 // A park or move that failed leaves the next limit to be handled again.
                 if handled.is_err() {
                     daemon.with_session(tab, |session| session.is_handling_limit = false);
@@ -116,25 +119,54 @@ impl<W: Write + Send + 'static> Daemon<W> {
         });
     }
 
-    /// The 5-hour window passed 90 %: offer the account the chat would move to.
+    /// The 5-hour window passed 90 %: a long chat writes its summary for the move while the old
+    /// cache still makes that cheap, and the card offers the account the chat would move to.
     fn warn(self: &Arc<Self>, tab: &str) -> Result<(), DaemonError> {
-        let params = self.with_session(tab, |session| session.params.clone()).ok_or_else(|| DaemonError::NoTab(tab.into()))?;
+        let (params, session_id) = self
+            .with_session(tab, |session| (session.params.clone(), session.session_id.clone()))
+            .ok_or_else(|| DaemonError::NoTab(tab.into()))?;
         let accounts = Accounts::fetch(self, false)?;
         let current_dir = profile_dir(params.profile.clone())?;
         let current = accounts.profile(&current_dir);
-        let candidate = limits::candidates(&self.policy().clone(), &limits::project_of(&params.cwd), &current_dir, &accounts.profiles, &accounts.quotas, true)
+        let policy = self.policy().clone();
+        let candidate = limits::candidates(&policy, &limits::project_of(&params.cwd), &current_dir, &accounts.profiles, &accounts.quotas, true)
             .into_iter()
             .next();
-        // Without a place to go there is nothing to suggest; the limit will park the chat.
+        // Without a place to go there is nothing to suggest or prepare; the limit will park the chat.
         let Some(candidate) = candidate else { return Ok(()) };
-        let account = limits::account_ref(&current, accounts.quota(&current_dir), limits::FIVE_HOUR);
-        self.emit(&Event::Limit { tab: tab.into(), state: LimitState::Warning { account, candidate: Some(candidate) } });
+        if is_long_chat(&current_dir, &session_id)? {
+            self.ask_for_summary(tab)?;
+        }
+        if policy.suggest_early {
+            let account = limits::account_ref(&current, accounts.quota(&current_dir), limits::FIVE_HOUR);
+            self.emit(&Event::Limit { tab: tab.into(), state: LimitState::Warning { account, candidate: Some(candidate) } });
+        }
         Ok(())
     }
 
-    fn on_limit(self: &Arc<Self>, tab: &str, params: &StartParams, rate: Option<&RateInfo>) -> Result<(), DaemonError> {
-        let accounts = Accounts::fetch(self, true)?;
+    /// Right away when Claude is free, else once its turn ends (`turn_end`).
+    fn ask_for_summary(&self, tab: &str) -> Result<(), DaemonError> {
+        let is_free = self.with_session(tab, |session| {
+            session.wants_summary = session.is_working;
+            !session.is_working
+        });
+        if is_free == Some(true) {
+            self.send_prompt(tab, &[json!({ "type": "text", "text": handoff::PREPARE_PROMPT })])?;
+        }
+        Ok(())
+    }
+
+    fn on_limit(self: &Arc<Self>, tab: &str, params: &StartParams, rate: Option<&RateInfo>, is_login_failed: bool) -> Result<(), DaemonError> {
+        let _one_move_at_a_time = self.move_turn();
         let current_dir = profile_dir(params.profile.clone())?;
+        if is_login_failed {
+            self.note_failed_login(&current_dir);
+            let (_, label) = Self::account_of(Some(current_dir.clone()));
+            let label = label.unwrap_or_else(|| current_dir.display().to_string());
+            let message = format!("The login of {label} no longer works. Log in again in Settings › Accounts.");
+            self.emit(&Event::Error { id: None, tab: Some(tab.into()), message });
+        }
+        let accounts = Accounts::fetch(self, true)?;
         let current = accounts.profile(&current_dir);
         let quota = accounts.quota(&current_dir);
         let window = limits::full_window(rate, quota);
@@ -252,6 +284,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         if is_handling {
             return Ok(());
         }
+        let _one_move_at_a_time = self.move_turn();
         // A waiting chat has messages to send; moving it only to idle would strand them.
         let then = if then == AfterMove::Ready && waiting_on.is_some() { AfterMove::Continue } else { then };
         let accounts = Accounts::fetch(self, false)?;
@@ -288,7 +321,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.with_session(tab, |session| session.is_handling_limit = false);
         match after {
             After::Continue { from } => {
-                let state = LimitState::Moved { from, to: target };
+                let is_handoff = self.with_session(tab, |session| session.handoff.is_some()).unwrap_or_default();
+                let state = LimitState::Moved { from, to: target, is_handoff };
                 self.with_session(tab, |session| session.limit = state.clone());
                 self.emit(&Event::Limit { tab: tab.into(), state });
                 self.resume(tab, true)
@@ -308,7 +342,11 @@ impl<W: Write + Send + 'static> Daemon<W> {
     /// Claude of `tab` again, from `to`'s profile; the waiting messages survive the restart (the
     /// old Claude's exit hands them over, with everything sent until then). A failed copy or start
     /// leaves the chat where it was.
+    /// A long chat goes on as a new chat that starts with a handoff note (`handoff`), so the new
+    /// account does not write the whole conversation into its cache again; a short one moves whole.
     fn restart_on(self: &Arc<Self>, tab: &str, from: &Path, to: &Path, resumed: StartParams, session_id: &str) -> Result<(), DaemonError> {
+        // A note whose first turn never went through (the target's login failed) moves on as it is.
+        let carried_note = self.with_session(tab, |session| session.handoff.clone()).flatten();
         self.moving().insert(tab.to_string());
         let stopped = self.stop(tab).and_then(|()| self.wait_until_stopped(tab));
         if let Err(err) = stopped {
@@ -317,19 +355,48 @@ impl<W: Write + Send + 'static> Daemon<W> {
         }
         let queue = self.carried().remove(tab).unwrap_or_default();
         // Claude writes the transcript with the first message, so it is looked for only once Claude
-        // has stopped; a new chat still without one has nothing to copy.
-        let has_nothing_to_copy = resumed.is_fresh && find_transcript(Some(from.to_path_buf()), session_id)?.is_none();
-        let copied = if has_nothing_to_copy { Ok(()) } else { transfer::copy_session(from, to, session_id) };
-        let moved = copied
-            .map_err(DaemonError::from)
-            .and_then(|()| self.start(None, StartParams { profile: Some(to.to_path_buf()), ..resumed.clone() }));
+        // has stopped.
+        let transcript = find_transcript(Some(from.to_path_buf()), session_id)?;
+        let note = match (carried_note, &transcript) {
+            (Some(note), _) => Some(note),
+            (None, Some(path)) => handoff_note(path, from, to, Some(&resumed.cwd))?,
+            (None, None) => None,
+        };
+        let target = StartParams { profile: Some(to.to_path_buf()), ..resumed.clone() };
+        let moved = match note {
+            Some(_) => self.start(None, StartParams { resume: None, is_fresh: true, ..target }),
+            // A new chat still without a transcript has nothing to copy.
+            None if resumed.is_fresh && transcript.is_none() => self.start(None, target),
+            None => transfer::copy_session(from, to, session_id).map_err(DaemonError::from).and_then(|()| self.start(None, target)),
+        };
         if let Err(err) = moved {
             self.start(None, resumed)?;
             self.with_session(tab, |session| session.queue = queue);
             return Err(err);
         }
-        self.with_session(tab, |session| session.queue = queue);
+        self.with_session(tab, |session| {
+            session.queue = queue;
+            session.handoff = note;
+        });
         Ok(())
+    }
+
+    fn move_turn(&self) -> MutexGuard<'_, ()> {
+        self.move_turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn note_failed_login(&self, profile: &Path) {
+        let changed = credentials_changed(profile);
+        self.failed_logins().insert(profile.to_path_buf(), changed);
+    }
+
+    /// Refused once and not logged in again since.
+    fn has_failed_login(&self, profile: &Path) -> bool {
+        self.failed_logins().get(profile).is_some_and(|then| *then == credentials_changed(profile))
+    }
+
+    fn failed_logins(&self) -> MutexGuard<'_, HashMap<PathBuf, Option<SystemTime>>> {
+        self.failed_logins.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Waits for the old Claude's exit. One still busy after the timeout is ended: without stdin
@@ -392,14 +459,20 @@ impl<W: Write + Send + 'static> Daemon<W> {
 /// queue drains, hands the next waiting message to Claude. One message per turn, because Claude
 /// merges messages sent together into one turn, and then nobody can tell which got through.
 fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
-    let is_limit = limits::is_failed_result(event)
-        && (session.rate.as_ref().is_some_and(|rate| rate.is_rejected) || limits::says_limit(event));
+    let is_failed = limits::is_failed_result(event);
+    let is_login_failed = is_failed && limits::says_login_failed(event);
+    let is_limit = is_login_failed
+        || (is_failed && (session.rate.as_ref().is_some_and(|rate| rate.is_rejected) || limits::says_limit(event)));
     if is_limit {
         if session.is_handling_limit || session.waiting_until.is_some() {
             return TurnEnd::Ignored;
         }
         session.is_handling_limit = true;
-        return TurnEnd::Limit(session.params.clone(), session.rate.take());
+        return TurnEnd::Limit { params: session.params.clone(), rate: session.rate.take(), is_login_failed };
+    }
+    // Claude has the note now; after a turn that failed otherwise it goes along again.
+    if !is_failed {
+        session.handoff = None;
     }
     session.in_flight.clear();
     let is_move_settled = matches!(session.limit, LimitState::Moved { .. });
@@ -411,6 +484,10 @@ fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
         let content = queued.content.clone();
         session.in_flight.push(queued);
         Some(content)
+    } else if session.wants_summary {
+        session.is_draining = false;
+        session.wants_summary = false;
+        Some(vec![json!({ "type": "text", "text": handoff::PREPARE_PROMPT })])
     } else {
         session.is_draining = false;
         None
@@ -423,8 +500,8 @@ fn note_rate(session: &mut Session, policy: &LimitPolicy, rate: RateInfo) -> boo
     let is_high = rate.five_hour_percent.is_some_and(|percent| percent >= limits::SUGGEST_FROM_PERCENT);
     // An unknown reset counts as one window of its own.
     let window = rate.five_hour_resets_ms.unwrap_or_default();
-    let should_warn = policy.suggest_early
-        && policy.mode != LimitMode::Wait
+    // Without the card (`suggest_early` off) a long chat still prepares its summary, see `warn`.
+    let should_warn = policy.mode != LimitMode::Wait
         && !rate.is_rejected
         && is_high
         && session.waiting_until.is_none()
@@ -463,7 +540,9 @@ struct Accounts {
 impl Accounts {
     fn fetch<W: Write + Send + 'static>(daemon: &Daemon<W>, force: bool) -> Result<Self, DaemonError> {
         let home = home().ok_or(DaemonError::NoHome)?;
-        let profiles = catalog::profiles(&home);
+        // A refused login is no place to move to, even while its numbers still look fine.
+        let profiles: Vec<Profile> =
+            catalog::profiles(&home).into_iter().filter(|profile| !daemon.has_failed_login(&profile.dir)).collect();
         let quotas = daemon.quota.current(&profiles, force);
         Ok(Self { profiles, quotas })
     }
@@ -480,4 +559,33 @@ impl Accounts {
     fn quota(&self, dir: &Path) -> Option<&AccountQuota> {
         self.quotas.iter().find(|quota| quota.profile == dir)
     }
+}
+
+/// Over `HANDOFF_FROM_TOKENS` a move would make the new account write the whole chat again.
+fn is_long_chat(profile: &Path, session_id: &str) -> Result<bool, DaemonError> {
+    let Some(path) = find_transcript(Some(profile.to_path_buf()), session_id)? else { return Ok(false) };
+    let messages = chat::parse_transcript(&std::fs::read_to_string(path)?);
+    Ok(handoff::context_tokens(&messages) >= handoff::HANDOFF_FROM_TOKENS)
+}
+
+/// The note for a long chat; `None` lets a short one move whole. Without a `cwd` the folder
+/// Claude last worked in counts.
+pub(crate) fn handoff_note(transcript: &Path, from: &Path, to: &Path, cwd: Option<&Path>) -> Result<Option<String>, DaemonError> {
+    let text = std::fs::read_to_string(transcript)?;
+    let messages = chat::parse_transcript(&text);
+    if handoff::context_tokens(&messages) < handoff::HANDOFF_FROM_TOKENS {
+        return Ok(None);
+    }
+    let label = |dir: &Path| {
+        let (_, label) = Daemon::<std::io::Sink>::account_of(Some(dir.to_path_buf()));
+        label.unwrap_or_else(|| dir.display().to_string())
+    };
+    let cwd = cwd.map(Path::to_path_buf).or_else(|| handoff::last_cwd(&text)).unwrap_or_default();
+    let facts = Facts { from: label(from), to: label(to), transcript: transcript.to_path_buf(), cwd };
+    Ok(Some(handoff::compose(&messages, &facts)))
+}
+
+/// When the profile's login was last written; a new login rewrites it.
+fn credentials_changed(profile: &Path) -> Option<SystemTime> {
+    std::fs::metadata(profile.join(".credentials.json")).and_then(|meta| meta.modified()).ok()
 }

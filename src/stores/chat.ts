@@ -794,8 +794,37 @@ export const useChatStore = defineStore(
       await exited
     }
 
+    /** The session the chat goes on with there; `null` when the move failed. */
+    const moveSession = async (
+      id: string,
+      from: string | null,
+      to: string,
+      sessionId: string,
+      machine: Machine
+    ): Promise<string | null> => {
+      try {
+        await stopAndWait(id)
+        const moved = await agentdService.ask<'moved'>(
+          {
+            op: 'move_session',
+            from,
+            to,
+            session_id: sessionId,
+            is_fresh: tabOf(id)?.isFresh ?? false
+          },
+          machine
+        )
+        return moved.session_id
+      } catch (error) {
+        handleError(error)
+        return null
+      }
+    }
+
     // Replaces claude-takealong: stop, copy the session into the other profile, continue there.
-    // agentd copies nothing for a new chat whose transcript Claude has not written yet.
+    // agentd copies nothing for a new chat whose transcript Claude has not written yet, and makes
+    // a long chat a new one with a handoff note (another session id), so the other account does
+    // not pay for the whole history again.
     const switchAccount = async (id: string, profile: ProfileProps) => {
       const tab = tabOf(id)
       if (!tab?.sessionId || tab.profile === profile.dir || tab.statusBeforeMove) return
@@ -804,30 +833,16 @@ export const useChatStore = defineStore(
       // Until Claude runs in the other account, lists show the chat as it will be (`listedTabOf`):
       // the stop interrupts a turn or an approval, so a busy chat is finished from here on.
       update(id, (t) => ({ ...t, statusBeforeMove: isBusyStatus(t.status) ? 'idle' : t.status }))
-      try {
-        await stopAndWait(id)
-        await agentdService.ask<'moved'>(
-          {
-            op: 'move_session',
-            from,
-            to: profile.dir,
-            session_id: sessionId,
-            is_fresh: tabOf(id)?.isFresh ?? false
-          },
-          machine
-        )
-      } catch (error) {
-        handleError(error)
-        update(id, (t) => ({ ...t, statusBeforeMove: null }))
-        return
-      }
+      const movedTo = await moveSession(id, from, profile.dir, sessionId, machine)
+      if (!movedTo) return update(id, (t) => ({ ...t, statusBeforeMove: null }))
       // A turn the move interrupted goes on in the other account: the panel keeps it. A finished
       // one does not; the next prompt is something new.
       update(id, (t) => ({
         ...(wasBusy ? withTurnCut(t) : t),
         profile: profile.dir,
         account: profile.label,
-        status: 'ended'
+        status: 'ended',
+        ...(movedTo === sessionId ? {} : { sessionId: movedTo, isFresh: true })
       }))
       const moved = tabOf(id)
       if (moved) start(moved)

@@ -47,7 +47,7 @@ const movedMessageOf = (
   uuid: `limit-moved-${now}`,
   role: 'system',
   at: new Date(now).toISOString(),
-  blocks: [{ type: 'account_moved', from: state.from, to: state.to }]
+  blocks: [{ type: 'account_moved', from: state.from, to: state.to, is_handoff: state.is_handoff }]
 })
 
 export const isWaitingTab = (tab: ChatTabState): boolean => tab.limit.kind === 'waiting'

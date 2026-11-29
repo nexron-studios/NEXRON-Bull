@@ -33,7 +33,7 @@ export type Block =
   | { type: 'shell'; command: string }
   | { type: 'shell_output'; stdout: string; stderr: string }
   /** Added by the app where agentd moved the chat to another account; never in a transcript */
-  | { type: 'account_moved'; from: AccountRefProps; to: AccountRefProps }
+  | { type: 'account_moved'; from: AccountRefProps; to: AccountRefProps; is_handoff: boolean }
   /** A hook that stopped something, failed or printed for the user (`agentd/src/hooks.rs`). */
   | { type: 'hook'; event: string; tool: string | null; outcome: HookOutcome; text: string }
 
@@ -562,8 +562,11 @@ export type LimitState =
   | { kind: 'none' }
   /** The 5-hour window passed 90 %; `candidate` is where the chat would go */
   | { kind: 'warning'; account: AccountRefProps; candidate: AccountRefProps | null }
-  /** The chat moved because `from` was full; Claude goes on on `to` */
-  | { kind: 'moved'; from: AccountRefProps; to: AccountRefProps }
+  /**
+   * The chat moved because `from` was full; Claude goes on on `to`, as a new chat with a handoff
+   * note when it was long (`is_handoff`)
+   */
+  | { kind: 'moved'; from: AccountRefProps; to: AccountRefProps; is_handoff: boolean }
   /** Waits for `account` to reset; `window` is `five_hour`, `seven_day`, … */
   | {
       kind: 'waiting'

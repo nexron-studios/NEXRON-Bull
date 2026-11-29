@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::live;
+use crate::paths::{home, profile_dir};
 
 /// Smaller transcripts were opened and left without a real exchange.
 const MIN_TRANSCRIPT_BYTES: u64 = 4 * 1024;
@@ -37,6 +38,13 @@ pub struct SessionSummary {
 }
 
 /// Every `~/.claude` and `~/.claude-<name>` folder that has transcripts.
+/// The profile and label a tab runs under, for the app to show after a move it missed.
+pub fn account_of(profile: Option<PathBuf>) -> (Option<PathBuf>, Option<String>) {
+    let (Some(home), Ok(dir)) = (home(), profile_dir(profile.clone())) else { return (profile, None) };
+    let label = profiles(&home).into_iter().find(|known| known.dir == dir).map(|known| known.label);
+    (Some(dir), label)
+}
+
 pub fn profiles(home: &Path) -> Vec<Profile> {
     let mut dirs: Vec<PathBuf> = fs::read_dir(home)
         .into_iter()

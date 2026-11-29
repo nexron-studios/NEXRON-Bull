@@ -12,15 +12,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::catalog::{self, Profile};
-use crate::chat;
 use crate::daemon::{Daemon, DaemonError, Session};
-use crate::handoff::{self, Facts};
+use crate::handoff;
 use crate::handoff_store;
 use crate::limits::{self, RateInfo};
-use crate::paths::{find_transcript, home, profile_dir};
+use crate::paths::{home, profile_dir};
 use crate::protocol::{AccountRef, AfterMove, Event, LimitMode, LimitPolicy, LimitState, StartParams, WaitReason};
 use crate::quota::AccountQuota;
-use crate::transfer;
+use crate::session_move;
 
 /// Said to Claude after a move or a reset, so the turn the limit cut off goes on. German, like
 /// the chats it lands in. It names both cases: a bare "go on" after a turn that never started
@@ -35,8 +34,6 @@ const RESET_SLACK_MS: u64 = 60_000;
 /// Neither Claude nor the quota named a reset: try again after this.
 const UNKNOWN_RESET_RETRY_MS: u64 = 30 * 60_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a refused login stays out of the moves when no file tells of a new one (macOS).
-const FAILED_LOGIN_MEMORY: Duration = Duration::from_secs(30 * 60);
 const STOP_POLL: Duration = Duration::from_millis(100);
 
 /// A message sent to a waiting chat, kept whole (with its images) until the reset.
@@ -61,12 +58,6 @@ enum TurnEnd {
 enum LimitReason {
     Full,
     LoginFailed,
-}
-
-/// A login Claude refused, and when its credentials last changed then.
-pub(crate) struct FailedLogin {
-    credentials_changed: Option<SystemTime>,
-    at: Instant,
 }
 
 /// What follows a move.
@@ -107,7 +98,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 // A turn went through, so the login works again (on macOS no file tells, see
                 // `has_failed_login`).
                 if let Some(Ok(profile)) = self.with_session(tab, |session| profile_dir(session.params.profile.clone())) {
-                    self.failed_logins().remove(&profile);
+                    self.failed_logins.forget(&profile);
                 }
                 if is_move_settled {
                     self.emit(&Event::Limit { tab: tab.into(), state: LimitState::None });
@@ -155,7 +146,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             .next();
         // Without a place to go there is nothing to suggest or prepare; the limit will park the chat.
         let Some(candidate) = candidate else { return Ok(()) };
-        if is_long_chat(&current_dir, &session_id)? {
+        if session_move::is_long_chat(&current_dir, &session_id)? {
             self.ask_for_summary(tab)?;
         }
         if policy.suggest_early {
@@ -190,7 +181,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let current_dir = profile_dir(params.profile.clone())?;
         let accounts = Accounts::fetch(self, true)?;
         let current = accounts.profile(&current_dir);
-        if reason == LimitReason::LoginFailed && self.note_failed_login(&current_dir) {
+        if reason == LimitReason::LoginFailed && self.failed_logins.note(&current_dir) {
             let message = format!("The login of {} no longer works. Log in again in Settings › Accounts.", current.label);
             self.emit(&Event::Error { id: None, tab: Some(tab.into()), message });
         }
@@ -388,26 +379,16 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let queue = self.carried().remove(tab).unwrap_or_default();
         // Claude writes the transcript with the first message, so it is looked for only once Claude
         // has stopped.
-        let transcript = find_transcript(Some(from.to_path_buf()), session_id)?;
-        let note = match (carried_note, &transcript) {
-            (Some(note), _) => Some(note),
-            (None, Some(path)) => handoff_note(path, from, to, Some(&resumed.cwd))?,
-            (None, None) => None,
-        };
-        let target = StartParams { profile: Some(to.to_path_buf()), ..resumed.clone() };
-        // The new chat's id is known before it starts, so its note is on disk when it does (`start`
-        // picks it up, also after a failed start or an agentd restart).
-        let new_id = uuid::Uuid::new_v4().to_string();
-        let moved = match &note {
-            Some(note) => handoff_store::save(&new_id, note)
-                .map_err(DaemonError::from)
-                .and_then(|()| self.start(None, StartParams { resume: Some(new_id.clone()), is_fresh: true, ..target })),
-            // A new chat still without a transcript has nothing to copy.
-            None if resumed.is_fresh && transcript.is_none() => self.start(None, target),
-            None => transfer::copy_session(from, to, session_id).map_err(DaemonError::from).and_then(|()| self.start(None, target)),
-        };
+        let moved = session_move::carry_over(from, to, session_id, resumed.is_fresh, Some(&resumed.cwd), carried_note).and_then(|carried| {
+            let is_fresh = resumed.is_fresh || carried.is_new;
+            let target = StartParams { profile: Some(to.to_path_buf()), resume: Some(carried.session_id.clone()), is_fresh, ..resumed.clone() };
+            let started = self.start(None, target);
+            if started.is_err() && carried.is_new {
+                handoff_store::remove(&carried.session_id);
+            }
+            started
+        });
         if let Err(err) = moved {
-            handoff_store::remove(&new_id);
             self.start(None, resumed)?;
             self.with_session(tab, |session| session.queue = queue);
             return Err(err);
@@ -418,26 +399,6 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     fn move_turn(&self) -> MutexGuard<'_, ()> {
         self.move_turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// True the first time, so the user hears of a dead login once, not with every retry.
-    fn note_failed_login(&self, profile: &Path) -> bool {
-        let is_new = !self.has_failed_login(profile);
-        let noted = FailedLogin { credentials_changed: credentials_changed(profile), at: Instant::now() };
-        self.failed_logins().insert(profile.to_path_buf(), noted);
-        is_new
-    }
-
-    /// Refused lately and not logged in again since. macOS keeps the login in the Keychain, where
-    /// no file changes, so a refusal is also forgotten after a while.
-    fn has_failed_login(&self, profile: &Path) -> bool {
-        self.failed_logins().get(profile).is_some_and(|failed| {
-            failed.credentials_changed == credentials_changed(profile) && failed.at.elapsed() < FAILED_LOGIN_MEMORY
-        })
-    }
-
-    pub(crate) fn failed_logins(&self) -> MutexGuard<'_, HashMap<PathBuf, FailedLogin>> {
-        self.failed_logins.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Waits for the old Claude's exit. One still busy after the timeout is ended: without stdin
@@ -488,12 +449,6 @@ impl<W: Write + Send + 'static> Daemon<W> {
         }
     }
 
-    /// The profile and label a tab runs under, for the app to show after a move it missed.
-    pub(crate) fn account_of(profile: Option<PathBuf>) -> (Option<PathBuf>, Option<String>) {
-        let (Some(home), Ok(dir)) = (home(), profile_dir(profile.clone())) else { return (profile, None) };
-        let label = catalog::profiles(&home).into_iter().find(|known| known.dir == dir).map(|known| known.label);
-        (Some(dir), label)
-    }
 }
 
 /// What a `result` line means. A turn that went through settles the move card and, while the
@@ -593,7 +548,7 @@ impl Accounts {
     /// The profiles a chat may move to: a refused login is no place to go, even while its
     /// numbers still look fine.
     fn open<W: Write + Send + 'static>(&self, daemon: &Daemon<W>) -> Vec<Profile> {
-        self.profiles.iter().filter(|profile| !daemon.has_failed_login(&profile.dir)).cloned().collect()
+        self.profiles.iter().filter(|profile| !daemon.failed_logins.has(&profile.dir)).cloned().collect()
     }
 
     /// A profile that left the catalog (deleted meanwhile) still has a folder and a name.
@@ -610,31 +565,3 @@ impl Accounts {
     }
 }
 
-/// Over `HANDOFF_FROM_TOKENS` a move would make the new account write the whole chat again.
-fn is_long_chat(profile: &Path, session_id: &str) -> Result<bool, DaemonError> {
-    let Some(path) = find_transcript(Some(profile.to_path_buf()), session_id)? else { return Ok(false) };
-    let messages = chat::parse_transcript(&std::fs::read_to_string(path)?);
-    Ok(handoff::context_tokens(&messages) >= handoff::HANDOFF_FROM_TOKENS)
-}
-
-/// The note for a long chat; `None` lets a short one move whole. Without a `cwd` the folder
-/// Claude last worked in counts.
-pub(crate) fn handoff_note(transcript: &Path, from: &Path, to: &Path, cwd: Option<&Path>) -> Result<Option<String>, DaemonError> {
-    let text = std::fs::read_to_string(transcript)?;
-    let messages = chat::parse_transcript(&text);
-    if handoff::context_tokens(&messages) < handoff::HANDOFF_FROM_TOKENS {
-        return Ok(None);
-    }
-    let label = |dir: &Path| {
-        let (_, label) = Daemon::<std::io::Sink>::account_of(Some(dir.to_path_buf()));
-        label.unwrap_or_else(|| dir.display().to_string())
-    };
-    let cwd = cwd.map(Path::to_path_buf).or_else(|| handoff::last_cwd(&text)).unwrap_or_default();
-    let facts = Facts { from: label(from), to: label(to), transcript: transcript.to_path_buf(), cwd };
-    Ok(Some(handoff::compose(&messages, &facts)))
-}
-
-/// When the profile's login was last written; a new login rewrites it.
-fn credentials_changed(profile: &Path) -> Option<SystemTime> {
-    std::fs::metadata(profile.join(".credentials.json")).and_then(|meta| meta.modified()).ok()
-}

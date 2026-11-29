@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value;
 
+use crate::catalog;
 use crate::commands::SlashCommand;
 use crate::daemon::{Daemon, DaemonError};
 use crate::partial_reply::PartialReply;
@@ -86,7 +87,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             (session.session_id.clone(), working, place, session.limit.clone())
         };
         let tab = &params.tab;
-        let (profile, account) = Self::account_of(profile);
+        let (profile, account) = catalog::account_of(profile);
         self.emit(&Event::Started { id, tab: tab.clone(), session_id: session_id.clone(), working, profile, account, cwd });
         if let Some(commands) = replayable.commands.clone() {
             self.emit(&Event::Commands { tab: tab.clone(), commands });

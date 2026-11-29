@@ -25,7 +25,9 @@ use crate::stream_coalesce::{is_subagent_stream, Coalescer};
 use crate::git;
 use crate::handoff;
 use crate::handoff_store;
-use crate::limit_flow::{self, FailedLogin, Queued};
+use crate::limit_flow::Queued;
+use crate::login_failures::LoginFailures;
+use crate::session_move;
 use crate::limits::{self, RateInfo};
 use crate::live;
 use crate::quota::QuotaCache;
@@ -39,7 +41,6 @@ use crate::rewind;
 use crate::subagents;
 use crate::title_flow::TitleRequest;
 use crate::titles::TitleStore;
-use crate::transfer;
 use crate::protocol::{Envelope, Event, HistoryParams, LimitPolicy, LimitState, Request, StartParams, TabInfo};
 
 /// What Claude reads as the answer to the approval `/clear` cut short.
@@ -143,7 +144,7 @@ pub struct Daemon<W: Write + Send + 'static> {
     pub(crate) move_turn: Mutex<()>,
     /// Profiles whose login Claude refused, with their credentials' last change then: a new
     /// login changes the file and makes the profile usable again.
-    pub(crate) failed_logins: Mutex<HashMap<PathBuf, FailedLogin>>,
+    pub(crate) failed_logins: LoginFailures,
     /// Chat titles by session id, see `title_flow`.
     pub(crate) titles: TitleStore,
     /// Tabs with a title call running, each with the newest message sent meanwhile.
@@ -168,7 +169,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             moving: Mutex::new(HashSet::new()),
             carried: Mutex::new(HashMap::new()),
             move_turn: Mutex::new(()),
-            failed_logins: Mutex::new(HashMap::new()),
+            failed_logins: LoginFailures::default(),
             titles: TitleStore::load(home().as_deref()),
             title_waiting: Mutex::new(HashMap::new()),
             creating_worktrees: Mutex::new(HashMap::new()),
@@ -390,7 +391,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let mut child = claude::command(&program, &params, &session_id, generation).spawn()?;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let tab = params.tab.clone();
-        let (profile, account) = Self::account_of(params.profile.clone());
+        let (profile, account) = catalog::account_of(params.profile.clone());
         let cwd = params.cwd.clone();
         let replayable = Arc::new(Mutex::new(Replayable::default()));
         let session = Session {
@@ -515,7 +516,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             .into_iter()
             .map(|(tab, session_id, params)| {
                 // The profile as the app started it (`None` for the default), as `start` takes it again.
-                let (_, account) = Self::account_of(params.profile.clone());
+                let (_, account) = catalog::account_of(params.profile.clone());
                 // Haiku's title first, as `recent` names the session; else the transcript's.
                 let title = self.titles.get(&session_id).or_else(|| {
                     find_transcript(params.profile.clone(), &session_id).ok().flatten().and_then(|path| catalog::title_of(&path))
@@ -687,19 +688,9 @@ impl<W: Write + Send + 'static> Daemon<W> {
         if is_running_here || live::running_session_ids(&from).contains(&session_id) {
             return Err(DaemonError::SessionRunning(session_id));
         }
-        // Claude writes the transcript with the first message; a new chat starts without one.
-        let transcript = find_transcript(Some(from.clone()), &session_id)?;
         // A long chat goes on as a new one with a note, like a limit move (`limit_flow::restart_on`).
-        if let Some(note) = transcript.as_deref().map(|path| limit_flow::handoff_note(path, &from, &to, None)).transpose()?.flatten() {
-            let new_id = uuid::Uuid::new_v4().to_string();
-            handoff_store::save(&new_id, &note)?;
-            self.emit(&Event::Moved { id, session_id: new_id });
-            return Ok(());
-        }
-        if !(is_fresh && transcript.is_none()) {
-            transfer::copy_session(&from, &to, &session_id)?;
-        }
-        self.emit(&Event::Moved { id, session_id });
+        let carried = session_move::carry_over(&from, &to, &session_id, is_fresh, None, None)?;
+        self.emit(&Event::Moved { id, session_id: carried.session_id });
         Ok(())
     }
 

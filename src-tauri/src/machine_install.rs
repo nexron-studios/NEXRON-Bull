@@ -289,7 +289,7 @@ pub fn install_agentd(
         &entry,
         &bundled,
         &version,
-        || connections.pause(&entry.name),
+        || connections.pause(&Some(entry.name.clone())),
         |step| {
             // A closed window has nobody left to show the step to.
             let _ = app.emit(

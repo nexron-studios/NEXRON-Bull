@@ -8,6 +8,7 @@ import NchCopyHint from '@/components/common/NchCopyHint.vue'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import UpdateDialog from '@/components/update/UpdateDialog.vue'
+import { useAgentdRestart } from '@/composables/useAgentdRestart'
 import { useAppUpdateSchedule } from '@/composables/useAppUpdateSchedule'
 import { useColorSchemeApply } from '@/composables/useColorScheme'
 import { useCopyOnSelect } from '@/composables/useCopyOnSelect'
@@ -17,7 +18,10 @@ useColorSchemeApply()
 useUiZoomApply()
 useCopyOnSelect()
 // Only the installed app has something to update; a browser tab reloads its own code.
-if (isDesktopApp()) useAppUpdateSchedule()
+if (isDesktopApp()) {
+  useAppUpdateSchedule()
+  useAgentdRestart()
+}
 
 // A browser reaches agentd through the bridge, which first wants this device's token.
 const needsToken = computed(() => {

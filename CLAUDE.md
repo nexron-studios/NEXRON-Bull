@@ -57,7 +57,10 @@ On this machine the app copies its sidecar to `%USERPROFILE%\.nexron-chat\agentd
 (Mac: `~/.nexron-chat/agentd`) when it differs and starts `connect` from there
 (`src-tauri/src/local_agentd.rs`), so a rebuild or an app update never hits the exe a running
 server locks. While an older server still runs, the copy fails and the app keeps using it
-(warning on stderr); a new agentd takes over once that server exited idle.
+(warning on stderr). The window swaps it by itself (`useAgentdRestart`, `local_restart.rs`): once
+every chat here was quiet for a minute (no turn, question, background task, move or waiting
+prompt), it stops the idle chats' Claude, kills the process on the server port, copies the new
+agentd and lets the next request start it; each chat resumes its session with its next prompt.
 
 Claude itself runs from a copy as well (`agentd/src/claude_copy.rs`, Windows only): one per
 version in `%USERPROFILE%\.nexron-chat\claude\<version>\`, so tabs never lock the installed

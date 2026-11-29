@@ -38,8 +38,8 @@ pub enum ConnectionError {
     Local(#[from] local_agentd::LocalAgentdError),
     #[error(transparent)]
     Machine(#[from] machines::MachinesError),
-    #[error("agentd is being installed on {0}")]
-    Installing(String),
+    #[error("agentd is being installed on {}", name_of(.0))]
+    Installing(Machine),
 }
 
 fn name_of(machine: &Machine) -> &str {
@@ -58,20 +58,20 @@ pub struct Connections {
     connections: Arc<Mutex<HashMap<Machine, Connection>>>,
     next_id: AtomicU64,
     /// Machines agentd is being installed on; nothing connects there meanwhile.
-    installing: Arc<Mutex<HashSet<String>>>,
+    installing: Arc<Mutex<HashSet<Machine>>>,
     /// Machines of unknown system already asked for it this run, see `learn_system`.
     systems_asked: Arc<Mutex<HashSet<String>>>,
 }
 
 /// Lets the machine connect again once dropped.
 pub struct Paused {
-    installing: Arc<Mutex<HashSet<String>>>,
-    name: String,
+    installing: Arc<Mutex<HashSet<Machine>>>,
+    machine: Machine,
 }
 
 impl Drop for Paused {
     fn drop(&mut self) {
-        lock(&self.installing).remove(&self.name);
+        lock(&self.installing).remove(&self.machine);
     }
 }
 
@@ -88,18 +88,18 @@ impl Connections {
 
     /// Closes the machine's connection and refuses new ones until the guard is dropped: its
     /// `agentd connect` would lock the exe being replaced.
-    pub fn pause(&self, name: &str) -> Paused {
+    pub fn pause(&self, machine: &Machine) -> Paused {
         let connection = {
             // Under the connections lock, the one `send` holds while it checks and connects: no
             // connection can open between marking the machine and closing what it has.
             let mut connections = lock(&self.connections);
-            lock(&self.installing).insert(name.to_string());
-            connections.remove(&Some(name.to_string()))
+            lock(&self.installing).insert(machine.clone());
+            connections.remove(machine)
         };
         end(connection);
         Paused {
             installing: Arc::clone(&self.installing),
-            name: name.to_string(),
+            machine: machine.clone(),
         }
     }
 
@@ -112,11 +112,8 @@ impl Connections {
     /// Sends one protocol line, connecting first if needed, and returns the connection's id.
     pub fn send(&self, machine: &Machine, line: &str) -> Result<u64, ConnectionError> {
         let mut connections = lock(&self.connections);
-        if let Some(name) = machine
-            .as_ref()
-            .filter(|name| lock(&self.installing).contains(*name))
-        {
-            return Err(ConnectionError::Installing(name.clone()));
+        if lock(&self.installing).contains(machine) {
+            return Err(ConnectionError::Installing(machine.clone()));
         }
         if !connections.contains_key(machine) {
             let connection = self.connect(machine)?;

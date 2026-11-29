@@ -34,18 +34,22 @@ pub fn bundled_agentd_build() -> &'static str {
     env!("BUNDLED_AGENTD_BUILD")
 }
 
-/// The copy to start `connect` from; `connect` starts the server from its own path, so the
-/// server runs from it as well.
-///
-/// shortcut: a server still running from an older copy keeps serving, whatever version its
-/// `hello` reports; it exits once idle and the next connect starts the new one. Upgrade it
-/// actively once the protocol changes in a way an older server cannot answer.
-pub fn installed_exe() -> Result<PathBuf, LocalAgentdError> {
-    let installed = home_folder()
+/// Where the copy lives; `connect` starts the server from its own path, so the server runs from
+/// it as well.
+pub(crate) fn installed_path() -> Result<PathBuf, LocalAgentdError> {
+    Ok(home_folder()
         .ok_or(LocalAgentdError::NoHome)?
         .join(DATA_FOLDER)
-        .join(exe_name());
-    match bundled_exe().and_then(|bundled| install(&bundled, &installed)) {
+        .join(exe_name()))
+}
+
+/// The copy to start `connect` from, made the bundled agentd first when it differs.
+///
+/// A server still running from an older copy locks it, so the copy fails and that one stays;
+/// the app restarts the server once no chat runs there (`local_restart`).
+pub fn installed_exe() -> Result<PathBuf, LocalAgentdError> {
+    let installed = installed_path()?;
+    match replace_installed(&installed) {
         Ok(()) => Ok(installed),
         Err(err) if installed.is_file() => {
             eprintln!(
@@ -56,6 +60,11 @@ pub fn installed_exe() -> Result<PathBuf, LocalAgentdError> {
         }
         Err(err) => Err(LocalAgentdError::Install(installed, err)),
     }
+}
+
+/// Makes `installed` the agentd this app ships.
+pub(crate) fn replace_installed(installed: &Path) -> io::Result<()> {
+    install(&bundled_exe()?, installed)
 }
 
 /// Replaces `target` with `source` unless both are the same. Written beside it and renamed, so

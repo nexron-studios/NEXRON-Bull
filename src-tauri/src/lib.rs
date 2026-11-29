@@ -6,6 +6,7 @@ mod dictation_screen;
 mod dictation_session;
 mod installed_app;
 mod local_agentd;
+mod local_restart;
 mod machine_install;
 mod machine_os;
 mod machine_setup;
@@ -64,6 +65,7 @@ pub fn run() {
             machine_install::install_agentd,
             installed_app::is_installed_app_running,
             local_agentd::bundled_agentd_build,
+            local_restart::restart_local_agentd,
             notification_quiet::notification_quiet,
             notification_setting::notification_setting,
             terminal::terminal_shells,

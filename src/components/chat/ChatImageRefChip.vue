@@ -21,8 +21,11 @@ const size = ref<Size | null>(null)
 const { t } = useI18n()
 const [DefineContent, ChipContent] = createReusableTemplate()
 
+// The name keeps the size of the text it covers, so it fills the reference's room as that text
+// would: a smaller name left a blank stretch before the next word. Thumbnail, label and padding
+// together are about as wide as the brackets and the label of the reference text.
 const CHIP =
-  'absolute inset-x-0 top-1/2 flex h-5 -translate-y-1/2 items-center gap-1 overflow-hidden rounded-md bg-brand/15 pr-1.5 pl-0.5 text-small whitespace-nowrap ring-1 ring-brand/40 ring-inset'
+  'absolute inset-x-0 top-1/2 flex h-5 -translate-y-1/2 items-center gap-1 overflow-hidden rounded-md bg-brand/15 pr-1 pl-0.5 leading-5 whitespace-nowrap ring-1 ring-brand/40 ring-inset'
 </script>
 
 <template>
@@ -30,9 +33,9 @@ const CHIP =
     ><img
       :src="mark.src"
       alt=""
-      class="size-4 shrink-0 rounded-sm object-cover"
+      class="size-3.5 shrink-0 rounded-sm object-cover"
       @load="size = naturalSizeOf($event)"
-    /><span class="shrink-0 font-medium text-foreground">{{
+    /><span class="shrink-0 text-meta font-medium text-foreground">{{
       t('chat.image_n', { n: mark.n })
     }}</span
     ><span class="min-w-0 truncate text-muted-foreground">{{ mark.name }}</span></DefineContent

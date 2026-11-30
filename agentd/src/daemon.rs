@@ -704,7 +704,12 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     fn send_stamped(&self, tab: &str, content: &[Value], uuid: Option<&str>) -> Result<(), DaemonError> {
-        let note = self.with_session(tab, |session| session.handoff.note().map(str::to_string)).flatten();
+        // Only a prompt that starts a turn carries the note. One sent into a running turn goes as it
+        // is: that turn had the note already, and the app finds its message by the echo, which the
+        // note in front would no longer match, so the chat would wait for it forever.
+        let note = self
+            .with_session(tab, |session| if session.is_working { None } else { session.handoff.note().map(str::to_string) })
+            .flatten();
         let content = note.map_or_else(|| content.to_vec(), |note| handoff::prepend(&note, content));
         let mut message = json!({ "type": "user", "message": { "role": "user", "content": content } });
         if let Some(uuid) = uuid {

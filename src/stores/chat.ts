@@ -325,9 +325,12 @@ export const useChatStore = defineStore(
 
     // Claude finished: the next held message goes out as a turn of its own, the rest waits for
     // that turn's end. Sent together, Claude read the later ones in the middle of the first task
-    // and dropped some of them. A turn that ended at the limit queues it there.
+    // and dropped some of them. A turn that ended at the limit hands all of them to agentd's
+    // queue instead, which sends them at the reset even with the app closed.
     const flushHeld = (id: string) => {
-      for (const prompt of useHeldPromptsStore().take(id, 1))
+      const held = useHeldPromptsStore()
+      const count = goesToLimitQueue(id) ? held.heldOf(id).length : 1
+      for (const prompt of held.take(id, count))
         if (!queueForLimit(id, prompt.text, prompt.images)) dispatch(id, prompt.text, prompt.images)
     }
 
@@ -514,9 +517,13 @@ export const useChatStore = defineStore(
       parseSlashInput(text) ? [] : useShellRunsStore().takeDone(id)
 
     /** agentd keeps it for the reset and lists it on the waiting card; no echo comes before that. */
-    const queueForLimit = (id: string, text: string, images: PendingImage[]): boolean => {
+    const goesToLimitQueue = (id: string): boolean => {
       const tab = tabOf(id)
-      if (!tab || !isWaitingTab(tab) || !useLimitPolicyStore().policy.queue) return false
+      return !!tab && isWaitingTab(tab) && useLimitPolicyStore().policy.queue
+    }
+
+    const queueForLimit = (id: string, text: string, images: PendingImage[]): boolean => {
+      if (!goesToLimitQueue(id)) return false
       const content = buildContent(messageTextOf(text, images), images)
       toTab(id, { op: 'send', tab: id, content }).catch(handleError)
       return true

@@ -236,6 +236,24 @@ describe('useChatStore with the composer', () => {
     expect([first, second, heldTexts()]).toEqual([[['one']], [['one'], ['two']], ['/review']])
   })
 
+  it('should hand every held message to the limit queue when the turn ended at the limit', () => {
+    const chat = openTab('working')
+    chat.send('t1', 'one', [])
+    chat.send('t1', 'two', [])
+    chat.tabs[0].limit = {
+      kind: 'waiting',
+      account: { profile: 'work', label: 'Work', used_percent: 100, resets_at_ms: null },
+      window: 'five_hour',
+      reason: 'policy',
+      candidates: [],
+      queue: []
+    }
+
+    emit(turnEnd())
+
+    expect([sentContents().map(textOf), heldTexts()]).toEqual([[['one'], ['two']], []])
+  })
+
   it('should put held messages back into the composer when Claude is stopped', () => {
     const chat = openTab('asking')
     useDraftStore().draftOf('t1').text = 'half typed'

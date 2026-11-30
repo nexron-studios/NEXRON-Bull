@@ -31,8 +31,9 @@ const PENDING_STORAGE_KEY = 'bull.worktrees.pendingTidies'
 const TIDY_OP = 'tidy_worktree'
 
 /**
- * "Merge into preview" and "Remove worktree" for a chat that runs in a linked worktree. The work
- * happens in agentd on the chat's machine, where the repository is.
+ * "Merge into preview" and "Remove worktree" for a chat that runs in a linked worktree, and the
+ * tidy-up once its tab is closed. The work happens in agentd on the chat's machine, where the
+ * repository is.
  */
 export const useWorktreeActionsStore = defineStore('worktreeActions', () => {
   /** Tabs whose merge is on its way, so the menu shows it and a second click waits. */

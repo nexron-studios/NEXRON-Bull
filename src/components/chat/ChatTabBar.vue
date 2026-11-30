@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
 import { X } from '@lucide/vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useEventListener, useMounted, useResizeObserver, useScroll } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { VueDraggable } from 'vue-draggable-plus'
 import { useI18n } from 'vue-i18n'
@@ -46,6 +46,10 @@ const bar = useTemplateRef<HTMLElement>('bar')
 const list = useTemplateRef('list')
 const line = useTemplateRef<HTMLElement>('line')
 
+// Many tabs first shrink down to this width each, title truncated; past that the bar scrolls.
+const TAB_MIN_REM = 8
+const TAB_GAP_REM = 0.25
+
 const { t } = useI18n()
 const { ariaOf } = useShortcutLabels()
 const dragOptions = useDragOptions('x')
@@ -72,9 +76,38 @@ const handleDrop = (moved: ChatTabState[]) => {
     moved.map((tab) => tab.id)
   )
 }
+// Tabs that no longer fit fade out at the edge they are hidden behind, so the bar says it goes on.
+const { arrivedState, measure: measureScroll } = useScroll(bar)
+// `arrivedState` claims "more to the right" before anything is measured.
+const isMounted = useMounted()
+const hasMoreLeft = computed(() => isMounted.value && !arrivedState.left)
+const hasMoreRight = computed(() => isMounted.value && !arrivedState.right)
+
+// The list may shrink its tabs, but never below their minimum width: a flex item's own minimum is
+// its content, which with truncating titles is their full width, so it is given explicitly.
+const listMinWidth = computed(
+  () => `${tabs.length * TAB_MIN_REM + Math.max(tabs.length - 1, 0) * TAB_GAP_REM}rem`
+)
+
 // The sliding marker observes the active tab itself (terminal tabs sit outside `list`). A chat tab
 // left of it that changes width moves it without resizing it, but resizes the whole list.
 useResizeObserver(list, measureUnderline)
+useResizeObserver([bar, list], () => measureScroll())
+
+// A mouse wheel only scrolls up and down; over the bar it scrolls the tabs sideways. A touchpad's
+// own sideways swipe is left to the browser.
+useEventListener(
+  bar,
+  'wheel',
+  (event: WheelEvent) => {
+    const el = bar.value
+    if (!el || el.scrollWidth <= el.clientWidth) return
+    if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+    event.preventDefault()
+    el.scrollLeft += event.deltaY
+  },
+  { passive: false }
+)
 
 // Ctrl+Shift+Left/Right is the keyboard way of dragging; focus stays on the moved tab.
 const handleKeydown = async (event: KeyboardEvent, id: string) => {
@@ -116,79 +149,98 @@ onMounted(() => void document.fonts.ready.then(measureUnderline))
 </script>
 
 <template>
-  <nav
-    ref="bar"
-    class="relative flex min-w-0 flex-1 scrollbar-none items-center gap-1 self-stretch overflow-x-auto"
-    :aria-label="t('global.app_name')"
-  >
-    <!-- Drawn in the tab's own width; only the glide scales it (Figma "16 Motion"). A 1 px line
-         scaled to the width also scaled its pixel rounding under the UI zoom and fell short. -->
-    <span
-      ref="line"
-      class="pointer-events-none absolute bottom-0 left-0 h-0.5 origin-left bg-brand"
-      :class="{ invisible: !underline }"
-      :style="
-        underline
-          ? { width: `${underline.width}px`, transform: `translateX(${underline.x}px)` }
-          : undefined
-      "
-      aria-hidden="true"
-    />
-    <VueDraggable
-      ref="list"
-      :model-value="tabs"
-      class="flex shrink-0 items-center gap-1"
-      v-bind="dragOptions"
-      @update:model-value="handleDrop"
-    >
-      <!-- Right click: mute the chat, and what its "…" offers. -->
-      <SessionContextMenu
-        v-for="tab in tabs"
-        :key="tab.id"
-        :target="targetOfTab(tab)"
-        as="div"
-        :data-tab-cell="tab.id"
-        class="group flex max-w-60 min-w-0 shrink-0 items-center rounded-lg border"
-        :class="
-          tab.id === activeId ? 'border-border bg-card' : 'border-transparent hover:bg-muted/60'
-        "
+  <div class="flex min-w-0 flex-1 items-center gap-1 self-stretch">
+    <div class="relative flex min-w-0 self-stretch">
+      <nav
+        ref="bar"
+        class="relative flex min-w-0 flex-1 scrollbar-none items-center gap-1 overflow-x-auto"
+        :aria-label="t('global.app_name')"
       >
-        <button
-          type="button"
-          class="flex min-w-0 items-center gap-2 py-1.5 pr-1 pl-3 text-small"
-          :data-tab-id="tab.id"
-          :aria-current="tab.id === activeId ? 'page' : undefined"
-          :aria-keyshortcuts="ariaOf(MOVE_CHORD)"
-          @click="emit('select', tab.id)"
-          @keydown="handleKeydown($event, tab.id)"
+        <!-- Drawn in the tab's own width; only the glide scales it (Figma "16 Motion"). A 1 px line
+         scaled to the width also scaled its pixel rounding under the UI zoom and fell short. -->
+        <span
+          ref="line"
+          class="pointer-events-none absolute bottom-0 left-0 h-0.5 origin-left bg-brand"
+          :class="{ invisible: !underline }"
+          :style="
+            underline
+              ? { width: `${underline.width}px`, transform: `translateX(${underline.x}px)` }
+              : undefined
+          "
+          aria-hidden="true"
+        />
+        <VueDraggable
+          ref="list"
+          :model-value="tabs"
+          class="flex min-w-0 items-center gap-1"
+          :style="{ minWidth: listMinWidth }"
+          v-bind="dragOptions"
+          @update:model-value="handleDrop"
         >
-          <ChatStatusIcon
-            :status="shownStatusOf(tab)"
-            :is-empty="isEmptyChat(tab)"
-            :rank="tabFinishRanks.get(tab.id) ?? null"
-            :is-seen="!finishRanks.has(tab.id)"
-            :is-newest-unseen="finishRanks.get(tab.id) === 1"
-            :is-failed="tab.notice !== null"
-            :is-waiting="tab.limit.kind === 'waiting'"
-            :has-question="openQuestionOf(tab) !== null"
-          />
-          <span class="truncate" :class="tab.id === activeId ? 'text-foreground' : 'text-subtle'">
-            <ChatTitleText :title="tab.title || t('chat.new_chat')" :tab />
-          </span>
-          <ChatMutedMark v-if="tab.isMuted" />
-        </button>
-        <NchIconButton
-          :label="t('chat.close_tab')"
-          size="icon-xs"
-          class="mr-1"
-          data-no-drag
-          @click="emit('close', tab.id)"
-        >
-          <X aria-hidden="true" />
-        </NchIconButton>
-      </SessionContextMenu>
-    </VueDraggable>
-    <TerminalTabList :active-id @select="emit('selectTerminal', $event)" />
-    <TerminalNewMenu :here @new-chat="emit('new')" />
-  </nav>
+          <!-- Right click: mute the chat, and what its "…" offers. -->
+          <SessionContextMenu
+            v-for="tab in tabs"
+            :key="tab.id"
+            :target="targetOfTab(tab)"
+            as="div"
+            :data-tab-cell="tab.id"
+            class="group flex max-w-60 min-w-32 items-center rounded-lg border"
+            :class="
+              tab.id === activeId ? 'border-border bg-card' : 'border-transparent hover:bg-muted/60'
+            "
+          >
+            <button
+              type="button"
+              class="flex min-w-0 items-center gap-2 py-1.5 pr-1 pl-3 text-small"
+              :data-tab-id="tab.id"
+              :aria-current="tab.id === activeId ? 'page' : undefined"
+              :aria-keyshortcuts="ariaOf(MOVE_CHORD)"
+              @click="emit('select', tab.id)"
+              @keydown="handleKeydown($event, tab.id)"
+            >
+              <ChatStatusIcon
+                :status="shownStatusOf(tab)"
+                :is-empty="isEmptyChat(tab)"
+                :rank="tabFinishRanks.get(tab.id) ?? null"
+                :is-seen="!finishRanks.has(tab.id)"
+                :is-newest-unseen="finishRanks.get(tab.id) === 1"
+                :is-failed="tab.notice !== null"
+                :is-waiting="tab.limit.kind === 'waiting'"
+                :has-question="openQuestionOf(tab) !== null"
+              />
+              <span
+                class="truncate"
+                :class="tab.id === activeId ? 'text-foreground' : 'text-subtle'"
+              >
+                <ChatTitleText :title="tab.title || t('chat.new_chat')" :tab />
+              </span>
+              <ChatMutedMark v-if="tab.isMuted" />
+            </button>
+            <NchIconButton
+              :label="t('chat.close_tab')"
+              size="icon-xs"
+              class="mr-1"
+              data-no-drag
+              @click="emit('close', tab.id)"
+            >
+              <X aria-hidden="true" />
+            </NchIconButton>
+          </SessionContextMenu>
+        </VueDraggable>
+        <TerminalTabList :active-id @select="emit('selectTerminal', $event)" />
+      </nav>
+      <div
+        class="pointer-events-none absolute inset-y-0 left-0 w-8 bg-linear-to-r from-background to-transparent transition-opacity duration-150 ease-out"
+        :class="hasMoreLeft ? 'opacity-100' : 'opacity-0'"
+        aria-hidden="true"
+      />
+      <div
+        class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-background to-transparent transition-opacity duration-150 ease-out"
+        :class="hasMoreRight ? 'opacity-100' : 'opacity-0'"
+        aria-hidden="true"
+      />
+    </div>
+    <!-- Outside the scrolling tabs, so a new chat is one click away however many are open. -->
+    <div class="shrink-0"><TerminalNewMenu :here @new-chat="emit('new')" /></div>
+  </div>
 </template>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  caretPastImageRefSpace,
   IMAGE_REF_SLOTS,
   imageRefAt,
   imageRefFormatOf,
@@ -156,6 +157,24 @@ describe('isSpaceAfterImageRef', () => {
 
   it('should be false behind a space that follows plain text', () => {
     expect(isSpaceAfterImageRef('see you', [], 4)).toBe(false)
+  })
+})
+
+describe('caretPastImageRefSpace', () => {
+  const text = 'a [Bild 1 (x.png)] b'
+  const refs = imageRefsOf(text, FORMAT)
+
+  it('should move a caret right at the reference past the space that follows it', () => {
+    expect(caretPastImageRefSpace(text, refs, 18)).toBe(19)
+  })
+
+  it('should leave a caret that is already past that space', () => {
+    expect(caretPastImageRefSpace(text, refs, 19)).toBeNull()
+  })
+
+  it('should leave a caret at a reference with no space behind it', () => {
+    const tight = '[Bild 1 (x.png)]b'
+    expect(caretPastImageRefSpace(tight, imageRefsOf(tight, FORMAT), 16)).toBeNull()
   })
 })
 

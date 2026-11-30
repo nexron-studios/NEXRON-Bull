@@ -175,8 +175,7 @@ export const insertImageRefs = (
  * Whether a space typed at `caret` would double the one `insertImageRefs` put behind a reference.
  * Next to the chip that space hardly shows, so people type their own and sent prompts read
  * "[Bild 1 (…)]  text". A space in front of another space is someone's own and stays. A caret
- * right at the chip with a space behind it is left alone too: holding Space there to dictate
- * would take that real space out.
+ * right at the chip is first moved past its space (`caretPastImageRefSpace`), which lands here.
  */
 export const isSpaceAfterImageRef = (
   text: string,
@@ -184,6 +183,18 @@ export const isSpaceAfterImageRef = (
   caret: number
 ): boolean =>
   text[caret - 1] === ' ' && text[caret] !== ' ' && chips.some((chip) => chip.end === caret - 1)
+
+/**
+ * Where Space at `caret` should type: behind the chip's own space when the caret sits right at the
+ * chip, `null` otherwise. That space lies under the chip, so a click just right of it often lands
+ * in front of it, and the space typed there showed as a gap after the chip.
+ */
+export const caretPastImageRefSpace = (
+  text: string,
+  chips: readonly Pick<ImageRef, 'end'>[],
+  caret: number
+): number | null =>
+  text[caret] === ' ' && chips.some((chip) => chip.end === caret) ? caret + 1 : null
 
 export const deleteDirectionList = ['backward', 'forward'] as const
 export type DeleteDirection = (typeof deleteDirectionList)[number]

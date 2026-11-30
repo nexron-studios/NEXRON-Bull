@@ -224,9 +224,13 @@ const handleShellKey = (event: KeyboardEvent): boolean => {
 }
 
 const handleKeydown = (event: KeyboardEvent) => {
-  if (event.isComposing || dictation.handleKeydown(event)) return
-  if (menu.handleKey(event) || handleShellKey(event)) return
+  if (event.isComposing) return
   const textarea = field.value?.field
+  if (textarea && !event.repeat && !dictation.isDictating.value) {
+    references.stepOverChipSpace(event, textarea)
+  }
+  if (dictation.handleKeydown(event)) return
+  if (menu.handleKey(event) || handleShellKey(event)) return
   if (textarea) {
     references.selectWhole(event, textarea)
     references.skipDoubleSpace(event, textarea)

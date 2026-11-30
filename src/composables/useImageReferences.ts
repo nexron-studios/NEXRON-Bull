@@ -2,6 +2,7 @@ import { computed, type Ref } from 'vue'
 import { useImageRefFormat } from '@/composables/useImageRefFormat'
 import type { PendingImage } from '@/utils/content'
 import {
+  caretPastImageRefSpace,
   imageRefAt,
   insertImageRefs,
   isSpaceAfterImageRef,
@@ -86,6 +87,18 @@ export const useImageReferences = (draft: Ref<string>, images: Ref<PendingImage[
   }
 
   /**
+   * Space with the caret right at a chip moves it past the chip's own space first, so that space
+   * is not doubled (`skipDoubleSpace`) and a dictation starts behind it. Runs before the dictation
+   * takes the key, as that remembers where Space was pressed.
+   */
+  const stepOverChipSpace = (event: KeyboardEvent, field: HTMLTextAreaElement) => {
+    if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return
+    if (field.selectionStart !== field.selectionEnd) return
+    const caret = caretPastImageRefSpace(draft.value, highlights.value, field.selectionStart)
+    if (caret !== null) field.setSelectionRange(caret, caret)
+  }
+
+  /**
    * Space right behind a chip's own space is swallowed, so the prompt keeps one. Shift counts as
    * typing too: it is often already down for the next word's capital.
    */
@@ -97,5 +110,5 @@ export const useImageReferences = (draft: Ref<string>, images: Ref<PendingImage[
     }
   }
 
-  return { format, highlights, follow, insert, selectWhole, skipDoubleSpace }
+  return { format, highlights, follow, insert, selectWhole, stepOverChipSpace, skipDoubleSpace }
 }

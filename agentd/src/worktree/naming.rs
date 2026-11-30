@@ -55,15 +55,16 @@ pub fn slug_of(hint: &str) -> String {
     slug
 }
 
-/// The nearest `worktrees` folder that already exists above the repository, so a repository one
-/// level higher than the others (`dev/obsidian-vault` beside `dev/projects`) still lands in
-/// `dev/worktrees`, not in a new one beside `dev`. Without any, the folder beside the parent
-/// folder of the repository: `dev/projects/x` → `dev/worktrees`.
+/// The folder beside the parent folder of the repository: `dev/projects/x` → `dev/worktrees`. A
+/// repository one level higher, beside the projects folder (`dev/obsidian-vault`), has that
+/// folder right beside it and uses it, instead of a new one beside `dev`. A repository named
+/// `worktrees` there is no such folder.
 pub(super) fn default_root(main: &Path) -> PathBuf {
-    if let Some(existing) = main.ancestors().skip(1).map(|dir| dir.join(WORKTREES_DIR)).find(|dir| dir.is_dir()) {
-        return existing;
-    }
     let projects = main.parent().unwrap_or(main);
+    let beside = projects.join(WORKTREES_DIR);
+    if beside.is_dir() && !beside.join(".git").exists() {
+        return beside;
+    }
     projects.parent().unwrap_or(projects).join(WORKTREES_DIR)
 }
 
@@ -118,6 +119,16 @@ mod tests {
         let base = scratch("fresh");
         let repo = base.join("dev").join("projects").join("app");
         std::fs::create_dir_all(&repo).unwrap();
+        assert_eq!(default_root(&repo), base.join("dev").join("worktrees"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_repository_named_worktrees_beside_the_project_is_no_worktrees_folder() {
+        let base = scratch("named");
+        let repo = base.join("dev").join("projects").join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(base.join("dev").join("projects").join("worktrees").join(".git")).unwrap();
         assert_eq!(default_root(&repo), base.join("dev").join("worktrees"));
         std::fs::remove_dir_all(&base).unwrap();
     }

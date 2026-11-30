@@ -114,6 +114,30 @@ describe('useChatStore: a chat in its own worktree', () => {
     expect([chat.tabs[0].cwd, chat.tabs[0].isWorktreePlanned]).toEqual([WORKTREE, false])
   })
 
+  it('should remember that the folder it started in is its own worktree', () => {
+    const { chat, tab } = openWorktreeChat()
+    chat.send(tab.id, 'Kalender', [])
+
+    emit({
+      type: 'started',
+      id: null,
+      tab: tab.id,
+      session_id: 's1',
+      working: false,
+      cwd: WORKTREE
+    })
+    emit({
+      type: 'started',
+      id: null,
+      tab: tab.id,
+      session_id: 's1',
+      working: false,
+      cwd: WORKTREE
+    })
+
+    expect(chat.tabs[0].hasOwnWorktree).toBe(true)
+  })
+
   it('should say why and start in the folder itself next time when the worktree is refused', () => {
     const { chat, tab } = openWorktreeChat()
     chat.send(tab.id, 'Kalender', [])

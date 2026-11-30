@@ -41,11 +41,13 @@ const worktreeTab = () => ({
 describe('useWorktreeActionsStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
     i18n.global.locale.value = 'de'
     ask.mockReset()
     send.mockClear()
     toast.success.mockClear()
     toast.error.mockClear()
+    toast.info.mockClear()
   })
 
   it('should merge the chat folder into preview and say how many commits went in', async () => {
@@ -113,6 +115,57 @@ describe('useWorktreeActionsStore', () => {
       'Worktree entfernt, Branch feat/week-view gelöscht.',
       { description: undefined, duration: 10_000 }
     )
+  })
+
+  it('should tidy after a restart only what is due on a machine that answers again', () => {
+    ask.mockResolvedValue({ type: 'worktree_tidied', id: 1, outcome: { kind: 'not_own' } })
+    const worktrees = useWorktreeActionsStore()
+    const pendingOf = (id: string, machine: string | null, dueAt: number) => ({
+      tab: { id, cwd: WORKTREE, machine, hasOwnWorktree: true },
+      title: id,
+      dueAt
+    })
+    worktrees.schedule([
+      pendingOf('due', null, 1_000),
+      pendingOf('undo-open', null, 9_000),
+      pendingOf('server', 'server', 1_000)
+    ])
+
+    worktrees.runDueOn([null], 5_000)
+
+    expect(ask.mock.calls).toEqual([
+      [{ op: 'tidy_worktree', tab: 'due', cwd: WORKTREE, is_own_folder: true }, null]
+    ])
+    expect(worktrees.pending.map(({ tab }) => tab.id)).toEqual(['undo-open', 'server'])
+  })
+
+  it('should say in German that a closed chat keeps its worktree for unmerged commits', async () => {
+    ask.mockResolvedValue({
+      type: 'worktree_tidied',
+      id: 1,
+      outcome: {
+        kind: 'kept',
+        reason: { kind: 'unmerged', commits: 1, integration: 'origin/main' }
+      }
+    })
+    const worktrees = useWorktreeActionsStore()
+    worktrees.schedule([
+      {
+        tab: { id: 't1', cwd: WORKTREE, machine: null, hasOwnWorktree: true },
+        title: 'Wochenansicht',
+        dueAt: 0
+      }
+    ])
+
+    worktrees.run(['t1'])
+
+    await vi.waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        'Der Worktree von „Wochenansicht“ bleibt: 1 Commit ist noch nicht in origin/main.',
+        { description: undefined, duration: 10_000 }
+      )
+    )
+    expect(worktrees.pending).toEqual([])
   })
 
   it('should leave a working chat running when agentd would refuse for uncommitted work', async () => {

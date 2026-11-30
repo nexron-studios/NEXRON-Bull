@@ -187,7 +187,7 @@ fn a_chat_worktree_goes_through_preview_and_is_removed_once_merged() {
 fn a_closed_tab_takes_only_its_own_finished_worktree_along() {
     let (base, app) = repository("tidy");
     let mut agentd = Agentd::spawn();
-    let tidy = |tab: &str, cwd: &Path| json!({ "op": "tidy_worktree", "tab": tab, "cwd": cwd });
+    let tidy = |tab: &str, cwd: &Path| json!({ "op": "tidy_worktree", "tab": tab, "cwd": cwd, "is_own_folder": true });
 
     // Nothing done in it: the closed tab's worktree and branch go.
     let done = create(&mut agentd, 1, &app, "nothing to keep");
@@ -213,8 +213,12 @@ fn a_closed_tab_takes_only_its_own_finished_worktree_along() {
     assert!(other.exists());
 
     // A worktree the chat removed from inside: git took it out, the folder its Claude sat in stayed.
+    // Only the app can still tie it to the tab.
     let hollow = base.join("worktrees").join("app-merged-by-chat").join("src");
     std::fs::create_dir_all(&hollow).unwrap();
+    let unknown = json!({ "op": "tidy_worktree", "tab": "t8", "cwd": hollow });
+    assert_eq!(agentd.ask(9, unknown)["outcome"], json!({ "kind": "not_own" }));
+    assert!(hollow.exists());
     let tidied = agentd.ask(7, tidy("t8", &hollow));
     assert_eq!(tidied["outcome"]["kind"], "removed");
     assert!(!base.join("worktrees").join("app-merged-by-chat").exists());

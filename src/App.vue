@@ -12,11 +12,13 @@ import { useAgentdRestart } from '@/composables/useAgentdRestart'
 import { useAppUpdateSchedule } from '@/composables/useAppUpdateSchedule'
 import { useColorSchemeApply } from '@/composables/useColorScheme'
 import { useCopyOnSelect } from '@/composables/useCopyOnSelect'
+import { usePendingWorktreeTidies } from '@/composables/usePendingWorktreeTidies'
 import { useUiZoomApply } from '@/composables/useUiZoom'
 
 useColorSchemeApply()
 useUiZoomApply()
 useCopyOnSelect()
+usePendingWorktreeTidies()
 // Only the installed app has something to update; a browser tab reloads its own code.
 if (isDesktopApp()) {
   useAppUpdateSchedule()

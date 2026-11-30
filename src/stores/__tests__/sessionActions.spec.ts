@@ -57,6 +57,7 @@ const START_LOCALE = i18n.global.locale.value
 describe('useSessionActionsStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
     toast.mockClear()
     ask.mockReset()
   })
@@ -133,8 +134,8 @@ describe('useSessionActionsStore', () => {
     lastToastOptions().onAutoClose()
     lastToastOptions().onDismiss()
     expect(tidyRequests()).toEqual([
-      { op: 'tidy_worktree', tab: 'a', cwd: 'C:\\work' },
-      { op: 'tidy_worktree', tab: 'b', cwd: 'C:\\work' }
+      { op: 'tidy_worktree', tab: 'a', cwd: 'C:\\work', is_own_folder: false },
+      { op: 'tidy_worktree', tab: 'b', cwd: 'C:\\work', is_own_folder: false }
     ])
   })
 

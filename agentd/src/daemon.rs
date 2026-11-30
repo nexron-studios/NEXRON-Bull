@@ -350,8 +350,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 self.remove_worktree(id, worktree, dry_run);
                 Ok(())
             }
-            Request::TidyWorktree { tab, cwd } => {
-                self.tidy_worktree(id, tab, cwd);
+            Request::TidyWorktree { tab, cwd, is_own_folder } => {
+                self.tidy_worktree(id, tab, cwd, is_own_folder);
                 Ok(())
             }
         };

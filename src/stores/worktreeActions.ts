@@ -1,12 +1,14 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
+import { useStorage } from '@vueuse/core'
 import { toast } from '@/lib/toast'
-import { agentdService } from '@/api/services/agentd.service'
-import { reportAgentdFailure } from '@/lib/error'
+import { agentdService, type Machine } from '@/api/services/agentd.service'
+import { handleError, reportAgentdFailure } from '@/lib/error'
 import { queryClient } from '@/lib/queryClient'
 import { say } from '@/lib/worktreeText'
 import { useChatStore } from '@/stores/chat'
 import type { ChatTabState } from '@/utils/chatTab'
+import { isUnknownOpError } from '@/utils/sessionActions'
 import {
   mergeToastOf,
   refusalToastOf,
@@ -15,10 +17,18 @@ import {
   type WorktreeToast
 } from '@/utils/worktree'
 
-type ClosedTab = Pick<ChatTabState, 'id' | 'cwd' | 'machine'>
+/** A closed tab whose worktree waits until the close can no longer be undone. */
+export interface PendingTidy {
+  tab: Pick<ChatTabState, 'id' | 'cwd' | 'machine' | 'hasOwnWorktree'>
+  title: string
+  /** When the undo is out of reach, in ms since the epoch: a restart tidies what is due. */
+  dueAt: number
+}
 
 /** A toast stays up long enough to read the clashing files. */
 const RESULT_TOAST_MS = 10_000
+const PENDING_STORAGE_KEY = 'bull.worktrees.pendingTidies'
+const TIDY_OP = 'tidy_worktree'
 
 /**
  * "Merge into preview" and "Remove worktree" for a chat that runs in a linked worktree. The work
@@ -97,23 +107,54 @@ export const useWorktreeActionsStore = defineStore('worktreeActions', () => {
     return askRemoval(tab, root, false)
   }
 
+  /** Closed tabs whose worktree is not tidied yet; kept across a restart. */
+  const pending = useStorage<PendingTidy[]>(PENDING_STORAGE_KEY, [])
+
   /**
-   * After the chat `title` closed for good: agentd removes the worktree it made for this tab, once
-   * nothing in it can be lost. A toast speaks only when work keeps it.
+   * agentd removes the worktree it made for the closed tab, once nothing in it can be lost. A
+   * toast speaks only when work keeps it or git fails.
    */
-  const tidy = async ({ id, cwd, machine }: ClosedTab, title: string) => {
+  const tidy = async ({ tab, title }: PendingTidy) => {
     try {
       const answer = await agentdService.ask<'worktree_tidied' | 'worktree_refused'>(
-        { op: 'tidy_worktree', tab: id, cwd },
-        machine
+        { op: TIDY_OP, tab: tab.id, cwd: tab.cwd, is_own_folder: tab.hasOwnWorktree },
+        tab.machine
       )
-      const toast = answer.type === 'worktree_tidied' ? tidyToastOf(answer.outcome, title) : null
-      if (toast) show(toast)
+      const result =
+        answer.type === 'worktree_tidied'
+          ? tidyToastOf(answer.outcome, title)
+          : refusalToastOf(answer)
+      if (result) show(result)
     } catch (error) {
       // An agentd from before `tidy_worktree` leaves the worktree as it always did.
-      console.warn('worktree.tidy_failed', { machine, error })
+      if (isUnknownOpError(error, TIDY_OP)) console.warn('worktree.tidy_unknown', { tab: tab.id })
+      else handleError(error)
     }
   }
 
-  return { mergingTabs, mergeIntoPreview, remove, tidy }
+  /** Waits for the end of the undo: an undone close needs its folder back. */
+  const schedule = (closed: PendingTidy[]) => {
+    pending.value = [...pending.value, ...closed]
+  }
+
+  /** The tabs came back: their worktrees stay. */
+  const cancel = (ids: string[]) => {
+    pending.value = pending.value.filter(({ tab }) => !ids.includes(tab.id))
+  }
+
+  const runWhere = (isDue: (entry: PendingTidy) => boolean) => {
+    const due = pending.value.filter(isDue)
+    if (!due.length) return
+    pending.value = pending.value.filter((entry) => !isDue(entry))
+    for (const entry of due) void tidy(entry)
+  }
+
+  /** The undo of these tabs is gone. */
+  const run = (ids: string[]) => runWhere(({ tab }) => ids.includes(tab.id))
+
+  /** After a restart or a reconnect: whatever a machine that is back still owes. */
+  const runDueOn = (machines: Machine[], now = Date.now()) =>
+    runWhere(({ tab, dueAt }) => dueAt <= now && machines.includes(tab.machine))
+
+  return { mergingTabs, pending, mergeIntoPreview, remove, schedule, cancel, run, runDueOn }
 })

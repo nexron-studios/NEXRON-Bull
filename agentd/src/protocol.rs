@@ -119,8 +119,14 @@ pub enum Request {
         dry_run: bool,
     },
     /// After the tab `tab` closed: removes the worktree made for it, once nothing in it can be lost.
-    /// `cwd` is the folder the tab's chat ran in.
-    TidyWorktree { tab: String, cwd: String },
+    /// `cwd` is the folder the tab's chat ran in. `is_own_folder`: the app saw agentd make `cwd` as
+    /// this tab's worktree, so an empty folder left of it may go as well.
+    TidyWorktree {
+        tab: String,
+        cwd: String,
+        #[serde(default)]
+        is_own_folder: bool,
+    },
     /// A file's changes in the working tree against `HEAD`; `path` may be relative to `cwd`.
     FileDiff { cwd: String, path: String },
 }
@@ -358,7 +364,8 @@ pub enum Event {
     /// A worktree was not made (`tab` set: its Claude did not start), merged or removed.
     WorktreeRefused { id: Option<u64>, tab: Option<String>, kind: RefusalKind, message: String },
     WorktreeRemoved { id: Option<u64>, outcome: RemoveOutcome },
-    WorktreeTidied { id: Option<u64>, tab: String, outcome: TidyOutcome },
+    /// No `tab`: the tab is closed, and the answer must not reach a chat.
+    WorktreeTidied { id: Option<u64>, outcome: TidyOutcome },
     /// Empty while the session has no transcript or never started a subagent.
     SubagentHistory { id: Option<u64>, agents: Vec<SubagentTranscript> },
     Error { id: Option<u64>, tab: Option<String>, message: String },

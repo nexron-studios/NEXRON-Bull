@@ -90,10 +90,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
         });
     }
 
-    pub(crate) fn tidy_worktree(self: &Arc<Self>, id: Option<u64>, tab: String, cwd: String) {
+    pub(crate) fn tidy_worktree(self: &Arc<Self>, id: Option<u64>, tab: String, cwd: String, is_own_folder: bool) {
         let is_in_use = self.in_use_check();
-        self.answer_later(move || match worktree::tidy(&cwd, &tab, is_in_use) {
-            Ok(outcome) => Event::WorktreeTidied { id, tab, outcome },
+        self.answer_later(move || match worktree::tidy(&cwd, &tab, is_own_folder, is_in_use) {
+            Ok(outcome) => Event::WorktreeTidied { id, outcome },
             Err(err) => refusal(id, None, &err),
         });
     }

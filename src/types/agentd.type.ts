@@ -356,7 +356,7 @@ export type AgentdEvent =
       has_uncommitted: boolean
     }
   | { type: 'worktree_removed'; id: number | null; outcome: WorktreeRemoval }
-  | { type: 'worktree_tidied'; id: number | null; tab: string; outcome: WorktreeTidying }
+  | { type: 'worktree_tidied'; id: number | null; outcome: WorktreeTidying }
   /** Without a diff, the review shows the chat's own edits and says why */
   | { type: 'file_diff'; id: number | null; answer: FileDiff }
   /** Empty while the session has no transcript or never started a subagent */
@@ -480,7 +480,8 @@ export type AgentdRequest =
   /** `dry_run`: only whether it would go through (`removable`), a running chat not counted */
   | { op: 'remove_worktree'; worktree: string; dry_run: boolean }
   /** After the tab closed: removes the worktree made for it, once nothing in it can be lost */
-  | { op: 'tidy_worktree'; tab: string; cwd: string }
+  /** `is_own_folder`: the app saw agentd make `cwd` for this tab, so an empty leftover may go too */
+  | { op: 'tidy_worktree'; tab: string; cwd: string; is_own_folder: boolean }
 
 /** `branches`: the other chat branches in `preview` that changed the conflicting files. */
 export type PreviewMergeOutcome =

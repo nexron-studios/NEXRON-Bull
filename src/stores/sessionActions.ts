@@ -11,7 +11,7 @@ import { ClearRefusedError, useChatStore } from '@/stores/chat'
 import { useHiddenSessionsStore } from '@/stores/hiddenSessions'
 import { useRememberedSettingsStore } from '@/stores/rememberedSettings'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
-import { useWorktreeActionsStore } from '@/stores/worktreeActions'
+import { useWorktreeActionsStore, type PendingTidy } from '@/stores/worktreeActions'
 import { savedTabOf, type ChatTabState, type SavedTab } from '@/utils/chatTab'
 import { hiddenKeyOf } from '@/utils/hiddenSessions'
 import {
@@ -112,11 +112,20 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
   const ownOf = <T extends { tab: { id: string } }>(closing: T[]) =>
     closing.filter(({ tab }) => !useWatchedTabsStore().isAdopted(tab.id))
 
-  /** Closed for good: each tab's own worktree goes once nothing in it can be lost. */
-  const tidyWorktrees = (closed: { tab: SavedTab; target: SessionTarget }[]) => {
-    const worktrees = useWorktreeActionsStore()
-    for (const { tab, target } of closed) void worktrees.tidy(tab, titleOf(target))
-  }
+  const pendingTidiesOf = (
+    closed: { tab: SavedTab; target: SessionTarget }[],
+    dueAt: number
+  ): PendingTidy[] =>
+    closed.map(({ tab, target }) => ({
+      tab: {
+        id: tab.id,
+        cwd: tab.cwd,
+        machine: tab.machine,
+        hasOwnWorktree: tab.hasOwnWorktree ?? false
+      },
+      title: titleOf(target),
+      dueAt
+    }))
 
   /** Closes the tabs and hides the sessions, with an undo that brings both back. */
   const hideAll = async (targets: SessionTarget[]) => {
@@ -136,22 +145,18 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
       targets.length === 1
         ? t('session_actions.removed_one', { title: titleOf(targets[0]) })
         : t('session_actions.removed_many', { n: targets.length })
-    // The worktrees wait until the undo is out of reach: an undone close needs its folder back.
-    let isSettled = false
-    const settle = (isUndone: boolean) => {
-      if (isSettled) return
-      isSettled = true
-      if (!isUndone) tidyWorktrees(own)
-    }
+    const worktrees = useWorktreeActionsStore()
+    worktrees.schedule(pendingTidiesOf(own, Date.now() + UNDO_TOAST_MS))
+    const ids = own.map(({ tab }) => tab.id)
     toast(message, {
       description: t('session_actions.removed_hint'),
       duration: UNDO_TOAST_MS,
-      onAutoClose: () => settle(false),
-      onDismiss: () => settle(false),
+      onAutoClose: () => worktrees.run(ids),
+      onDismiss: () => worktrees.run(ids),
       action: {
         label: t('session_actions.undo'),
         onClick: () => {
-          settle(true)
+          worktrees.cancel(ids)
           hidden.unhide(keys)
           chat.restoreTabs(closed.map(({ tab, index }) => ({ tab, index })))
         }
@@ -214,7 +219,10 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     if (tab) {
       const own = ownOf([{ tab: savedTabOf(tab), target }])
       closeTab(tab.id)
-      tidyWorktrees(own)
+      // Deleted for good, nothing to undo.
+      const worktrees = useWorktreeActionsStore()
+      worktrees.schedule(pendingTidiesOf(own, Date.now()))
+      worktrees.run([tab.id])
     }
     useRememberedSettingsStore().forget(sessionId)
     hidden.unhide(hiddenKeysOf(target))

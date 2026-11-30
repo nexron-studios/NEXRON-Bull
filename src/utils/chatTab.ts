@@ -135,6 +135,8 @@ export interface ChatTabState {
    * after the first prompt; `started` then names the worktree as `cwd`.
    */
   isWorktreePlanned: boolean
+  /** `cwd` is the worktree agentd made for this tab: closing the tab may remove it, empty or not */
+  hasOwnWorktree: boolean
   /** The user muted this chat: it never notifies */
   isMuted: boolean
   history: HistoryState
@@ -188,7 +190,12 @@ export type PermissionMode = OfferedMode | (typeof otherPermissionModeList)[numb
 /** What reopens a tab after a restart; everything else comes back from the transcript. */
 export type SavedTab = SavedTabFields &
   // Optional: tabs saved before muting, effort, the window or worktrees existed have none of these.
-  Partial<Pick<ChatTabState, 'isMuted' | 'effort' | 'contextWindow' | 'isWorktreePlanned'>>
+  Partial<
+    Pick<
+      ChatTabState,
+      'isMuted' | 'effort' | 'contextWindow' | 'isWorktreePlanned' | 'hasOwnWorktree'
+    >
+  >
 
 type SavedTabFields = Pick<
   ChatTabState,
@@ -221,7 +228,8 @@ export const savedTabOf = ({
   isFresh,
   unseenAt,
   contextWindow,
-  isWorktreePlanned
+  isWorktreePlanned,
+  hasOwnWorktree
 }: ChatTabState): SavedTab => ({
   id,
   title,
@@ -237,7 +245,8 @@ export const savedTabOf = ({
   isFresh,
   unseenAt,
   contextWindow,
-  isWorktreePlanned
+  isWorktreePlanned,
+  hasOwnWorktree
 })
 
 /** A saved window is divided by; anything but a positive number counts as unknown. */
@@ -256,6 +265,7 @@ export const newTab = (fields: SavedTab): ChatTabState => ({
   isFresh: fields.isFresh ?? !fields.title,
   unseenAt: fields.unseenAt ?? null,
   isWorktreePlanned: fields.isWorktreePlanned ?? false,
+  hasOwnWorktree: fields.hasOwnWorktree ?? false,
   // A chat waiting for its worktree starts Claude only with its first prompt.
   status: fields.sessionId || fields.isWorktreePlanned ? 'ended' : 'starting',
   statusBeforeMove: null,
@@ -497,6 +507,8 @@ export const applyEvent = (tab: ChatTabState, event: AgentdEvent): ChatTabState 
         ...movedAccountOf(tab, event),
         sessionId: event.session_id,
         cwd: event.cwd ?? tab.cwd,
+        // The first start of a planned worktree runs in the folder agentd just made for this tab.
+        hasOwnWorktree: tab.hasOwnWorktree || tab.isWorktreePlanned,
         isWorktreePlanned: false,
         status: event.working ? 'working' : 'idle',
         statusBeforeMove: null,

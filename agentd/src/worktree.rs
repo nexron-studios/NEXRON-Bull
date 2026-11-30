@@ -268,10 +268,14 @@ pub fn remove(worktree: &str, is_in_use: impl Fn(&Path) -> bool) -> Result<Remov
 
 /// After the tab `tab` closed, the worktree made for it goes once nothing in it can be lost. A
 /// worktree a chat removed from inside itself is unregistered already, but Windows kept the folder
-/// its Claude sat in; that goes too, as long as nothing but empty folders is left in it.
-pub fn tidy(cwd: &str, tab: &str, is_in_use: impl Fn(&Path) -> bool) -> Result<TidyOutcome, WorktreeError> {
+/// its Claude sat in. With nothing to tie it to the tab any more, that goes only on the app's word
+/// (`is_own_folder`), and only while nothing but empty folders is left in it.
+pub fn tidy(cwd: &str, tab: &str, is_own_folder: bool, is_in_use: impl Fn(&Path) -> bool) -> Result<TidyOutcome, WorktreeError> {
     let Ok(folder) = existing_folder(cwd) else { return Ok(TidyOutcome::NotOwn) };
-    if let Some(top) = hollow_leftover(&folder) {
+    if let Some(top) = hollow_leftover(&folder).filter(|_| is_own_folder) {
+        if is_in_use(&top) {
+            return Ok(TidyOutcome::Kept { reason: RemoveOutcome::InUse });
+        }
         fs::remove_dir_all(&top)?;
         return Ok(TidyOutcome::Removed { folder: top.to_string_lossy().into_owned() });
     }

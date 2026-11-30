@@ -234,8 +234,8 @@ const handleKeydown = (event: KeyboardEvent) => {
   // While Claude works, Enter sends into the running turn, as in the terminal: Claude reads it at
   // its next step (Jonas, 30.11.2026). During an approval the turn is blocked and a quick Enter is
   // mostly meant for the card, so it waits for the turn's end; the queue's button sends it in.
-  if (tab.status === 'asking') return submit('afterTurn')
-  submitIntoTurn()
+  if (tab.status === 'working') return submitIntoTurn()
+  submit('afterTurn')
 }
 
 /** A held message goes back into the field to change it; sent again, it queues anew. */

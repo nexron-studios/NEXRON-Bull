@@ -473,6 +473,7 @@ export default {
     quota_week: 'Woche',
     quota_week_line: 'Woche von {account}',
     quota_none: 'k. A.',
+    quota_unlimited: 'kein Limit',
     quota_loading: 'Kontingent wird geladen'
   },
   prompt_input: {

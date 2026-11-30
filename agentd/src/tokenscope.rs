@@ -255,10 +255,18 @@ mod tests {
     }
 
     #[test]
-    fn a_login_needs_both_main_windows() {
+    fn a_login_needs_its_week() {
         let body = FIXTURE.replace(r#""key": "seven_day","#, r#""key": "seven_day_sonnet","#);
         let emails: Vec<_> = accounts_of(&body).unwrap().into_iter().map(|a| a.email).collect();
         assert_eq!(emails, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_login_without_a_five_hour_limit_keeps_its_week() {
+        let body = FIXTURE.replace(r#""key": "five_hour","#, r#""key": "codename_x","#);
+        let work = &accounts_of(&body).unwrap()[0];
+        let keys: Vec<_> = work.windows.iter().map(|w| w.key.as_str()).collect();
+        assert_eq!(keys, vec!["seven_day", "seven_day_opus"]);
     }
 
     #[test]

@@ -16,6 +16,7 @@ import { leftPercentOf } from '@/utils/percent'
 import {
   METER_LEVEL_CLASS,
   accountKeyOf,
+  hasNoFiveHourLimit,
   meterLevelOf,
   problemKeyOf,
   windowOf
@@ -33,12 +34,18 @@ const resetTextOf = useResetText()
 const { accounts, isPending } = useQuota()
 const chat = useChatStore()
 
-const meterOf = (used: number | null, reset: string | null, label: string, name: string) => ({
+const meterOf = (
+  used: number | null,
+  reset: string | null,
+  label: string,
+  name: string,
+  emptyText = t('sidebar.quota_none')
+) => ({
   label,
   reset,
   meterLabel: name,
   used,
-  text: used === null ? t('sidebar.quota_none') : format.value.usedPercent(leftPercentOf(used)),
+  text: used === null ? emptyText : format.value.usedPercent(leftPercentOf(used)),
   textClass: METER_LEVEL_CLASS[meterLevelOf(used ?? 0)].text
 })
 
@@ -63,7 +70,8 @@ const rows = computed(() =>
           fiveHour?.used_percent ?? null,
           fiveHour && resetTextOf(fiveHour.resets_at, at),
           t('sidebar.quota_five_hour'),
-          t('sidebar.quota_line', { account: account.names })
+          t('sidebar.quota_line', { account: account.names }),
+          hasNoFiveHourLimit(account) ? t('sidebar.quota_unlimited') : undefined
         ),
         meterOf(
           week?.used_percent ?? null,
@@ -119,7 +127,10 @@ const rows = computed(() =>
                       class="h-1.5 min-w-4 flex-1 rounded-full bg-muted"
                       aria-hidden="true"
                     />
-                    <span class="w-8 shrink-0 text-right tabular-nums" :class="meter.textClass">
+                    <span
+                      class="min-w-8 shrink-0 text-right whitespace-nowrap tabular-nums"
+                      :class="meter.textClass"
+                    >
                       {{ meter.text }}
                     </span>
                   </span>

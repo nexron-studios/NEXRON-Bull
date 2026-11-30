@@ -467,6 +467,7 @@ export default {
     quota_week: 'Week',
     quota_week_line: 'Week of {account}',
     quota_none: 'n/a',
+    quota_unlimited: 'no limit',
     quota_loading: 'Loading quota'
   },
   prompt_input: {

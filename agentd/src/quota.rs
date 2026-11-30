@@ -54,8 +54,9 @@ const TOKENSCOPE_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 /// Windows Bull shows, in this order. The response also carries internal codename buckets;
 /// a window the plan does not have comes back as `null` and is left out.
 pub(crate) const SHOWN_WINDOWS: [&str; 4] = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
-/// Without these two the format has changed; showing half of it would mislead.
-const MAIN_WINDOWS: [&str; 2] = ["five_hour", "seven_day"];
+/// Without the week the format has changed. The 5-hour window is not required: some plans
+/// (Ultra, since 30.11.2026) answer `five_hour: null` because they have no such limit.
+const MAIN_WINDOWS: [&str; 1] = ["seven_day"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -726,6 +727,13 @@ mod tests {
         let work = &cache.current_with(&profiles, false, || Ok(vec![scoped_work(None, now_ms(), None)]))[0];
         assert_eq!((work.source, work.plan.as_deref()), (QuotaSource::TokenScope, Some("pro")));
         assert_eq!(cache.entries().get(&home).and_then(|e| e.blocked_until), Some(until));
+    }
+
+    #[test]
+    fn a_plan_without_a_five_hour_limit_keeps_its_week() {
+        let body = r#"{"five_hour":null,"seven_day":{"utilization":13.0,"resets_at":"2026-12-06T04:00:00Z"}}"#;
+        let keys: Vec<_> = windows_of(body).unwrap().iter().map(|w| (w.key.clone(), w.used_percent)).collect();
+        assert_eq!(keys, vec![("seven_day".to_string(), 13.0)]);
     }
 
     #[test]

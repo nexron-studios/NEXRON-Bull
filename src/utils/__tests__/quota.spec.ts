@@ -3,6 +3,7 @@ import {
   accountKeyOf,
   accountToneOf,
   freePercentOf,
+  hasNoFiveHourLimit,
   loginQuotasOf,
   mergeQuotas,
   offeredAnswersOf,
@@ -242,6 +243,21 @@ describe('accountToneOf', () => {
   it('should tell the default profiles of two machines apart', () => {
     expect(accountToneOf(':/home/j/.claude')).toBe('d')
     expect(accountToneOf('server:/home/j/.claude')).toBe('a')
+  })
+})
+
+describe('hasNoFiveHourLimit', () => {
+  it('should be true when only the week came back', () => {
+    const ultra = { ...account('work', null), windows: [account('work', null).windows[1]] }
+    expect(hasNoFiveHourLimit(ultra)).toBe(true)
+  })
+
+  it('should be false when both windows came back', () => {
+    expect(hasNoFiveHourLimit(account('work', null))).toBe(false)
+  })
+
+  it('should be false without any numbers', () => {
+    expect(hasNoFiveHourLimit(account('work', null, []))).toBe(false)
   })
 })
 

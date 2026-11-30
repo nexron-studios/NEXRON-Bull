@@ -124,6 +124,10 @@ export const quotaOfProfile = (
 export const windowOf = (account: AccountQuotaProps, key: QuotaWindowKey): QuotaWindow | null =>
   account.windows.find((window) => window.key === key) ?? null
 
+/** Anthropic sends the week but no 5-hour window: the plan has no such limit (Ultra). */
+export const hasNoFiveHourLimit = (account: AccountQuotaProps): boolean =>
+  windowOf(account, 'seven_day') !== null && windowOf(account, 'five_hour') === null
+
 /** How a meter looks at each level: brand while there is room, then warning, then critical. */
 export const METER_LEVEL_CLASS: Record<MeterLevel, { fill: string; stroke: string; text: string }> =
   {

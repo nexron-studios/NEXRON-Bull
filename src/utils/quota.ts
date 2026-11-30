@@ -124,7 +124,10 @@ export const quotaOfProfile = (
 export const windowOf = (account: AccountQuotaProps, key: QuotaWindowKey): QuotaWindow | null =>
   account.windows.find((window) => window.key === key) ?? null
 
-/** Anthropic sends the week but no 5-hour window: the plan has no such limit (Ultra). */
+/**
+ * The plan has no 5-hour limit (Ultra): agentd passes the week alone only when Anthropic sent
+ * `five_hour: null`, and drops any other answer without both windows.
+ */
 export const hasNoFiveHourLimit = (account: AccountQuotaProps): boolean =>
   windowOf(account, 'seven_day') !== null && windowOf(account, 'five_hour') === null
 
@@ -214,8 +217,11 @@ export const accountKeyOf = (account: {
 export const accountToneOf = (accountKey: string): AccountTone =>
   accountToneList[fnv1aOf(accountKey) % accountToneList.length]
 
-/** What is left of the 5-hour window, 0…100; `null` without numbers for it. */
+/**
+ * What is left of the 5-hour window, 0…100, or of the week for a plan without a 5-hour limit;
+ * `null` without numbers for it.
+ */
 export const freePercentOf = (account: AccountQuotaProps): number | null => {
-  const window = windowOf(account, 'five_hour')
+  const window = windowOf(account, hasNoFiveHourLimit(account) ? 'seven_day' : 'five_hour')
   return window ? Math.round(leftPercentOf(window.used_percent)) : null
 }

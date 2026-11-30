@@ -266,6 +266,11 @@ describe('freePercentOf', () => {
     expect(freePercentOf(account('work', null, [42.4, 63]))).toBe(58)
   })
 
+  it('should leave what the week has not used on a plan without a 5-hour limit', () => {
+    const ultra = { ...account('work', null), windows: [account('work', null, [0, 13]).windows[1]] }
+    expect(freePercentOf(ultra)).toBe(87)
+  })
+
   it('should have nothing to say without a 5-hour window', () => {
     expect(freePercentOf(account('work', null, []))).toBeNull()
   })

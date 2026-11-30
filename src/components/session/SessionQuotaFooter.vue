@@ -39,13 +39,18 @@ const meterOf = (
   reset: string | null,
   label: string,
   name: string,
-  emptyText = t('sidebar.quota_none')
+  isUnlimited = false
 ) => ({
   label,
   reset,
   meterLabel: name,
   used,
-  text: used === null ? emptyText : format.value.usedPercent(leftPercentOf(used)),
+  isUnlimited,
+  text: isUnlimited
+    ? t('sidebar.quota_unlimited')
+    : used === null
+      ? t('sidebar.quota_none')
+      : format.value.usedPercent(leftPercentOf(used)),
   textClass: METER_LEVEL_CLASS[meterLevelOf(used ?? 0)].text
 })
 
@@ -62,7 +67,7 @@ const rows = computed(() =>
       waiting: account.members.flatMap((member) =>
         waitingTabsOf(chat.tabs, member.machine, member.label)
       ),
-      details: fiveHour
+      details: account.windows.length
         ? null
         : account.problem && t(problemKeyOf(account.problem, account.source)),
       meters: [
@@ -71,7 +76,7 @@ const rows = computed(() =>
           fiveHour && resetTextOf(fiveHour.resets_at, at),
           t('sidebar.quota_five_hour'),
           t('sidebar.quota_line', { account: account.names }),
-          hasNoFiveHourLimit(account) ? t('sidebar.quota_unlimited') : undefined
+          hasNoFiveHourLimit(account)
         ),
         meterOf(
           week?.used_percent ?? null,
@@ -123,13 +128,16 @@ const rows = computed(() =>
                       class="min-w-4 flex-1"
                     />
                     <span
-                      v-else
+                      v-else-if="!meter.isUnlimited"
                       class="h-1.5 min-w-4 flex-1 rounded-full bg-muted"
                       aria-hidden="true"
                     />
                     <span
-                      class="min-w-8 shrink-0 text-right whitespace-nowrap tabular-nums"
-                      :class="meter.textClass"
+                      class="text-right tabular-nums"
+                      :class="[
+                        meter.isUnlimited ? 'min-w-0 flex-1 truncate' : 'w-8 shrink-0',
+                        meter.textClass
+                      ]"
                     >
                       {{ meter.text }}
                     </span>

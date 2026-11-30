@@ -54,9 +54,11 @@ const TOKENSCOPE_MAX_AGE_MS: u64 = 10 * 60 * 1000;
 /// Windows Bull shows, in this order. The response also carries internal codename buckets;
 /// a window the plan does not have comes back as `null` and is left out.
 pub(crate) const SHOWN_WINDOWS: [&str; 4] = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
-/// Without the week the format has changed. The 5-hour window is not required: some plans
-/// (Ultra, since 30.11.2026) answer `five_hour: null` because they have no such limit.
-const MAIN_WINDOWS: [&str; 1] = ["seven_day"];
+/// Without these two the format has changed; showing half of it would mislead.
+const MAIN_WINDOWS: [&str; 2] = ["five_hour", "seven_day"];
+/// A plan without a 5-hour limit (Ultra, seen 30.11.2026) sends this key as `null`. Only that
+/// explicit `null` counts as "no limit": a missing key still means the format changed.
+const OPTIONAL_WINDOW: &str = "five_hour";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -405,7 +407,9 @@ fn windows_of(body: &str) -> Result<Vec<QuotaWindow>, QuotaProblem> {
             })
         })
         .collect();
-    if !has_main_windows(&windows) {
+    let has_no_limit = payload.get(OPTIONAL_WINDOW).is_some_and(Value::is_null);
+    let mut required = MAIN_WINDOWS.iter().filter(|key| !(has_no_limit && **key == OPTIONAL_WINDOW));
+    if !required.all(|key| windows.iter().any(|window| window.key == *key)) {
         return Err(QuotaProblem::BadAnswer);
     }
     Ok(windows)
@@ -739,5 +743,6 @@ mod tests {
     #[test]
     fn changed_format_is_a_bad_answer() {
         assert_eq!(windows_of(r#"{"five_hour":{"utilization":1}}"#).err(), Some(QuotaProblem::BadAnswer));
+        assert_eq!(windows_of(r#"{"seven_day":{"utilization":1}}"#).err(), Some(QuotaProblem::BadAnswer));
     }
 }

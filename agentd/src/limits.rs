@@ -113,7 +113,22 @@ fn has_room(quota: &AccountQuota) -> bool {
     if quota.problem.is_some_and(|problem| problem.is_lasting()) {
         return false;
     }
-    [FIVE_HOUR, SEVEN_DAY].iter().all(|key| percent_of(quota, key).is_some_and(|percent| percent < FULL_PERCENT))
+    [FIVE_HOUR, SEVEN_DAY]
+        .iter()
+        .all(|key| percent_of(quota, deciding_window(quota, key)).is_some_and(|percent| percent < FULL_PERCENT))
+}
+
+/// `window`, or the week for a plan without a 5-hour limit (Ultra): the week is what decides there.
+fn deciding_window<'a>(quota: &AccountQuota, window: &'a str) -> &'a str {
+    if window == FIVE_HOUR && !has_window(quota, FIVE_HOUR) && has_window(quota, SEVEN_DAY) {
+        SEVEN_DAY
+    } else {
+        window
+    }
+}
+
+fn has_window(quota: &AccountQuota, key: &str) -> bool {
+    quota.windows.iter().any(|window| window.key == key)
 }
 
 fn percent_of(quota: &AccountQuota, key: &str) -> Option<f64> {
@@ -131,8 +146,8 @@ pub fn account_ref(profile: &Profile, quota: Option<&AccountQuota>, window: &str
     AccountRef {
         profile: profile.dir.clone(),
         label: profile.label.clone(),
-        used_percent: quota.and_then(|quota| percent_of(quota, window)),
-        resets_at_ms: quota.and_then(|quota| resets_of(quota, window)),
+        used_percent: quota.and_then(|quota| percent_of(quota, deciding_window(quota, window))),
+        resets_at_ms: quota.and_then(|quota| resets_of(quota, deciding_window(quota, window))),
     }
 }
 
@@ -278,6 +293,16 @@ mod tests {
         let found = candidates(&policy(&["office"], &[]), "bull", &profile("privat").dir, &profiles, &quotas, true);
         assert_eq!(labels(&found), vec!["office", "default"]);
         assert_eq!(found[0].used_percent, Some(42.0));
+    }
+
+    #[test]
+    fn offers_a_plan_without_a_five_hour_limit_by_its_week() {
+        let profiles = [profile("privat"), profile("ultra")];
+        let mut ultra = quota("ultra", 0.0, 13.0);
+        ultra.windows.retain(|window| window.key == SEVEN_DAY);
+        let quotas = [quota("privat", 100.0, 40.0), ultra];
+        let found = candidates(&LimitPolicy::default(), "bull", &profile("privat").dir, &profiles, &quotas, true);
+        assert_eq!((labels(&found), found[0].used_percent), (vec!["ultra"], Some(13.0)));
     }
 
     #[test]

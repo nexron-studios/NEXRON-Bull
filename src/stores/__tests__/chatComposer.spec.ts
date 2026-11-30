@@ -254,6 +254,27 @@ describe('useChatStore with the composer', () => {
     expect([sentContents().map(textOf), heldTexts()]).toEqual([[['one'], ['two']], []])
   })
 
+  it('should keep a message sent into the turn when an error answers no request', () => {
+    const chat = openTab('working')
+    chat.send('t1', 'and check light mode', [], 'intoTurn')
+
+    emit({ type: 'error', id: null, tab: 't1', message: 'The login of Work no longer works.' })
+
+    expect([chat.tabs[0].pending.length, useDraftStore().draftOf('t1').text]).toEqual([1, ''])
+  })
+
+  it('should put a message back into the composer when Claude refuses its request', () => {
+    const chat = openTab('working')
+    chat.send('t1', 'and check light mode', [], 'intoTurn')
+
+    emit({ type: 'error', id: 7, tab: 't1', message: 'tab t1 is not running' })
+
+    expect([chat.tabs[0].pending, useDraftStore().draftOf('t1').text]).toEqual([
+      [],
+      'and check light mode'
+    ])
+  })
+
   it('should put held messages back into the composer when Claude is stopped', () => {
     const chat = openTab('asking')
     useDraftStore().draftOf('t1').text = 'half typed'

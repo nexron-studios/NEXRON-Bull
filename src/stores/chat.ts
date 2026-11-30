@@ -390,8 +390,10 @@ export const useChatStore = defineStore(
       const now = Date.now()
       const wasBusy = !!tabOf(id)?.turn
       const pendingBefore = tabOf(id)?.pending ?? []
-      // Claude is gone or refused the last request: what it has not taken up never reaches it.
-      const isRefused = event.type === 'error' || event.type === 'worktree_refused'
+      // Claude is gone or refused a request: what it has not taken up never reaches it. An error
+      // that answers no request (a failed login, a limit step) says nothing about what was sent.
+      const isRefused =
+        (event.type === 'error' && event.id !== null) || event.type === 'worktree_refused'
       if (event.type === 'exited' || isRefused) giveBack(id)
       if (event.type === 'exited') giveBackHeld(id)
       settleUnechoed(id, event)

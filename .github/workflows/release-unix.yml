@@ -39,6 +39,8 @@ jobs:
             exit 1
           fi
 
+  # The macOS ones come from `macos-app`, which builds them for the sidecar anyway: hosted macOS
+  # runners are scarce, and jobs that got none were cancelled after 15 minutes (v0.7.46, v0.7.48).
   agentd:
     name: agentd ${{ matrix.target }}
     needs: version
@@ -48,8 +50,6 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-musl, runner: ubuntu-latest, suffix: '' }
           - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm, suffix: '' }
-          - { target: aarch64-apple-darwin, runner: macos-latest, suffix: '' }
-          - { target: x86_64-apple-darwin, runner: macos-latest, suffix: '' }
           # For a Mac installing agentd on a Windows machine; the Windows app ships its own.
           - { target: x86_64-pc-windows-msvc, runner: windows-latest, suffix: .exe }
     runs-on: ${{ matrix.runner }}
@@ -121,6 +121,9 @@ jobs:
           cp "$bundle/macos/$product.app.tar.gz" "out/$name"
           cp "$bundle/macos/$product.app.tar.gz.sig" "out/$name.sig"
           cp "$bundle"/dmg/*.dmg out/
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cp "agentd/target/$target/release/agentd" "out/agentd-$target"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: bull-macos

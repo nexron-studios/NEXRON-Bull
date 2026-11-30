@@ -157,6 +157,30 @@ describe('applyEvent', () => {
     expect(next.status).toBe('working')
   })
 
+  it('should drop the waiting card of the account the chat left once Claude started anew', () => {
+    const waiting: ChatTabState = {
+      ...tab(),
+      limit: {
+        kind: 'waiting',
+        account: { profile: 'C:\\gmail', label: 'gmail', used_percent: 100, resets_at_ms: null },
+        window: 'five_hour',
+        reason: 'no_account',
+        candidates: [],
+        queue: []
+      }
+    }
+
+    const next = applyEvent(waiting, {
+      type: 'started',
+      id: 1,
+      tab: 't1',
+      session_id: 's2',
+      working: true
+    })
+
+    expect(next.limit).toEqual({ kind: 'none' })
+  })
+
   it('should collect streamed text and drop it when the full message arrives', () => {
     const streaming = applyEvent(applyEvent(tab(), delta('Hal')), delta('lo'))
     expect([streaming.live, streaming.status]).toEqual([

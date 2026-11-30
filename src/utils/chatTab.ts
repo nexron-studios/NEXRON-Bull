@@ -500,7 +500,10 @@ export const applyEvent = (tab: ChatTabState, event: AgentdEvent): ChatTabState 
         isWorktreePlanned: false,
         status: event.working ? 'working' : 'idle',
         statusBeforeMove: null,
-        notice: null
+        notice: null,
+        // A new Claude starts without a limit in agentd, which replays a card it still has right
+        // after `started`. A card kept from before would outlive a switch to another account.
+        limit: { kind: 'none' }
       }
     case 'message':
       return withMessage(tab, event.message)

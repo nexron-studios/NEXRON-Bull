@@ -556,8 +556,8 @@ export const useChatStore = defineStore(
     }
 
     /**
-     * Ctrl/Cmd+Enter: the held messages go into the turn, oldest first, up to the first slash
-     * command. That one runs only as a turn of its own, and what was written after it waits for it.
+     * Enter while Claude works: the held messages go into the turn, oldest first, up to the first
+     * slash command. That one runs only as a turn of its own, and what was written after it waits.
      */
     const sendAllHeldNow = (id: string) => {
       const held = useHeldPromptsStore().heldOf(id)

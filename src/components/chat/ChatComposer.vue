@@ -122,6 +122,12 @@ const prependComment = (line: string) => {
   focusField()
 }
 
+// Enter, the send button and a marked image alike: while Claude works a message goes into the
+// running turn, as in the terminal, and Claude reads it at its next step (Jonas, 30.11.2026).
+// During an approval the turn is blocked and a quick Enter is mostly meant for the card, so it
+// waits for the turn's end; the queue's button sends it in.
+const deliveryNow = (): Delivery => (tab.status === 'working' ? 'intoTurn' : 'afterTurn')
+
 const { handOver } = useComposerMarkup({
   images,
   isShell,
@@ -130,7 +136,7 @@ const { handOver } = useComposerMarkup({
   remove,
   prependComment,
   focusField,
-  send: (text, outgoing) => emit('send', text, outgoing, 'afterTurn')
+  send: (text, outgoing) => emit('send', text, outgoing, deliveryNow())
 })
 
 const { handlePaste } = useComposerPaste({ images, pastes, isShell, addFiles: attachFiles })
@@ -183,23 +189,25 @@ const runShell = () => {
   isShell.value = false
 }
 
-const submit = (delivery: Delivery = 'afterTurn') => {
+const submitAs = (delivery: Delivery) => {
   if (isShell.value) return runShell()
   if (canSend.value) submitText(draft.value.trim(), delivery)
 }
 
 /**
- * Enter while Claude works: the held messages go into the turn first, in the order they were
+ * Into the running turn: the held messages go first, in the order they were
  * written, then the draft. A draft that cannot go yet sends nothing, so nothing is split up,
  * and a slash command (held or typed) runs only as a turn of its own, so the draft queues behind it.
  */
 const submitIntoTurn = () => {
   if (isShell.value) return runShell()
   if (isReading.value || dictation.isDictating.value) return
-  if (parseSlashInput(draft.value.trim())) return submit('intoTurn')
+  if (parseSlashInput(draft.value.trim())) return submitAs('intoTurn')
   chat.sendAllHeldNow(tab.id)
-  submit(heldPrompts.value.length ? 'afterTurn' : 'intoTurn')
+  submitAs(heldPrompts.value.length ? 'afterTurn' : 'intoTurn')
 }
+
+const submit = () => (deliveryNow() === 'intoTurn' ? submitIntoTurn() : submitAs('afterTurn'))
 
 // `!` typed into the empty field is the switch, not part of the command; Esc or Backspace in the
 // empty field leaves the shell, like the terminal's bash mode.
@@ -231,11 +239,7 @@ const handleKeydown = (event: KeyboardEvent) => {
   if (textarea && history.handleKey(event, textarea)) return
   if (event.key !== 'Enter' || event.shiftKey) return
   event.preventDefault()
-  // While Claude works, Enter sends into the running turn, as in the terminal: Claude reads it at
-  // its next step (Jonas, 30.11.2026). During an approval the turn is blocked and a quick Enter is
-  // mostly meant for the card, so it waits for the turn's end; the queue's button sends it in.
-  if (tab.status === 'working') return submitIntoTurn()
-  submit('afterTurn')
+  submit()
 }
 
 /** A held message goes back into the field to change it; sent again, it queues anew. */

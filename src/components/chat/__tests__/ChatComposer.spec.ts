@@ -108,6 +108,16 @@ describe('ChatComposer', () => {
     expect([sentTexts(), heldTexts()]).toEqual([['and check light mode'], []])
   })
 
+  it('should send into the running turn from the send button as well', async () => {
+    openTab('working')
+    const wrapper = mountComposer()
+    await wrapper.find('textarea').setValue('and check light mode')
+
+    await wrapper.find('form').trigger('submit')
+
+    expect([sentTexts(), heldTexts()]).toEqual([['and check light mode'], []])
+  })
+
   it('should send held messages before the draft on Enter', async () => {
     const chat = openTab('working')
     chat.send('t1', 'and check light mode', [])

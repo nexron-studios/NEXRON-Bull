@@ -530,10 +530,10 @@ export const useChatStore = defineStore(
     }
 
     /**
-     * Enter while Claude works or waits for a decision holds the message above the composer, still
-     * open to change, and it goes out as the next prompt once the turn ends (Jonas, 25.11.2026).
-     * `intoTurn` (Ctrl/Cmd+Enter) sends it into the running turn at once, as in the terminal; only
-     * a slash command still waits, since Claude Code runs it only as a turn of its own.
+     * `afterTurn` holds the message above the composer, still open to change, and it goes out as
+     * the next prompt once the turn ends: Enter during an approval. `intoTurn` (Enter while Claude
+     * works, as in the terminal; Jonas, 30.11.2026) sends it into the running turn at once; only a
+     * slash command still waits, since Claude Code runs it only as a turn of its own.
      */
     const send = (
       id: string,

@@ -28,7 +28,7 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   }
 }))
 
-const CTRL_ENTER = { key: 'Enter', ctrlKey: true }
+const ENTER = { key: 'Enter' }
 
 const openTab = (status: ChatTabState['status']) => {
   const chat = useChatStore()
@@ -87,36 +87,46 @@ describe('ChatComposer', () => {
     send.mockClear()
   })
 
-  it('should send held messages into the running turn on Ctrl+Enter in the empty field', async () => {
+  it('should send held messages into the running turn on Enter in the empty field', async () => {
     const chat = openTab('working')
     chat.send('t1', 'and check light mode', [])
     chat.send('t1', 'then the phone', [])
     const wrapper = mountComposer()
 
-    await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
+    await wrapper.find('textarea').trigger('keydown', ENTER)
 
     expect([sentTexts(), heldTexts()]).toEqual([['and check light mode', 'then the phone'], []])
   })
 
-  it('should send held messages before the draft on Ctrl+Enter', async () => {
+  it('should send a message typed while Claude works into the running turn on Enter', async () => {
+    openTab('working')
+    const wrapper = mountComposer()
+    await wrapper.find('textarea').setValue('and check light mode')
+
+    await wrapper.find('textarea').trigger('keydown', ENTER)
+
+    expect([sentTexts(), heldTexts()]).toEqual([['and check light mode'], []])
+  })
+
+  it('should send held messages before the draft on Enter', async () => {
     const chat = openTab('working')
     chat.send('t1', 'and check light mode', [])
     const wrapper = mountComposer()
     await wrapper.find('textarea').setValue('then the phone')
 
-    await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
+    await wrapper.find('textarea').trigger('keydown', ENTER)
 
     expect([sentTexts(), heldTexts()]).toEqual([['and check light mode', 'then the phone'], []])
   })
 
-  it('should send held messages up to the first slash command on Ctrl+Enter', async () => {
+  it('should send held messages up to the first slash command on Enter', async () => {
     const chat = openTab('working')
     chat.send('t1', 'and check light mode', [])
     chat.send('t1', '/review', [])
     chat.send('t1', 'then fix what it finds', [])
     const wrapper = mountComposer()
 
-    await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
+    await wrapper.find('textarea').trigger('keydown', ENTER)
 
     expect([sentTexts(), heldTexts()]).toEqual([
       ['and check light mode'],
@@ -124,33 +134,23 @@ describe('ChatComposer', () => {
     ])
   })
 
-  it('should queue the draft behind a held slash command on Ctrl+Enter', async () => {
+  it('should queue the draft behind a held slash command on Enter', async () => {
     const chat = openTab('working')
     chat.send('t1', '/review', [])
     const wrapper = mountComposer()
     await wrapper.find('textarea').setValue('then fix what it finds')
 
-    await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
+    await wrapper.find('textarea').trigger('keydown', ENTER)
 
     expect([sentTexts(), heldTexts()]).toEqual([[], ['/review', 'then fix what it finds']])
   })
 
-  it('should leave out the shortcut hint while a held slash command comes first', () => {
-    const chat = openTab('working')
-    chat.send('t1', '/review', [])
-    chat.send('t1', 'then fix what it finds', [])
-
-    const wrapper = mountComposer()
-
-    expect(wrapper.text()).not.toContain('Straight into the turn:')
-  })
-
-  it('should keep held messages waiting on Ctrl+Enter during an approval', async () => {
+  it('should keep held messages waiting on Enter during an approval', async () => {
     const chat = openTab('asking')
     chat.send('t1', 'and check light mode', [])
     const wrapper = mountComposer()
 
-    await wrapper.find('textarea').trigger('keydown', CTRL_ENTER)
+    await wrapper.find('textarea').trigger('keydown', ENTER)
 
     expect([sentTexts(), heldTexts()]).toEqual([[], ['and check light mode']])
   })

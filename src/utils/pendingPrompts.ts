@@ -8,9 +8,10 @@ import { parseSlashInput } from '@/utils/slashCommands'
 const PENDING_PREFIX = 'pending:'
 
 /**
- * When a message sent while Claude is busy goes out (Jonas, 25.11.2026): `afterTurn` (Enter) waits
- * above the composer for the end of the turn, `intoTurn` (Ctrl/Cmd+Enter, "send now") goes into
- * the running turn, where Claude reads it at its next tool result. Once Claude is done both send.
+ * When a message sent while Claude is busy goes out: `afterTurn` (Enter during an approval) waits
+ * above the composer for the end of the turn, `intoTurn` (Enter while Claude works, "send now")
+ * goes into the running turn, where Claude reads it at its next tool result, as in the terminal
+ * (Jonas, 30.11.2026). Once Claude is done both send.
  */
 export const deliveryList = ['afterTurn', 'intoTurn'] as const
 export type Delivery = (typeof deliveryList)[number]

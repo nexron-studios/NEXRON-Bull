@@ -511,7 +511,6 @@ export default {
     no_files: 'Keine Datei passt zu „{query}“.',
     folder_files: '{n} Datei | {n} Dateien',
     queue_title: 'Wartet aufs Ende des Turns',
-    queue_into_turn_hint: 'Sofort in den Turn: {key}',
     queue_send_now: 'Nachricht {n} sofort in den Turn schicken',
     queue_edit: 'Nachricht {n} bearbeiten',
     queue_remove: 'Nachricht {n} entfernen',

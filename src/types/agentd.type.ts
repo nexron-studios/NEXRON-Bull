@@ -356,6 +356,7 @@ export type AgentdEvent =
       has_uncommitted: boolean
     }
   | { type: 'worktree_removed'; id: number | null; outcome: WorktreeRemoval }
+  | { type: 'worktree_tidied'; id: number | null; tab: string; outcome: WorktreeTidying }
   /** Without a diff, the review shows the chat's own edits and says why */
   | { type: 'file_diff'; id: number | null; answer: FileDiff }
   /** Empty while the session has no transcript or never started a subagent */
@@ -478,6 +479,8 @@ export type AgentdRequest =
   /** Refuses while anything in the worktree could be lost or a chat runs in it */
   /** `dry_run`: only whether it would go through (`removable`), a running chat not counted */
   | { op: 'remove_worktree'; worktree: string; dry_run: boolean }
+  /** After the tab closed: removes the worktree made for it, once nothing in it can be lost */
+  | { op: 'tidy_worktree'; tab: string; cwd: string }
 
 /** `branches`: the other chat branches in `preview` that changed the conflicting files. */
 export type PreviewMergeOutcome =
@@ -512,6 +515,12 @@ export type WorktreeRemoval =
   | { kind: 'in_use' }
   /** A dry run: the removal would go through */
   | { kind: 'removable'; branch: string }
+
+/** What closing a tab did to the worktree made for it. `not_own`: no such worktree, left alone. */
+export type WorktreeTidying =
+  | { kind: 'removed'; folder: string }
+  | { kind: 'kept'; reason: WorktreeRemoval }
+  | { kind: 'not_own' }
 
 /** auto: move to the first allowed account with room; ask: wait and offer them; wait: never move */
 export const limitModeList = ['auto', 'ask', 'wait'] as const

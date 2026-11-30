@@ -36,11 +36,21 @@ const tab = (id: string) =>
     isFresh: false
   })
 
-/** Runs the "Rückgängig" of the last toast. */
-const undoLastToast = () => {
-  const [, options] = toast.mock.calls.at(-1) as [string, { action: { onClick: () => void } }]
-  options.action.onClick()
+interface UndoToastOptions {
+  action: { onClick: () => void }
+  onAutoClose: () => void
+  onDismiss: () => void
 }
+
+const lastToastOptions = () => (toast.mock.calls.at(-1) as [string, UndoToastOptions])[1]
+
+/** Runs the "Rückgängig" of the last toast. */
+const undoLastToast = () => lastToastOptions().action.onClick()
+
+const tidyRequests = () =>
+  ask.mock.calls
+    .map(([request]) => request as { op: string })
+    .filter(({ op }) => op === 'tidy_worktree')
 
 const START_LOCALE = i18n.global.locale.value
 
@@ -48,6 +58,7 @@ describe('useSessionActionsStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     toast.mockClear()
+    ask.mockReset()
   })
 
   afterEach(() => {
@@ -102,6 +113,42 @@ describe('useSessionActionsStore', () => {
 
     undoLastToast()
     expect([Object.keys(hidden.hidden), chat.tabs.map((open) => open.id)]).toEqual([[], ['a']])
+  })
+
+  it('should hand the closed tabs to agentd to tidy once the undo is gone', async () => {
+    ask.mockResolvedValue({
+      type: 'worktree_tidied',
+      id: 1,
+      tab: 'a',
+      outcome: { kind: 'not_own' }
+    })
+    const chat = useChatStore()
+    chat.tabs = ['a', 'b'].map(tab)
+    const actions = useSessionActionsStore()
+
+    actions.removeAll(chat.tabs.map(targetOfTab))
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled())
+    expect(tidyRequests()).toEqual([])
+
+    lastToastOptions().onAutoClose()
+    lastToastOptions().onDismiss()
+    expect(tidyRequests()).toEqual([
+      { op: 'tidy_worktree', tab: 'a', cwd: 'C:\\work' },
+      { op: 'tidy_worktree', tab: 'b', cwd: 'C:\\work' }
+    ])
+  })
+
+  it('should leave the worktrees of undone tabs alone', async () => {
+    const chat = useChatStore()
+    chat.tabs = [tab('a')]
+    const actions = useSessionActionsStore()
+
+    actions.removeAll([targetOfTab(chat.tabs[0])])
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled())
+    undoLastToast()
+    lastToastOptions().onDismiss()
+
+    expect(tidyRequests()).toEqual([])
   })
 
   it('should copy the full session ID and say so', async () => {

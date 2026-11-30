@@ -83,16 +83,28 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 Err(err) => refusal(id, None, &err),
             });
         }
-        let daemon = Arc::clone(self);
-        // Any tab in the worktree counts, also one opened on a subfolder of it.
-        let is_in_use = move |top: &Path| {
-            let top = top.to_string_lossy();
-            daemon.sessions().values().any(|session| worktree::is_inside(&session.params.cwd, &top))
-        };
+        let is_in_use = self.in_use_check();
         self.answer_later(move || match worktree::remove(&folder, is_in_use) {
             Ok(outcome) => Event::WorktreeRemoved { id, outcome },
             Err(err) => refusal(id, None, &err),
         });
+    }
+
+    pub(crate) fn tidy_worktree(self: &Arc<Self>, id: Option<u64>, tab: String, cwd: String) {
+        let is_in_use = self.in_use_check();
+        self.answer_later(move || match worktree::tidy(&cwd, &tab, is_in_use) {
+            Ok(outcome) => Event::WorktreeTidied { id, tab, outcome },
+            Err(err) => refusal(id, None, &err),
+        });
+    }
+
+    /// Any tab in the worktree counts, also one opened on a subfolder of it.
+    fn in_use_check(self: &Arc<Self>) -> impl Fn(&Path) -> bool + Send + 'static {
+        let daemon = Arc::clone(self);
+        move |top: &Path| {
+            let top = top.to_string_lossy();
+            daemon.sessions().values().any(|session| worktree::is_inside(&session.params.cwd, &top))
+        }
     }
 }
 

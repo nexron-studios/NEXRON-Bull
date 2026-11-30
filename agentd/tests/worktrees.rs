@@ -184,6 +184,53 @@ fn a_chat_worktree_goes_through_preview_and_is_removed_once_merged() {
 }
 
 #[test]
+fn a_closed_tab_takes_only_its_own_finished_worktree_along() {
+    let (base, app) = repository("tidy");
+    let mut agentd = Agentd::spawn();
+    let tidy = |tab: &str, cwd: &Path| json!({ "op": "tidy_worktree", "tab": tab, "cwd": cwd });
+
+    // Nothing done in it: the closed tab's worktree and branch go.
+    let done = create(&mut agentd, 1, &app, "nothing to keep");
+    let tidied = agentd.ask(2, tidy("t1", &done));
+    assert_eq!(tidied["outcome"]["kind"], "removed");
+    assert_eq!(PathBuf::from(tidied["outcome"]["folder"].as_str().unwrap()), done);
+    assert!(!done.exists());
+    assert_eq!(git(&app, &["branch", "--list", "feat/nothing-keep"]), "");
+
+    // Another tab's worktree, or the main checkout, is none of this tab's business.
+    let other = create(&mut agentd, 3, &app, "belongs elsewhere");
+    assert_eq!(agentd.ask(4, tidy("t1", &other))["outcome"], json!({ "kind": "not_own" }));
+    assert_eq!(agentd.ask(5, tidy("t1", &app))["outcome"], json!({ "kind": "not_own" }));
+    assert!(other.exists());
+
+    // Work that is not on origin/main yet keeps it.
+    commit(&other, "app.txt", "unfinished\n");
+    let kept = agentd.ask(6, tidy("t3", &other));
+    assert_eq!(
+        kept["outcome"],
+        json!({ "kind": "kept", "reason": { "kind": "unmerged", "commits": 1, "integration": "origin/main" } })
+    );
+    assert!(other.exists());
+
+    // A worktree the chat removed from inside: git took it out, the folder its Claude sat in stayed.
+    let hollow = base.join("worktrees").join("app-merged-by-chat").join("src");
+    std::fs::create_dir_all(&hollow).unwrap();
+    let tidied = agentd.ask(7, tidy("t8", &hollow));
+    assert_eq!(tidied["outcome"]["kind"], "removed");
+    assert!(!base.join("worktrees").join("app-merged-by-chat").exists());
+
+    // A file left in such a folder is kept.
+    let leftover = base.join("worktrees").join("app-with-notes");
+    std::fs::create_dir_all(&leftover).unwrap();
+    std::fs::write(leftover.join("notes.md"), "keep me").unwrap();
+    assert_eq!(agentd.ask(8, tidy("t9", &leftover))["outcome"], json!({ "kind": "not_own" }));
+    assert!(leftover.join("notes.md").exists());
+
+    drop(agentd.stdin);
+    assert!(agentd.child.wait().unwrap().success());
+}
+
+#[test]
 fn removal_waits_for_a_running_chat_and_spares_linked_folders() {
     let (_base, app) = repository("removal");
     let mut agentd = Agentd::spawn();

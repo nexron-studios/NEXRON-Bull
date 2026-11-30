@@ -7,8 +7,8 @@ use super::git_cmd::exists;
 use super::WorktreeError;
 
 const BRANCH_PREFIX: &str = "feat/";
-/// The folder beside the parent folder of the repository: `dev/projects/x` → `dev/worktrees`.
-const WORKTREES_DIR: &str = "worktrees";
+/// The folder all worktrees of a machine collect in: `dev/projects/x` → `dev/worktrees`.
+pub(super) const WORKTREES_DIR: &str = "worktrees";
 /// A slug of a few words reads as a topic; a whole prompt would make an unusable folder name.
 const MAX_SLUG_CHARS: usize = 40;
 const MAX_SLUG_WORDS: usize = 5;
@@ -55,7 +55,14 @@ pub fn slug_of(hint: &str) -> String {
     slug
 }
 
+/// The nearest `worktrees` folder that already exists above the repository, so a repository one
+/// level higher than the others (`dev/obsidian-vault` beside `dev/projects`) still lands in
+/// `dev/worktrees`, not in a new one beside `dev`. Without any, the folder beside the parent
+/// folder of the repository: `dev/projects/x` → `dev/worktrees`.
 pub(super) fn default_root(main: &Path) -> PathBuf {
+    if let Some(existing) = main.ancestors().skip(1).map(|dir| dir.join(WORKTREES_DIR)).find(|dir| dir.is_dir()) {
+        return existing;
+    }
     let projects = main.parent().unwrap_or(main);
     projects.parent().unwrap_or(projects).join(WORKTREES_DIR)
 }
@@ -88,6 +95,31 @@ mod tests {
         let slug = slug_of("one two three four five six seven eight");
         assert_eq!(slug, "one-two-three-four-five");
         assert!(slug_of(&"x".repeat(80)).len() <= MAX_SLUG_CHARS);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("agentd-naming-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        base
+    }
+
+    #[test]
+    fn a_repository_beside_the_projects_folder_uses_the_existing_worktrees_folder() {
+        let base = scratch("beside");
+        let vault = base.join("dev").join("obsidian-vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::create_dir_all(base.join("dev").join("worktrees")).unwrap();
+        assert_eq!(default_root(&vault), base.join("dev").join("worktrees"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn without_a_worktrees_folder_the_one_beside_the_parent_folder_is_made() {
+        let base = scratch("fresh");
+        let repo = base.join("dev").join("projects").join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert_eq!(default_root(&repo), base.join("dev").join("worktrees"));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

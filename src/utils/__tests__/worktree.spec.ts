@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { isFullPathOn, mergeToastOf, refusalToastOf, removalToastOf } from '../worktree'
+import {
+  isFullPathOn,
+  mergeToastOf,
+  refusalToastOf,
+  removalToastOf,
+  tidyToastOf
+} from '../worktree'
 
 const merged = (outcome: Parameters<typeof mergeToastOf>[0]['outcome'], extra = {}) => ({
   type: 'preview_merged' as const,
@@ -117,5 +123,44 @@ describe('refusalToastOf', () => {
       title: { key: 'worktree.refused.failed', params: { message: 'git merge failed: boom' } },
       notes: []
     })
+  })
+})
+
+describe('tidyToastOf', () => {
+  it("should say a closed chat's worktree stays because of commits not merged yet", () => {
+    const outcome = {
+      kind: 'kept' as const,
+      reason: { kind: 'unmerged' as const, commits: 2, integration: 'origin/main' }
+    }
+    expect(tidyToastOf(outcome, 'Kalender')).toEqual({
+      tone: 'info',
+      title: {
+        key: 'worktree.kept_unmerged',
+        params: { title: 'Kalender', integration: 'origin/main', n: 2 },
+        count: 2
+      },
+      notes: []
+    })
+  })
+
+  it("should name the changed files that keep a closed chat's worktree", () => {
+    const outcome = {
+      kind: 'kept' as const,
+      reason: { kind: 'uncommitted' as const, files: ['a.ts'] }
+    }
+    expect(tidyToastOf(outcome, 'Kalender')).toEqual({
+      tone: 'info',
+      title: { key: 'worktree.kept_uncommitted', params: { title: 'Kalender' } },
+      notes: [{ key: 'worktree.files', params: { files: 'a.ts' } }]
+    })
+  })
+
+  it("should stay quiet when the worktree is gone, someone else's or still in use", () => {
+    const quiet = [
+      tidyToastOf({ kind: 'removed', folder: 'C:\\dev\\worktrees\\app-x' }, 'x'),
+      tidyToastOf({ kind: 'not_own' }, 'x'),
+      tidyToastOf({ kind: 'kept', reason: { kind: 'in_use' } }, 'x')
+    ]
+    expect(quiet).toEqual([null, null, null])
   })
 })

@@ -7,7 +7,15 @@ import { queryClient } from '@/lib/queryClient'
 import { say } from '@/lib/worktreeText'
 import { useChatStore } from '@/stores/chat'
 import type { ChatTabState } from '@/utils/chatTab'
-import { mergeToastOf, refusalToastOf, removalToastOf, type WorktreeToast } from '@/utils/worktree'
+import {
+  mergeToastOf,
+  refusalToastOf,
+  removalToastOf,
+  tidyToastOf,
+  type WorktreeToast
+} from '@/utils/worktree'
+
+type ClosedTab = Pick<ChatTabState, 'id' | 'cwd' | 'machine'>
 
 /** A toast stays up long enough to read the clashing files. */
 const RESULT_TOAST_MS = 10_000
@@ -89,5 +97,23 @@ export const useWorktreeActionsStore = defineStore('worktreeActions', () => {
     return askRemoval(tab, root, false)
   }
 
-  return { mergingTabs, mergeIntoPreview, remove }
+  /**
+   * After the chat `title` closed for good: agentd removes the worktree it made for this tab, once
+   * nothing in it can be lost. A toast speaks only when work keeps it.
+   */
+  const tidy = async ({ id, cwd, machine }: ClosedTab, title: string) => {
+    try {
+      const answer = await agentdService.ask<'worktree_tidied' | 'worktree_refused'>(
+        { op: 'tidy_worktree', tab: id, cwd },
+        machine
+      )
+      const toast = answer.type === 'worktree_tidied' ? tidyToastOf(answer.outcome, title) : null
+      if (toast) show(toast)
+    } catch (error) {
+      // An agentd from before `tidy_worktree` leaves the worktree as it always did.
+      console.warn('worktree.tidy_failed', { machine, error })
+    }
+  }
+
+  return { mergingTabs, mergeIntoPreview, remove, tidy }
 })

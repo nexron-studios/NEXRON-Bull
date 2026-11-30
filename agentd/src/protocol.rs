@@ -16,7 +16,7 @@ use crate::quota::AccountQuota;
 use crate::rewind::RewindPoint;
 use crate::subagents::SubagentTranscript;
 use crate::usage::{SessionRow, ToolRow, UsageRow};
-use crate::worktree::{PreviewMerge, RefusalKind, RemoveOutcome};
+use crate::worktree::{PreviewMerge, RefusalKind, RemoveOutcome, TidyOutcome};
 
 /// A request with an optional id, echoed back on the reply it causes.
 #[derive(Debug, Deserialize)]
@@ -118,6 +118,9 @@ pub enum Request {
         #[serde(default)]
         dry_run: bool,
     },
+    /// After the tab `tab` closed: removes the worktree made for it, once nothing in it can be lost.
+    /// `cwd` is the folder the tab's chat ran in.
+    TidyWorktree { tab: String, cwd: String },
     /// A file's changes in the working tree against `HEAD`; `path` may be relative to `cwd`.
     FileDiff { cwd: String, path: String },
 }
@@ -355,6 +358,7 @@ pub enum Event {
     /// A worktree was not made (`tab` set: its Claude did not start), merged or removed.
     WorktreeRefused { id: Option<u64>, tab: Option<String>, kind: RefusalKind, message: String },
     WorktreeRemoved { id: Option<u64>, outcome: RemoveOutcome },
+    WorktreeTidied { id: Option<u64>, tab: String, outcome: TidyOutcome },
     /// Empty while the session has no transcript or never started a subagent.
     SubagentHistory { id: Option<u64>, agents: Vec<SubagentTranscript> },
     Error { id: Option<u64>, tab: Option<String>, message: String },

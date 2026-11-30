@@ -855,7 +855,7 @@ export default {
         'New chats in a git repository get a worktree and branch of their own, so parallel chats never get in each other’s way.',
       root: 'Folder for worktrees',
       root_hint:
-        'Empty means “worktrees” beside the folder that holds your projects: for dev/projects/app that is dev/worktrees. Applies to new chats.',
+        'Empty means the nearest “worktrees” folder above the project, otherwise one beside the folder that holds your projects. For dev/projects/app and dev/notes that is dev/worktrees. Applies to new chats.',
       root_placeholder: 'Beside the projects folder',
       example_title: 'What a new worktree is called',
       example_prompt: 'First message: “Add a week view to the calendar”',
@@ -1407,6 +1407,9 @@ export default {
       'Not merged: preview is missing and the main folder has uncommitted changes. Bull only creates preview once it is clean.',
     removed: 'Worktree removed, branch {branch} deleted.',
     refused_uncommitted: 'Not removed: the worktree has uncommitted changes.',
+    kept_uncommitted: 'The worktree of “{title}” stays: it has uncommitted changes.',
+    kept_unmerged:
+      'The worktree of “{title}” stays: {n} commit is not in {integration} yet. | The worktree of “{title}” stays: {n} commits are not in {integration} yet.',
     refused_unmerged:
       'Not removed: {n} commit is not in {integration} yet. | Not removed: {n} commits are not in {integration} yet.',
     refused_in_use: 'Not removed: another chat still runs in this folder.'

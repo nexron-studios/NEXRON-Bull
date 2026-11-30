@@ -350,6 +350,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 self.remove_worktree(id, worktree, dry_run);
                 Ok(())
             }
+            Request::TidyWorktree { tab, cwd } => {
+                self.tidy_worktree(id, tab, cwd);
+                Ok(())
+            }
         };
         if let Err(err) = outcome {
             self.emit(&Event::Error { id, tab, message: err.to_string() });
@@ -845,7 +849,9 @@ fn tab_of(request: &Request) -> Option<String> {
         | Request::Configure { .. }
         | Request::ProfileDefaults { .. }
         | Request::MergeIntoPreview { .. }
-        | Request::RemoveWorktree { .. } => None,
+        | Request::RemoveWorktree { .. }
+        // The tab is closed already; nobody shows its notices any more.
+        | Request::TidyWorktree { .. } => None,
     }
 }
 

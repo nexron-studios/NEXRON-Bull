@@ -1,4 +1,9 @@
-import type { AgentdEvent, WorktreeRefusalKind, WorktreeRemoval } from '@/types/agentd.type'
+import type {
+  AgentdEvent,
+  WorktreeRefusalKind,
+  WorktreeRemoval,
+  WorktreeTidying
+} from '@/types/agentd.type'
 import type { MachineOs } from '@/types/machine.type'
 
 /** A toast is long enough for a handful of paths; the rest is counted. */
@@ -136,6 +141,53 @@ export const removalToastOf = (outcome: WorktreeRemoval): WorktreeToast => {
     default: {
       const unhandled: never = outcome
       throw new Error(`Unhandled worktree removal: ${JSON.stringify(unhandled)}`)
+    }
+  }
+}
+
+const keptToastOf = (reason: WorktreeRemoval, title: string): WorktreeToast | null => {
+  switch (reason.kind) {
+    case 'uncommitted':
+      return {
+        tone: 'info',
+        title: phrase('worktree.kept_uncommitted', { title }),
+        notes: [filesPhrase(reason.files)]
+      }
+    case 'unmerged':
+      return {
+        tone: 'info',
+        title: counted('worktree.kept_unmerged', reason.commits, {
+          title,
+          integration: reason.integration
+        }),
+        notes: []
+      }
+    // A Claude still in it goes on elsewhere; the other two never come back from a tidy.
+    case 'in_use':
+    case 'removed':
+    case 'removable':
+      return null
+    default: {
+      const unhandled: never = reason
+      throw new Error(`Unhandled worktree removal: ${JSON.stringify(unhandled)}`)
+    }
+  }
+}
+
+/**
+ * What closing the chat `title` tells about its worktree: only that it stayed because work in it
+ * would be lost. One that is gone, or was never this chat's, needs no word.
+ */
+export const tidyToastOf = (outcome: WorktreeTidying, title: string): WorktreeToast | null => {
+  switch (outcome.kind) {
+    case 'removed':
+    case 'not_own':
+      return null
+    case 'kept':
+      return keptToastOf(outcome.reason, title)
+    default: {
+      const unhandled: never = outcome
+      throw new Error(`Unhandled worktree tidying: ${JSON.stringify(unhandled)}`)
     }
   }
 }

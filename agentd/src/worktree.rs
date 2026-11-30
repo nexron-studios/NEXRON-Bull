@@ -125,6 +125,17 @@ pub enum RemoveOutcome {
     InUse,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TidyOutcome {
+    /// The tab's worktree and its branch are gone, or the empty folder git had left of it.
+    Removed { folder: String },
+    /// It stays: something in it could still be lost, or a chat runs there.
+    Kept { reason: RemoveOutcome },
+    /// The folder is no worktree made for this tab and stays as it is.
+    NotOwn,
+}
+
 /// A new worktree for the repository `cwd` is in, its branch named after `hint` (the chat's first
 /// prompt); the folder the chat works in. `root` replaces the folder the worktrees go into. A second
 /// call for the same `tab` (its Claude never got going) returns the worktree made the first time.
@@ -253,6 +264,47 @@ pub fn remove(worktree: &str, is_in_use: impl Fn(&Path) -> bool) -> Result<Remov
     git(&main, &["worktree", "prune"])?;
     git(&main, &["branch", "-D", &branch])?;
     Ok(RemoveOutcome::Removed { branch })
+}
+
+/// After the tab `tab` closed, the worktree made for it goes once nothing in it can be lost. A
+/// worktree a chat removed from inside itself is unregistered already, but Windows kept the folder
+/// its Claude sat in; that goes too, as long as nothing but empty folders is left in it.
+pub fn tidy(cwd: &str, tab: &str, is_in_use: impl Fn(&Path) -> bool) -> Result<TidyOutcome, WorktreeError> {
+    let Ok(folder) = existing_folder(cwd) else { return Ok(TidyOutcome::NotOwn) };
+    if let Some(top) = hollow_leftover(&folder) {
+        fs::remove_dir_all(&top)?;
+        return Ok(TidyOutcome::Removed { folder: top.to_string_lossy().into_owned() });
+    }
+    // The main checkout, a folder outside git, a detached checkout: no chat worktree.
+    let Ok((top, main, branch)) = linked_worktree(cwd) else { return Ok(TidyOutcome::NotOwn) };
+    let owner = git(&main, &["config", "--get", &format!("branch.{branch}.{TAB_KEY}")]).ok();
+    if owner.as_deref() != Some(tab) {
+        return Ok(TidyOutcome::NotOwn);
+    }
+    let folder = top.to_string_lossy().into_owned();
+    Ok(match remove(&folder, is_in_use)? {
+        RemoveOutcome::Removed { .. } => TidyOutcome::Removed { folder },
+        reason => TidyOutcome::Kept { reason },
+    })
+}
+
+/// The top folder of a worktree that git already removed: right inside a `worktrees` folder, with
+/// no file left anywhere in it. A worktree still registered keeps its `.git` file, so it is never
+/// one.
+fn hollow_leftover(folder: &Path) -> Option<PathBuf> {
+    let top = folder
+        .ancestors()
+        .find(|dir| dir.parent().and_then(Path::file_name).is_some_and(|name| name == naming::WORKTREES_DIR))?;
+    is_hollow(top).then(|| top.to_path_buf())
+}
+
+/// Nothing but folders inside, all the way down. A link counts as content: it may point anywhere.
+fn is_hollow(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else { return false };
+    entries.into_iter().all(|entry| {
+        let Ok(entry) = entry else { return false };
+        entry.file_type().is_ok_and(|kind| kind.is_dir() && !kind.is_symlink()) && is_hollow(&entry.path())
+    })
 }
 
 /// Whether `remove` would go through, without a chat's Claude counting: the app asks before it

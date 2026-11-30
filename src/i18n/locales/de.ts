@@ -871,7 +871,7 @@ export default {
         'Neue Chats in einem Git-Repo bekommen einen eigenen Worktree mit eigenem Branch. So kommen sich parallele Chats nicht in die Quere.',
       root: 'Ordner für Worktrees',
       root_hint:
-        'Leer heißt: „worktrees“ neben dem Ordner mit deinen Projekten, für dev/projects/app also dev/worktrees. Gilt für neue Chats.',
+        'Leer heißt: der nächste Ordner „worktrees“ über dem Projekt, sonst einer neben dem Ordner mit deinen Projekten. Für dev/projects/app und dev/notizen also dev/worktrees. Gilt für neue Chats.',
       root_placeholder: 'Neben dem Projektordner',
       example_title: 'So heißt ein neuer Worktree',
       example_prompt: 'Erste Nachricht: „Bitte den Kalender um eine Wochenansicht erweitern“',
@@ -1432,6 +1432,10 @@ export default {
       'Nicht gemergt: preview fehlt, und der Hauptordner hat nicht committete Änderungen. Bull legt preview erst an, wenn er sauber ist.',
     removed: 'Worktree entfernt, Branch {branch} gelöscht.',
     refused_uncommitted: 'Nicht entfernt: Im Worktree gibt es nicht committete Änderungen.',
+    kept_uncommitted:
+      'Der Worktree von „{title}“ bleibt: Darin gibt es nicht committete Änderungen.',
+    kept_unmerged:
+      'Der Worktree von „{title}“ bleibt: {n} Commit ist noch nicht in {integration}. | Der Worktree von „{title}“ bleibt: {n} Commits sind noch nicht in {integration}.',
     refused_unmerged:
       'Nicht entfernt: {n} Commit ist noch nicht in {integration}. | Nicht entfernt: {n} Commits sind noch nicht in {integration}.',
     refused_in_use: 'Nicht entfernt: In diesem Ordner läuft noch ein anderer Chat.'

@@ -65,7 +65,6 @@ import { isWaitingTab, withLimit } from '@/utils/limits'
 import { moveItem } from '@/utils/order'
 import {
   draftWithUnsent,
-  heldBatchSizeOf,
   isHeldWhile,
   pendingMessageOf,
   type Delivery,
@@ -324,12 +323,11 @@ export const useChatStore = defineStore(
       Object.assign(draft, draftWithUnsent(draft, held, imageRefFormat()))
     }
 
-    // Claude finished: what was held goes out now, one right after the other; Claude takes the
-    // later ones into the same turn. A slash command runs only as a turn of its own, so it goes
-    // alone and the rest waits for its end. A turn that ended at the limit queues them there.
+    // Claude finished: the next held message goes out as a turn of its own, the rest waits for
+    // that turn's end. Sent together, Claude read the later ones in the middle of the first task
+    // and dropped some of them. A turn that ended at the limit queues it there.
     const flushHeld = (id: string) => {
-      const held = useHeldPromptsStore()
-      for (const prompt of held.take(id, heldBatchSizeOf(held.heldOf(id))))
+      for (const prompt of useHeldPromptsStore().take(id, 1))
         if (!queueForLimit(id, prompt.text, prompt.images)) dispatch(id, prompt.text, prompt.images)
     }
 

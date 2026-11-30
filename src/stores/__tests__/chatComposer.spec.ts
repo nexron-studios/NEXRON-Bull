@@ -222,37 +222,18 @@ describe('useChatStore with the composer', () => {
     ])
   })
 
-  it('should send held messages up to a slash command, and the command alone after its turn', () => {
+  it('should send one held message per turn, each once the turn before it ends', () => {
     const chat = openTab('asking')
     chat.send('t1', 'one', [])
     chat.send('t1', 'two', [])
     chat.send('t1', '/review', [])
-    chat.send('t1', 'three', [])
 
     emit(turnEnd())
     const first = sentContents().map(textOf)
-    // Claude takes both into one turn, as one echo.
-    emit({
-      type: 'message',
-      tab: 't1',
-      message: {
-        uuid: 'u1',
-        role: 'user',
-        at: null,
-        blocks: [
-          { type: 'text', text: 'one' },
-          { type: 'text', text: 'two' }
-        ]
-      }
-    })
     emit(turnEnd())
     const second = sentContents().map(textOf)
 
-    expect([first, second, heldTexts()]).toEqual([
-      [['one'], ['two']],
-      [['one'], ['two'], ['/review']],
-      ['three']
-    ])
+    expect([first, second, heldTexts()]).toEqual([[['one']], [['one'], ['two']], ['/review']])
   })
 
   it('should put held messages back into the composer when Claude is stopped', () => {

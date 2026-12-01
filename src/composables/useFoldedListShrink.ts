@@ -39,11 +39,16 @@ export const useFoldedListShrink = (
     const to = el.scrollHeight - leaving
     if (to >= from || motion.value === 'reduce') return
     const style = getComputedStyle(el)
-    el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+    const animation = el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
       duration:
         cssDurationMsOf(style.getPropertyValue('--duration-spring-smooth')) ?? SHRINK_MS_FALLBACK,
       easing: style.getPropertyValue('--ease-spring-smooth').trim() || SHRINK_EASING_FALLBACK
     })
+    // The rows shrink on the same spring, so they are gone with it. Ending here, not only on their
+    // `transitionend`, keeps a panel hidden mid-way from staying clipped (no event fires there).
+    animation.onfinish = () => {
+      isShutting.value = false
+    }
   }
 
   watch(isExpanded, async (expanded, wasExpanded) => {

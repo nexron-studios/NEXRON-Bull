@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildUpdateManifest, notesOf, signedArtifactsOf } from '../update-manifest.mjs'
+import {
+  buildUpdateManifest,
+  missingPlatformsOf,
+  notesOf,
+  signedArtifactsOf
+} from '../update-manifest.mjs'
 
 const TAG = 'v1.2.3'
 const BODY = 'Faster tabs.\n\n<!-- macos-install -->\n## macOS\n\nDrag Bull into Applications.\n'
@@ -83,5 +88,32 @@ describe('buildUpdateManifest', () => {
         }
       }
     })
+  })
+})
+
+describe('missingPlatformsOf', () => {
+  it('names the platforms a release published without Windows leaves out', () => {
+    const manifest = buildUpdateManifest({
+      tag: TAG,
+      body: '',
+      publishedAt: PUBLISHED_AT,
+      signatures: { 'NEXRON-Bull_1.2.3_universal.app.tar.gz': MAC_SIGNATURE }
+    })
+
+    expect(missingPlatformsOf(manifest)).toEqual(['windows-x86_64'])
+  })
+
+  it('names none when every system has its signed artifact', () => {
+    const manifest = buildUpdateManifest({
+      tag: TAG,
+      body: '',
+      publishedAt: PUBLISHED_AT,
+      signatures: {
+        'NEXRON-Bull_1.2.3_x64-setup.exe': WINDOWS_SIGNATURE,
+        'NEXRON-Bull_1.2.3_universal.app.tar.gz': MAC_SIGNATURE
+      }
+    })
+
+    expect(missingPlatformsOf(manifest)).toEqual([])
   })
 })

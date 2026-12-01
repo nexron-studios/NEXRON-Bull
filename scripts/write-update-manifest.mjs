@@ -10,10 +10,14 @@ import {
   REPOSITORY,
   SIGNATURE_SUFFIX,
   buildUpdateManifest,
+  missingPlatformsOf,
   signedArtifactsOf
 } from './update-manifest.mjs'
 
 const DRY_RUN_FLAG = '--dry-run'
+// For a published release: every system must find its update there, so a gap fails the run.
+const REQUIRE_EVERY_SYSTEM_FLAG = '--require-every-system'
+const FLAGS = [DRY_RUN_FLAG, REQUIRE_EVERY_SYSTEM_FLAG]
 
 const gh = (args) => execFileSync('gh', [...args, '--repo', REPOSITORY], { encoding: 'utf8' })
 
@@ -34,17 +38,8 @@ const uploadManifest = (tag, manifest) => {
   }
 }
 
-const writeUpdateManifest = (tag, isDryRun) => {
-  const release = releaseOf(tag)
-  const assetNames = release.assets.map((asset) => asset.name)
-  const signatures = Object.fromEntries(
-    signedArtifactsOf(tag, assetNames).map((name) => [name, signatureOf(tag, name)])
-  )
-  const { body, publishedAt } = release
-  const manifest = buildUpdateManifest({ tag, body, publishedAt, signatures })
+const attachManifest = (tag, manifest) => {
   const platforms = Object.keys(manifest.platforms)
-  console.log(JSON.stringify(manifest, null, 2))
-  if (isDryRun) return
   // An empty manifest would only turn "no update" into an error in every installed copy.
   if (platforms.length === 0) {
     console.log(`${tag} has no signed installer yet; ${MANIFEST_NAME} left as it is`)
@@ -54,9 +49,37 @@ const writeUpdateManifest = (tag, isDryRun) => {
   console.log(`attached ${MANIFEST_NAME} to ${tag}: ${platforms.join(', ')}`)
 }
 
-const [tag] = process.argv.slice(2).filter((arg) => arg !== DRY_RUN_FLAG)
+// A workflow command: GitHub shows it on the run and the run turns red, which sends a mail.
+const failForMissingPlatforms = (tag, missing) => {
+  console.log(
+    `::error title=Update missing for ${missing.join(', ')}::${tag} is published, but installed ` +
+      `copies on ${missing.join(', ')} find no update in ${MANIFEST_NAME} and report an error ` +
+      `until it is rewritten. Attach the missing installer (Windows: npm run release:windows).`
+  )
+  process.exitCode = 1
+}
+
+const writeUpdateManifest = (tag, { isDryRun, isEverySystemRequired }) => {
+  const release = releaseOf(tag)
+  const assetNames = release.assets.map((asset) => asset.name)
+  const signatures = Object.fromEntries(
+    signedArtifactsOf(tag, assetNames).map((name) => [name, signatureOf(tag, name)])
+  )
+  const { body, publishedAt } = release
+  const manifest = buildUpdateManifest({ tag, body, publishedAt, signatures })
+  console.log(JSON.stringify(manifest, null, 2))
+  // A dry run still checks below, so it shows what CI would report.
+  if (!isDryRun) attachManifest(tag, manifest)
+  const missing = missingPlatformsOf(manifest)
+  if (isEverySystemRequired && missing.length > 0) failForMissingPlatforms(tag, missing)
+}
+
+const [tag] = process.argv.slice(2).filter((arg) => !FLAGS.includes(arg))
 if (!tag) {
-  console.error(`usage: node scripts/write-update-manifest.mjs <tag> [${DRY_RUN_FLAG}]`)
+  console.error(`usage: node scripts/write-update-manifest.mjs <tag> [${FLAGS.join('] [')}]`)
   process.exit(1)
 }
-writeUpdateManifest(tag, process.argv.includes(DRY_RUN_FLAG))
+writeUpdateManifest(tag, {
+  isDryRun: process.argv.includes(DRY_RUN_FLAG),
+  isEverySystemRequired: process.argv.includes(REQUIRE_EVERY_SYSTEM_FLAG)
+})

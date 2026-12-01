@@ -44,6 +44,12 @@ export const signedArtifactsOf = (tag, assetNames) => {
   )
 }
 
+// The platforms an installed copy may run on that the manifest gives no update to.
+export const missingPlatformsOf = (manifest) =>
+  PLATFORM_ARTIFACTS.map(({ platform }) => platform).filter(
+    (platform) => !(platform in manifest.platforms)
+  )
+
 // `signatures` maps an artifact name to the text of its `.sig`; artifacts without one are left out.
 export const buildUpdateManifest = ({ tag, body, publishedAt, signatures }) => {
   const version = versionOfTag(tag)

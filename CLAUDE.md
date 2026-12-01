@@ -108,7 +108,9 @@ App updates: installed copies read `latest.json` from the newest **published** r
 (`releases/latest/download/`), so publishing is what ships an update; a draft stays invisible.
 `scripts/write-update-manifest.mjs <tag>` writes it from the release's signed assets; both release
 paths run it, and `update-manifest.yml` rewrites it when a release is published, so it always
-lists both systems. Tauri signs with the key in `~/.tauri/bull-updater.key` (no password;
+lists both systems. If a system is still missing then (`--require-every-system`), that run fails
+with an error naming it: installed copies there get an error instead of an update until the
+installer is attached, and `release:windows` rewrites the manifest itself. Tauri signs with the key in `~/.tauri/bull-updater.key` (no password;
 `BULL_UPDATER_KEY_PATH` picks another file), on GitHub the secret `TAURI_SIGNING_PRIVATE_KEY`.
 Keep a backup of that key: without it no installed copy can ever update again; the public half is
 in `tauri.conf.json`.

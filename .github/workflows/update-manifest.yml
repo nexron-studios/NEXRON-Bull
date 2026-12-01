@@ -30,4 +30,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/write-update-manifest.mjs "$TAG"
+      # Published means shipped: a system without its installer here gets an error, not an update.
+      - run: node scripts/write-update-manifest.mjs "$TAG" --require-every-system

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import PanelFoldButton from '@/components/panel/PanelFoldButton.vue'
 
 // A folded panel list (`useFoldedRows`): its first rows, the rest behind "Mehr anzeigen", shut
@@ -23,15 +24,45 @@ const {
   isCapped?: boolean
 }>()
 const emit = defineEmits<{ toggle: [] }>()
+
+/** A row on its way out (`row-grow`) */
+const LEAVING_ROW = '.row-grow-leave-active'
+
+// Shutting it, the rows past the fold shrink away for a moment. Until the last one is gone the list
+// keeps its cap: without it, every leaving row stood at full height at once, so a list of 120 shot
+// far down the panel before it shrank (Jonas, 01.12.2026).
+const list = useTemplateRef<HTMLElement>('list')
+const isShutting = ref(false)
+
+const updateShutting = () => {
+  isShutting.value = !!list.value?.querySelector(LEAVING_ROW)
+}
+
+watch(
+  () => isExpanded,
+  (expanded, wasExpanded) => {
+    if (expanded || !wasExpanded) return
+    isShutting.value = true
+    // Rows without a leave transition go at once: nothing to wait for.
+    void nextTick(updateShutting)
+  }
+)
+
+const handleTransitionEnd = () => {
+  if (isShutting.value) updateShutting()
+}
 </script>
 
 <template>
   <div class="flex flex-col">
     <div
+      ref="list"
       class="relative"
       :class="{
-        'max-h-72 overflow-x-hidden overflow-y-auto overscroll-contain': isCapped && isExpanded
+        'max-h-72 overflow-x-hidden overflow-y-auto overscroll-contain':
+          isCapped && (isExpanded || isShutting)
       }"
+      @transitionend="handleTransitionEnd"
     >
       <slot />
     </div>

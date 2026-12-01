@@ -77,7 +77,9 @@ jobs:
   macos-app:
     name: Bull for macOS
     needs: version
-    runs-on: macos-latest
+    # Intel, not macos-latest: GitHub found no free Apple-silicon runner for 0.7.51 twice in a row
+    # (15 min each, then cancelled). The build is universal either way: Rust cross-compiles arm64.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:

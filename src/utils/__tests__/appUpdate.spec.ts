@@ -2,10 +2,32 @@ import { describe, expect, it } from 'vitest'
 import {
   UPDATE_CHECK_INTERVAL_MS,
   downloadRatioOf,
+  isMissingBuildForSystem,
   isUpdateCheckDue,
   releaseNoteLinesOf,
   updateInfoOf
 } from '../appUpdate'
+
+describe('isMissingBuildForSystem', () => {
+  it('should recognise the release without a build for any fallback platform', () => {
+    const error =
+      'None of the fallback platforms `["windows-x86_64-nsis", "windows-x86_64"]` were found in the response `platforms` object'
+
+    expect(isMissingBuildForSystem(error)).toBe(true)
+  })
+
+  it('should recognise the release without a build for the one platform', () => {
+    const error = new Error(
+      'the platform `darwin-aarch64` was not found in the response `platforms` object'
+    )
+
+    expect(isMissingBuildForSystem(error)).toBe(true)
+  })
+
+  it('should leave a network error an error', () => {
+    expect(isMissingBuildForSystem(new Error('error sending request'))).toBe(false)
+  })
+})
 
 describe('releaseNoteLinesOf', () => {
   it('should return the list items without markers, marks and link targets', () => {

@@ -3,6 +3,10 @@ export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 /** The first check waits until start-up work (tabs, agentd, quota) is done. */
 export const UPDATE_FIRST_CHECK_DELAY_MS = 15 * 1000
 
+// Tauri's updater has no error code for "the release lists no build for this system", only its
+// two messages (TargetNotFound, TargetsNotFound). Both end like this.
+const NO_BUILD_FOR_SYSTEM_MARK = 'found in the response `platforms` object'
+
 const NOTE_LINE_COUNT_MAX = 6
 const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/
 const HEADING = /^\s*#{1,6}\s/
@@ -15,6 +19,13 @@ export type UpdateInfo = {
   currentVersion: string
   notes: string[]
 }
+
+/**
+ * Whether the updater failed only because the newest release has no build for this system yet:
+ * one system's installer is uploaded after the other's, so for a while that is not an error.
+ */
+export const isMissingBuildForSystem = (error: unknown): boolean =>
+  String(error instanceof Error ? error.message : error).includes(NO_BUILD_FOR_SYSTEM_MARK)
 
 /** Where an update went wrong, so the dialog can say what still holds. */
 export const updateStepList = ['check', 'download', 'install'] as const

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawnPiecesOf, textPiecesOf } from '../textPieces'
+import { textPiecesOf } from '../textPieces'
 
 const IMAGE = { kind: 'image', n: 1, name: 'a.png', src: 'data:image/png;base64,AA' } as const
 
@@ -35,44 +35,5 @@ describe('textPiecesOf', () => {
 
   it('should give back the whole text when nothing is highlighted', () => {
     expect(textPiecesOf('plain', [])).toEqual([{ text: 'plain', mark: null }])
-  })
-})
-
-describe('drawnPiecesOf', () => {
-  it('should move the space after an image reference under its chip', () => {
-    expect(
-      drawnPiecesOf([
-        { text: '[Bild 1]', mark: IMAGE },
-        { text: ' was ist das', mark: null }
-      ])
-    ).toEqual([
-      { text: '[Bild 1]', mark: IMAGE, trailing: ' ' },
-      { text: 'was ist das', mark: null, trailing: '' }
-    ])
-  })
-
-  it('should drop a plain piece that was only the space', () => {
-    expect(
-      drawnPiecesOf([
-        { text: '[Bild 1]', mark: IMAGE },
-        { text: ' ', mark: null },
-        { text: '[Bild 2]', mark: IMAGE }
-      ])
-    ).toEqual([
-      { text: '[Bild 1]', mark: IMAGE, trailing: ' ' },
-      { text: '[Bild 2]', mark: IMAGE, trailing: '' }
-    ])
-  })
-
-  it('should leave a line break after an image reference in the text', () => {
-    expect(
-      drawnPiecesOf([
-        { text: '[Bild 1]', mark: IMAGE },
-        { text: '\nweiter', mark: null }
-      ])
-    ).toEqual([
-      { text: '[Bild 1]', mark: IMAGE, trailing: '' },
-      { text: '\nweiter', mark: null, trailing: '' }
-    ])
   })
 })

@@ -173,8 +173,7 @@ export const insertImageRefs = (
 
 /**
  * Whether a space typed at `caret` would double the one `insertImageRefs` put behind a reference.
- * Next to the chip that space hardly shows, so people type their own and sent prompts read
- * "[Bild 1 (…)]  text". A space in front of another space is someone's own and stays. A caret
+ * People type their own out of habit, and sent prompts read "[Bild 1 (…)]  text". A space in front of another space is someone's own and stays. A caret
  * right at the chip is first moved past its space (`caretPastImageRefSpace`), which lands here.
  */
 export const isSpaceAfterImageRef = (
@@ -186,8 +185,8 @@ export const isSpaceAfterImageRef = (
 
 /**
  * Where Space at `caret` should type: behind the chip's own space when the caret sits right at the
- * chip, `null` otherwise. That space lies under the chip, so a click just right of it often lands
- * in front of it, and the space typed there showed as a gap after the chip.
+ * chip, `null` otherwise. A click just right of the chip often lands in front of that space, and
+ * a space typed there would double the gap after the chip.
  */
 export const caretPastImageRefSpace = (
   text: string,

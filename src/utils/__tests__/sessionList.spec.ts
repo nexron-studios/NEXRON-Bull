@@ -289,6 +289,25 @@ describe('a new chat', () => {
     const sent = { ...fresh, pending: [prompt] }
     expect(keysByGroup([sent])).toEqual([['running', ['new']]])
   })
+
+  it('should stay under "empty" when a start hook printed a line for the user', () => {
+    const hookLine: ChatMessage = {
+      uuid: 'h1',
+      role: 'system',
+      at: null,
+      blocks: [
+        {
+          type: 'hook',
+          event: 'SessionStart',
+          tool: 'startup',
+          outcome: 'output',
+          text: 'Plugin update available'
+        }
+      ]
+    }
+    const started = { ...fresh, status: 'idle' as const, messages: [hookLine] }
+    expect(keysByGroup([started])).toEqual([['empty', ['new']]])
+  })
 })
 
 describe('a chat that moves to another account', () => {

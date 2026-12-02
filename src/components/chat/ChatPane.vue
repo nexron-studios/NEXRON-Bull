@@ -57,7 +57,7 @@ import { isAwaitingReply } from '@/utils/activity'
 import { approvalIdOf, useRevealTarget } from '@/composables/useChatReveal'
 import { approvalKindOf, planOf } from '@/utils/approval'
 import { appendedKeys, isAnimatedOnArrival } from '@/utils/motion'
-import { folderNameOf } from '@/utils/sessionList'
+import { folderNameOf, hasConversation } from '@/utils/sessionList'
 import { isChatSearchShortcut } from '@/utils/shortcuts'
 
 // `isCompact`: the phone screen. Its own top bar shows machine and account, so the session bar
@@ -117,7 +117,7 @@ const isWaiting = computed(() => isAwaitingReply(tab) || isQueued.value)
 const isEmpty = computed(
   () =>
     tab.history === 'loaded' &&
-    !messages.value.length &&
+    !hasConversation(messages.value) &&
     !tab.hasMore &&
     tab.live.kind === 'none' &&
     !tab.permission &&

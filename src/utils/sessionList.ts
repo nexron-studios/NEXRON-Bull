@@ -1,4 +1,4 @@
-import type { LiveBlockKind, SessionSummaryProps } from '@/types/agentd.type'
+import type { ChatMessage, LiveBlockKind, SessionSummaryProps } from '@/types/agentd.type'
 import { activityOf } from '@/utils/activity'
 import { openQuestionOf } from '@/utils/answerCallouts'
 import { isBusyStatus, turnMessagesOf, type ChatTabState, type TabStatus } from '@/utils/chatTab'
@@ -125,6 +125,13 @@ export const waitsForAnswer = (tab: ChatTabState, now: number): boolean =>
   openQuestionOf(tab) !== null
 
 /**
+ * A prompt or an answer. System lines are not: a SessionStart hook can print one for the user
+ * (a plugin's update notice) before anybody wrote, and the chat is still new then.
+ */
+export const hasConversation = (messages: ChatMessage[]): boolean =>
+  messages.some((message) => message.role !== 'system')
+
+/**
  * An open chat nobody wrote in yet: Clawd waits for the first prompt (Figma "39 Übersicht").
  * Only a transcript known to be empty, never one still loading. A new tab is `starting` until
  * Claude is up; that is no work yet, so it waits here instead of flashing through "running".
@@ -134,7 +141,7 @@ export const isEmptyChat = (tab: ChatTabState): boolean =>
   tab.status !== 'asking' &&
   tab.notice === null &&
   tab.history === 'loaded' &&
-  tab.messages.length === 0 &&
+  !hasConversation(tab.messages) &&
   tab.pending.length === 0 &&
   !tab.hasMore
 

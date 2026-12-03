@@ -1,5 +1,5 @@
 # Rewrites `latest.json` of a release once it is published. Installed copies read it from the
-# newest published release, and by then the Windows installer (uploaded by hand) and the macOS
+# newest published release, and by then the Windows installer (release-windows.yml) and the macOS
 # tarball (release-unix.yml) are both attached, whichever came first.
 # Publishing by hand triggers this; a release the workflow token publishes would not.
 name: Update manifest

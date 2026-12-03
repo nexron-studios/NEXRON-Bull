@@ -137,6 +137,7 @@ jobs:
     needs: [agentd, macos-app]
     runs-on: ubuntu-latest
     # Shared with release-windows.yml: one at a time drafts the release, so the tag never gets two.
+    # See there before running it again by hand.
     concurrency:
       group: release-attach-${{ inputs.tag || github.ref_name }}
     env:

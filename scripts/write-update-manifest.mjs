@@ -54,7 +54,7 @@ const failForMissingPlatforms = (tag, missing) => {
   console.log(
     `::error title=Update missing for ${missing.join(', ')}::${tag} is published, but installed ` +
       `copies on ${missing.join(', ')} find no update in ${MANIFEST_NAME} and report an error ` +
-      `until it is rewritten. Attach the missing installer (Windows: npm run release:windows).`
+      `until it is rewritten. Attach the missing installer: run release-windows.yml or release-unix.yml again for the tag.`
   )
   process.exitCode = 1
 }

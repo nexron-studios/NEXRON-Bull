@@ -91,9 +91,10 @@ Linux; the app installs the release). It lands in `%USERPROFILE%\.nexron-chat\ag
 
 `.github/workflows/release-windows.yml` runs on every pushed tag `v*` (or by hand with a tag): it
 builds the Windows installer `NEXRON-Bull_<v>_x64-setup.exe` and its `.sig` and attaches them to
-that tag's release, so a release needs no Windows PC. By hand it still works: `npm run
-release:windows` (`-- --dry-run` only lists) builds and attaches the same files (the tag must be
-pushed). `npm run app:build` alone builds without uploading.
+that tag's release, so a release needs no Windows PC. `npm run release:windows` (`-- --dry-run`
+only lists) builds and attaches the same files from a Windows PC, but only for a tag the workflow
+did not build: it is outside the workflows' lock, and two builds uploading at once can leave an
+installer next to the other build's signature. `npm run app:build` alone builds without uploading.
 `.github/workflows/release-unix.yml` runs on every pushed tag `v*` (or by hand with a tag): it
 builds the universal macOS `.dmg` (ad-hoc signed, not notarised), the signed updater tarball
 `NEXRON-Bull_<v>_universal.app.tar.gz` and `agentd-<target>` for Linux

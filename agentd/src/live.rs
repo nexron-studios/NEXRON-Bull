@@ -29,6 +29,25 @@ pub fn running_session_ids(profile: &Path) -> HashSet<String> {
         .collect()
 }
 
+/// Claude's own word on its turn, in the same file: `idle`, `busy` or `waiting` for the user.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusFile {
+    status: Option<String>,
+    status_updated_at: Option<u64>,
+}
+
+/// Since when (ms since epoch) the Claude with this PID says it is idle; `None` while it is busy,
+/// waits for the user, or has written no status.
+pub fn idle_since(profile: &Path, pid: u32) -> Option<u64> {
+    let text = fs::read_to_string(profile.join("sessions").join(format!("{pid}.json"))).ok()?;
+    let file: StatusFile = serde_json::from_str(&text).ok()?;
+    if file.status.as_deref() != Some("idle") {
+        return None;
+    }
+    file.status_updated_at
+}
+
 #[cfg(windows)]
 fn process_alive(pid: u32, proc_start: Option<&str>) -> bool {
     #[repr(C)]
@@ -109,5 +128,16 @@ mod tests {
         fs::write(sessions.join("2.json"), r#"{"sessionId":"gone","pid":4294967291}"#).unwrap();
 
         assert_eq!(running_session_ids(&profile), HashSet::from(["running".to_string()]));
+    }
+
+    #[test]
+    fn reads_since_when_claude_is_idle_and_nothing_while_it_works() {
+        let profile = std::env::temp_dir().join(format!("agentd-live-idle-{}", std::process::id()));
+        let sessions = profile.join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::write(sessions.join("7.json"), r#"{"pid":7,"status":"idle","statusUpdatedAt":1700}"#).unwrap();
+        fs::write(sessions.join("8.json"), r#"{"pid":8,"status":"busy","statusUpdatedAt":1800}"#).unwrap();
+
+        assert_eq!((idle_since(&profile, 7), idle_since(&profile, 8), idle_since(&profile, 9)), (Some(1700), None, None));
     }
 }

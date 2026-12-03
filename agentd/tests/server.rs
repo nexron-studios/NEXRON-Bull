@@ -125,6 +125,34 @@ fn keeps_a_tab_running_while_no_app_is_connected() {
     second.child.wait().unwrap();
 }
 
+#[test]
+fn shows_a_tab_as_idle_once_claude_says_so_without_a_result() {
+    let setup = Setup::new();
+    let mut server = setup.serve();
+
+    let mut first = setup.connect();
+    first.send(start("t1", &setup.home));
+    first.expect(|e| e["type"] == "started");
+    send_text(&mut first, "idle");
+    let sessions = setup.home.join(".claude").join("sessions");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::fs::read_dir(&sessions).map_or(true, |mut files| files.next().is_none()) {
+        assert!(std::time::Instant::now() < deadline, "the fake Claude never reported idle");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    first.child.kill().unwrap();
+    first.child.wait().unwrap();
+
+    let mut second = setup.connect();
+    second.send(start("t1", &setup.home));
+    assert_eq!(second.expect(|e| e["type"] == "started")["working"], json!(false));
+    second.send(json!({ "op": "stop", "tab": "t1" }));
+    second.expect(|e| e["type"] == "exited");
+
+    server.kill().unwrap();
+    second.child.wait().unwrap();
+}
+
 fn send_text(relay: &mut Relay, text: &str) {
     relay.send(json!({ "op": "send", "tab": "t1", "content": [{ "type": "text", "text": text }] }));
 }

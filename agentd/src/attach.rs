@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::Value;
 
 use crate::catalog;
+use crate::live;
+use crate::paths::profile_dir;
 use crate::commands::SlashCommand;
-use crate::daemon::{Daemon, DaemonError};
+use crate::daemon::{Daemon, DaemonError, Session};
 use crate::partial_reply::PartialReply;
 use crate::protocol::{Event, LimitState, StartParams};
 
@@ -77,10 +79,14 @@ impl<W: Write + Send + 'static> Daemon<W> {
     fn attach(&self, id: Option<u64>, params: &StartParams, gate: &Arc<Mutex<Replayable>>) -> Attach {
         let replayable = locked(gate);
         let (session_id, working, (profile, cwd), limit) = {
-            let sessions = self.sessions();
-            let Some(session) = sessions.get(&params.tab) else { return Attach::Ended };
+            let mut sessions = self.sessions();
+            let Some(session) = sessions.get_mut(&params.tab) else { return Attach::Ended };
             if !Arc::ptr_eq(gate, &session.replayable) {
                 return Attach::Replaced;
+            }
+            if session.is_working && has_gone_idle(session) {
+                eprintln!("agentd: tab {} counted as working, but Claude reports itself idle; shown as idle", params.tab);
+                session.is_working = false;
             }
             let working = session.is_working || session.is_clearing();
             let place = (session.params.profile.clone(), session.params.cwd.clone());
@@ -124,4 +130,11 @@ impl<W: Write + Send + 'static> Daemon<W> {
             locked(&replayable).asks.retain(|ask| ask["request_id"] != request_id);
         }
     }
+}
+
+/// Claude reported itself idle after the last message went out, yet agentd never saw that turn's
+/// result: without this check a restarted app shows the chat as working until it is stopped.
+fn has_gone_idle(session: &Session) -> bool {
+    let Ok(profile) = profile_dir(session.params.profile.clone()) else { return false };
+    live::idle_since(&profile, session.child.id()).is_some_and(|since| since > session.working_since)
 }

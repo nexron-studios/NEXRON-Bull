@@ -6,12 +6,15 @@
 //! subtype "refuse" with an error. "stream" starts a streamed reply and leaves it unfinished
 //! ("Hallo ", the second part a moment later, so a test can detach in between); "finish" ends it
 //! with "Welt", the complete message and the result. "burst" streams "Hal", "lo ", "Welt" at once
-//! with a subagent's piece in between, then the message and the result. Called with `--no-session-persistence` it
+//! with a subagent's piece in between, then the message and the result. "idle" ends its turn
+//! without a result: it only says so in its session file, like a result agentd missed. Called with `--no-session-persistence` it
 //! is the title call and names a request containing "name me".
 
+use std::fs;
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -29,6 +32,18 @@ fn text_delta(text: &str) -> Value {
 /// What the one-shot title call (`agentd::titles`) gets back. Only a request that asks for it is
 /// named, so the other tests never write a title into the real home folder.
 const TITLE_MARKER: &str = "name me";
+
+/// Writes `<profile>/sessions/<pid>.json` the way Claude Code does once a turn ended.
+fn report_idle() {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).expect("no home");
+    let profile = std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| PathBuf::from(home).join(".claude"), PathBuf::from);
+    let sessions = profile.join("sessions");
+    fs::create_dir_all(&sessions).expect("sessions folder");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_millis();
+    let pid = std::process::id();
+    let file = json!({ "pid": pid, "sessionId": "fake", "status": "idle", "statusUpdatedAt": now + 1 });
+    fs::write(sessions.join(format!("{pid}.json")), file.to_string()).expect("session file");
+}
 
 fn main() {
     // The title call: lean one-shot flags, the prompt as the last argument, nothing on stdin.
@@ -139,6 +154,10 @@ fn main() {
                     say(json!({ "type": "system", "subtype": "background_tasks_changed",
                         "tasks": [{ "task_id": "b1", "task_type": "local_bash" }] }));
                     say(json!({ "type": "result", "subtype": "success", "result": "started" }));
+                    continue;
+                }
+                if text == "idle" {
+                    report_idle();
                     continue;
                 }
                 if text.contains("write") {

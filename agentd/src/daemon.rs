@@ -25,7 +25,7 @@ use crate::stream_coalesce::{is_subagent_stream, Coalescer};
 use crate::git;
 use crate::handoff;
 use crate::handoff_store;
-use crate::limit_flow::Queued;
+use crate::limit_flow::{now_ms, Queued};
 use crate::login_failures::LoginFailures;
 use crate::session_move;
 use crate::limits::{self, RateInfo};
@@ -83,6 +83,9 @@ pub(crate) struct Session {
     pub(crate) session_id: String,
     /// Between a sent message and its result; told to an app that attaches later.
     pub(crate) is_working: bool,
+    /// When the message that set `is_working` went out (ms since epoch), to tell a later idle
+    /// report of Claude's from one before it.
+    pub(crate) working_since: u64,
     /// The session a sent `/clear` replaces, until Claude reports the new one in `system`/`init`.
     clearing: Option<String>,
     /// How Claude was started, to start it again on another account.
@@ -403,6 +406,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             child,
             session_id: session_id.clone(),
             is_working: false,
+            working_since: 0,
             clearing: None,
             params,
             rate: None,
@@ -720,7 +724,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
             message["uuid"] = Value::String(uuid.to_string());
         }
         self.write(tab, &message)?;
-        self.with_session(tab, |session| session.is_working = true);
+        self.with_session(tab, |session| {
+            session.is_working = true;
+            session.working_since = now_ms();
+        });
         Ok(())
     }
 

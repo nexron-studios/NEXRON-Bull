@@ -1,6 +1,6 @@
-# Builds what this Windows PC cannot: Bull for macOS (universal .dmg plus the signed updater
-# tarball) and a standalone agentd for every system Bull connects to. Both land on the GitHub
-# release of the tag, next to the Windows installer uploaded by hand; that one is never touched.
+# Builds Bull for macOS (universal .dmg plus the signed updater tarball) and a standalone agentd
+# for every system Bull connects to. Both land on the GitHub release of the tag, next to the
+# Windows installer from release-windows.yml; that one is never touched.
 # The app installs agentd on a Mac or Linux machine from `agentd-<target>` of its own version, so
 # these names must stay as they are.
 name: Release macOS and agentd
@@ -136,6 +136,9 @@ jobs:
     name: Attach to the release
     needs: [agentd, macos-app]
     runs-on: ubuntu-latest
+    # Shared with release-windows.yml: one at a time drafts the release, so the tag never gets two.
+    concurrency:
+      group: release-attach-${{ inputs.tag || github.ref_name }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

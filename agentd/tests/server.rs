@@ -136,10 +136,15 @@ fn shows_a_tab_as_idle_once_claude_says_so_without_a_result() {
     send_text(&mut first, "idle");
     let sessions = setup.home.join(".claude").join("sessions");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while std::fs::read_dir(&sessions).map_or(true, |mut files| files.next().is_none()) {
+    let has_reported = || std::fs::read_dir(&sessions).is_ok_and(|files| {
+        files.flatten().any(|file| file.path().extension().is_some_and(|ext| ext == "json"))
+    });
+    while !has_reported() {
         assert!(std::time::Instant::now() < deadline, "the fake Claude never reported idle");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    // An idle report counts once it has stood for a second.
+    std::thread::sleep(std::time::Duration::from_millis(1_200));
     first.child.kill().unwrap();
     first.child.wait().unwrap();
 

@@ -41,8 +41,11 @@ fn report_idle() {
     fs::create_dir_all(&sessions).expect("sessions folder");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_millis();
     let pid = std::process::id();
-    let file = json!({ "pid": pid, "sessionId": "fake", "status": "idle", "statusUpdatedAt": now + 1 });
-    fs::write(sessions.join(format!("{pid}.json")), file.to_string()).expect("session file");
+    let file = json!({ "pid": pid, "sessionId": "fake", "status": "idle", "statusUpdatedAt": now });
+    // Whole or not at all, like a reader expects it.
+    let partial = sessions.join(format!("{pid}.json.tmp"));
+    fs::write(&partial, file.to_string()).expect("session file");
+    fs::rename(partial, sessions.join(format!("{pid}.json"))).expect("session file");
 }
 
 fn main() {

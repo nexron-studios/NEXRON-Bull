@@ -159,6 +159,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     /// Right away when Claude is free, else once its turn ends (`turn_end`). A free chat counts as
     /// working from here, so a prompt the user sends meanwhile waits behind the request.
     fn ask_for_summary(&self, tab: &str) -> Result<(), DaemonError> {
+        self.settle_missed_turn_end(tab);
         let is_free = self.with_session(tab, |session| {
             if session.handoff != handoff::Phase::None {
                 return false;

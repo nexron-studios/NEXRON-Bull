@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::Value;
 
 use crate::catalog;
+use crate::limit_flow::now_ms;
 use crate::live;
 use crate::paths::profile_dir;
 use crate::commands::SlashCommand;
-use crate::daemon::{Daemon, DaemonError, Session};
+use crate::daemon::{Daemon, DaemonError};
 use crate::partial_reply::PartialReply;
 use crate::protocol::{Event, LimitState, StartParams};
 
@@ -60,6 +61,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     /// Reports the tab's running session with its state, so a queued message of the app goes
     /// through; `None` when no Claude runs there and it has to start.
     pub(crate) fn attach_running(self: &Arc<Self>, id: Option<u64>, params: &StartParams) -> Option<Result<(), DaemonError>> {
+        self.settle_missed_turn_end(&params.tab);
         loop {
             let replayable = self.replayable_of(&params.tab)?;
             match self.attach(id, params, &replayable) {
@@ -79,14 +81,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
     fn attach(&self, id: Option<u64>, params: &StartParams, gate: &Arc<Mutex<Replayable>>) -> Attach {
         let replayable = locked(gate);
         let (session_id, working, (profile, cwd), limit) = {
-            let mut sessions = self.sessions();
-            let Some(session) = sessions.get_mut(&params.tab) else { return Attach::Ended };
+            let sessions = self.sessions();
+            let Some(session) = sessions.get(&params.tab) else { return Attach::Ended };
             if !Arc::ptr_eq(gate, &session.replayable) {
                 return Attach::Replaced;
-            }
-            if session.is_working && has_gone_idle(session) {
-                eprintln!("agentd: tab {} counted as working, but Claude reports itself idle; shown as idle", params.tab);
-                session.is_working = false;
             }
             let working = session.is_working || session.is_clearing();
             let place = (session.params.profile.clone(), session.params.cwd.clone());
@@ -132,9 +130,59 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 }
 
-/// Claude reported itself idle after the last message went out, yet agentd never saw that turn's
-/// result: without this check a restarted app shows the chat as working until it is stopped.
-fn has_gone_idle(session: &Session) -> bool {
-    let Ok(profile) = profile_dir(session.params.profile.clone()) else { return false };
-    live::idle_since(&profile, session.child.id()).is_some_and(|since| since > session.working_since)
+/// How long an idle report must stand before it counts: Claude may still write the last turn's
+/// idle just after the next message went out, and switches to busy once it reads that message.
+const IDLE_SETTLE_MS: u64 = 1_000;
+
+/// Claude said it is idle after the last message went out, and has stayed so for a while.
+fn is_missed_turn_end(idle_since: u64, working_since: u64, now: u64) -> bool {
+    idle_since > working_since && now.saturating_sub(idle_since) >= IDLE_SETTLE_MS
+}
+
+impl<W: Write + Send + 'static> Daemon<W> {
+    /// A chat counts as working from a sent message to its result. Claude's own session file
+    /// settles it when that result never reached agentd: otherwise a restarted app shows the
+    /// chat as working, and a handoff waits for its end, until the chat is stopped.
+    pub(crate) fn settle_missed_turn_end(&self, tab: &str) {
+        let Some((profile, pid, working_since)) = self
+            .with_session(tab, |session| {
+                session.is_working.then(|| (session.params.profile.clone(), session.child.id(), session.working_since))
+            })
+            .flatten()
+        else {
+            return;
+        };
+        // Read without the sessions lock: every tab's pump waits on it.
+        let Ok(profile) = profile_dir(profile) else { return };
+        let Some(idle_since) = live::idle_since(&profile, pid) else { return };
+        if !is_missed_turn_end(idle_since, working_since, now_ms()) {
+            return;
+        }
+        self.with_session(tab, |session| {
+            // A message sent meanwhile starts a turn of its own.
+            if session.working_since == working_since {
+                session.is_working = false;
+                eprintln!("agentd: tab {tab} counted as working, but Claude is idle since {idle_since}; settled");
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_only_an_idle_report_after_the_message_that_has_stood_a_while() {
+        let working_since = 10_000;
+        assert_eq!(
+            [
+                is_missed_turn_end(9_000, working_since, 20_000),
+                is_missed_turn_end(10_000, working_since, 20_000),
+                is_missed_turn_end(10_500, working_since, 11_000),
+                is_missed_turn_end(10_500, working_since, 11_500),
+            ],
+            [false, false, false, true]
+        );
+    }
 }

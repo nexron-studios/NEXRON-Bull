@@ -179,11 +179,17 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     fn on_limit(self: &Arc<Self>, tab: &str, params: &StartParams, rate: Option<&RateInfo>, reason: LimitReason) -> Result<(), DaemonError> {
         let _one_move_at_a_time = self.move_turn();
-        let is_retried = self.with_session(tab, |session| session.is_login_retry).ok_or_else(|| DaemonError::NoTab(tab.into()))?;
-        if reason == LimitReason::LoginFailed && !is_retried {
-            return self.restart_for_login(tab);
-        }
         let current_dir = profile_dir(params.profile.clone())?;
+        let is_retried = self.with_session(tab, |session| session.is_login_retry).ok_or_else(|| DaemonError::NoTab(tab.into()))?;
+        // Known dead and no new login since: another Claude would only be refused again.
+        let is_worth_a_retry = !is_retried && !self.failed_logins.has(&current_dir);
+        if reason == LimitReason::LoginFailed && is_worth_a_retry {
+            // A failed restart leaves a new Claude with the old login; it is parked below.
+            match self.restart_for_login(tab) {
+                Ok(()) => return Ok(()),
+                Err(err) => self.emit(&Event::Error { id: None, tab: Some(tab.into()), message: err.to_string() }),
+            }
+        }
         let accounts = Accounts::fetch(self, true)?;
         let current = accounts.profile(&current_dir);
         if reason == LimitReason::LoginFailed && self.failed_logins.note(&current_dir) {
@@ -447,59 +453,83 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     /// Claude reads its login once, at its start, so a login made since (`claude /login` in a
-    /// terminal) reaches a chat only through a new Claude. It goes on where the refusal stopped it.
+    /// terminal) reaches a chat only through a new Claude. It goes on where the refusal stopped it;
+    /// a waiting chat whose restart failed waits again.
     fn restart_for_login(self: &Arc<Self>, tab: &str) -> Result<(), DaemonError> {
-        let (params, session_id) = self
-            .with_session(tab, |session| (session.params.clone(), session.session_id.clone()))
+        let (params, session_id, card) = self
+            .with_session(tab, |session| (session.params.clone(), session.session_id.clone(), session.limit.clone()))
             .ok_or_else(|| DaemonError::NoTab(tab.into()))?;
         let profile = profile_dir(params.profile.clone())?;
-        let was_waiting = self.with_session(tab, |session| matches!(session.limit, LimitState::Waiting { .. })).unwrap_or_default();
-        self.restart_on(tab, &profile, &profile, StartParams { resume: Some(session_id.clone()), ..params }, &session_id)?;
+        let is_card_shown = matches!(card, LimitState::Waiting { .. });
+        if let Err(err) = self.restart_on(tab, &profile, &profile, StartParams { resume: Some(session_id.clone()), ..params }, &session_id) {
+            if is_card_shown {
+                self.with_session(tab, |session| {
+                    session.waiting_until = Some(now_ms() + UNKNOWN_RESET_RETRY_MS);
+                    session.limit = card;
+                    refresh_queue(session);
+                });
+            }
+            return Err(err);
+        }
         // The new Claude starts without the card; the app still shows it.
-        if was_waiting {
+        if is_card_shown {
             self.emit(&Event::Limit { tab: tab.into(), state: LimitState::None });
         }
         self.with_session(tab, |session| session.is_login_retry = true);
         self.resume(tab, true)
     }
 
-    /// "Send now" on a waiting card. A chat waiting for a login needs a new Claude for it.
-    pub(crate) fn send_queue_now(self: &Arc<Self>, tab: &str) {
-        self.in_thread(tab, |daemon, tab| {
-            let is_login_wait = daemon.with_session(tab, |session| is_waiting_for_login(session)).unwrap_or_default();
-            if !is_login_wait {
-                return daemon.resume(tab, false);
-            }
-            let _one_move_at_a_time = daemon.move_turn();
-            daemon.restart_for_login(tab)
-        });
+    /// Like `restart_for_login`, for a chat that waits for a login. Asked again once no move runs:
+    /// a tick and a "send now" at once, or a move picked on the card meanwhile, must not restart
+    /// Claude twice.
+    fn restart_waiting_for_login(self: &Arc<Self>, tab: &str) -> Result<(), DaemonError> {
+        let _one_move_at_a_time = self.move_turn();
+        let is_still_waiting = self
+            .with_session(tab, |session| is_waiting_for_login(session) && !session.is_handling_limit)
+            .unwrap_or_default();
+        if !is_still_waiting || self.moving().contains(tab) {
+            return Ok(());
+        }
+        self.restart_for_login(tab)
     }
 
-    /// A chat whose reset came, or one waiting for a login that was made since, goes on.
+    /// "Send now" on a waiting card. A chat waiting for a login needs a new Claude for it, which
+    /// takes a while: not on the request's thread.
+    pub(crate) fn send_queue_now(self: &Arc<Self>, id: Option<u64>, tab: &str) -> Result<(), DaemonError> {
+        let is_login_wait = self.with_session(tab, |session| is_waiting_for_login(session)).ok_or_else(|| DaemonError::NoTab(tab.into()))?;
+        if !is_login_wait {
+            return self.resume(tab, false);
+        }
+        let (daemon, tab) = (Arc::clone(self), tab.to_string());
+        thread::spawn(move || {
+            if let Err(err) = daemon.restart_waiting_for_login(&tab) {
+                daemon.emit(&Event::Error { id, tab: Some(tab), message: err.to_string() });
+            }
+        });
+        Ok(())
+    }
+
+    /// A chat whose reset came, or one waiting for a login that was made since, goes on. On macOS
+    /// the login lives in the Keychain, so there only the reset retry or "send now" picks it up.
     fn resume_one_due(self: &Arc<Self>) {
         let now = now_ms();
         let due = self
             .sessions()
             .iter()
             .filter_map(|(tab, session)| {
-                let is_logged_in_again = is_waiting_for_login(session)
-                    && profile_dir(session.params.profile.clone()).is_ok_and(|profile| !self.failed_logins.has(&profile));
+                let is_login_wait = is_waiting_for_login(session);
+                let is_logged_in_again =
+                    is_login_wait && profile_dir(session.params.profile.clone()).is_ok_and(|profile| !self.failed_logins.has(&profile));
                 let at = if is_logged_in_again { Some(0) } else { session.waiting_until.filter(|at| *at <= now) };
-                at.map(|at| (at, tab.clone(), is_waiting_for_login(session)))
+                at.map(|at| (at, tab.clone(), is_login_wait))
             })
             .min();
         let Some((_, tab, is_login_wait)) = due else { return };
-        let resumed = if is_login_wait {
-            let _one_move_at_a_time = self.move_turn();
-            self.restart_for_login(&tab)
-        } else {
-            self.resume(&tab, false)
-        };
+        let resumed = if is_login_wait { self.restart_waiting_for_login(&tab) } else { self.resume(&tab, false) };
         if let Err(err) = resumed {
             self.emit(&Event::Error { id: None, tab: Some(tab), message: err.to_string() });
         }
     }
-
 }
 
 /// What a `result` line means. A turn that went through settles the move card and, while the

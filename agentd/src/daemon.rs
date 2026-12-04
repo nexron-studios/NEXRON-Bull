@@ -294,10 +294,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 Ok(())
             }
             Request::QueueRemove { tab, entry } => self.queue_remove(&tab, entry),
-            Request::QueueSend { tab } => {
-                self.send_queue_now(&tab);
-                Ok(())
-            }
+            Request::QueueSend { tab } => self.send_queue_now(id, &tab),
             Request::Branch { cwd } => {
                 self.answer_later(move || {
                     let checkout = git::checkout_of(&cwd);

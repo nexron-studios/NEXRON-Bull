@@ -913,6 +913,15 @@ fn home_with_login(name: &str, credentials: &str) -> (PathBuf, PathBuf) {
     (home, profile)
 }
 
+/// A new login, its file dated clearly later: agentd tells logins apart by that date, and some
+/// file systems keep it to the second.
+fn log_in_again(profile: &std::path::Path) {
+    let credentials = profile.join(".credentials.json");
+    std::fs::write(&credentials, "{}").unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&credentials).unwrap().set_modified(later).unwrap();
+}
+
 impl Agentd {
     fn expect_within(&self, wait: Duration, matches: impl Fn(&Value) -> bool) -> Vec<Value> {
         let deadline = std::time::Instant::now() + wait;
@@ -960,7 +969,7 @@ fn a_chat_waiting_for_a_dead_login_goes_on_once_someone_logs_in_again() {
     agentd.send(json!({ "op": "send", "tab": "t92", "content": [{ "type": "text", "text": "later" }] }));
     agentd.expect(|e| limit_state(e, "waiting") && e["state"]["queue"].as_array().is_some_and(|q| q.len() == 1));
 
-    std::fs::write(profile.join(".credentials.json"), "{}").unwrap();
+    log_in_again(&profile);
     agentd.expect_within(LOGIN_PICKUP, |e| e["type"] == "exited" && e["tab"] == "t92");
     agentd.expect(|e| e["type"] == "started" && e["tab"] == "t92");
     let resumed = agentd.expect(|e| claude_event(e, "result").is_some());
@@ -979,7 +988,7 @@ fn an_idle_chat_started_before_a_new_login_goes_on_with_the_new_one() {
     // Its answer to `initialize` says Claude has read its login.
     agentd.expect(|e| claude_event(e, "control_response").is_some());
 
-    std::fs::write(profile.join(".credentials.json"), "{}").unwrap();
+    log_in_again(&profile);
     agentd.send(json!({ "op": "send", "tab": "t93", "content": [{ "type": "text", "text": "hello" }] }));
     let seen = agentd.expect_within(WAIT, |e| claude_event(e, "result").is_some_and(|r| r["is_error"] != true));
 

@@ -9,6 +9,11 @@ const WRAP_PROPERTY_LIST = [
   'fontStretch',
   'fontFeatureSettings',
   'fontVariationSettings',
+  'fontKerning',
+  'fontVariant',
+  'textRendering',
+  'direction',
+  'hyphens',
   'letterSpacing',
   'wordSpacing',
   'lineHeight',
@@ -48,7 +53,8 @@ const caretLineOf = (textarea: HTMLTextAreaElement, style: CSSStyleDeclaration, 
   marker.textContent = CARET_MARKER
   // A block of its own line height, so the marker spans the whole line and not just its glyphs.
   marker.style.display = 'inline-block'
-  copy.append(textarea.value.slice(0, at), marker)
+  // The rest of the text too: a word the caret sits in wraps as a whole, and the caret with it.
+  copy.append(textarea.value.slice(0, at), marker, textarea.value.slice(at))
   document.body.append(copy)
   const line: CaretLine = { top: marker.offsetTop, bottom: marker.offsetTop + marker.offsetHeight }
   copy.remove()
@@ -61,6 +67,8 @@ const caretLineOf = (textarea: HTMLTextAreaElement, style: CSSStyleDeclaration, 
  * without scrolling to it, so text written in by code grew out of sight below a full field.
  */
 export const revealCaret = (textarea: HTMLTextAreaElement, at: number) => {
+  // A hidden field has no width to wrap in; it keeps its scroll until it shows again.
+  if (textarea.clientWidth === 0) return
   const style = getComputedStyle(textarea)
   const { top, bottom } = caretLineOf(textarea, style, at)
   const { scrollTop, clientHeight } = textarea

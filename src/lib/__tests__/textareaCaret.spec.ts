@@ -6,6 +6,7 @@ import { revealCaret } from '../textareaCaret'
 const LINE_PX = 20
 const PADDING_TOP_PX = 12
 const FIELD_HEIGHT_PX = 240
+const FIELD_WIDTH_PX = 600
 
 const textareaOf = (text: string, scrollTop: number) => {
   const textarea = document.createElement('textarea')
@@ -13,6 +14,7 @@ const textareaOf = (text: string, scrollTop: number) => {
   textarea.value = text
   textarea.scrollTop = scrollTop
   vi.spyOn(textarea, 'clientHeight', 'get').mockReturnValue(FIELD_HEIGHT_PX)
+  vi.spyOn(textarea, 'clientWidth', 'get').mockReturnValue(FIELD_WIDTH_PX)
   document.body.append(textarea)
   return textarea
 }
@@ -61,6 +63,16 @@ describe('revealCaret', () => {
     revealCaret(textarea, text.indexOf('line 5'))
 
     // The 6th line starts at 112 px; the top padding of 12 px stays above it.
+    expect(textarea.scrollTop).toBe(100)
+  })
+
+  it('should keep the scroll position of a hidden field', () => {
+    const text = linesOf(30)
+    const textarea = textareaOf(text, 100)
+    vi.spyOn(textarea, 'clientWidth', 'get').mockReturnValue(0)
+
+    revealCaret(textarea, text.length)
+
     expect(textarea.scrollTop).toBe(100)
   })
 

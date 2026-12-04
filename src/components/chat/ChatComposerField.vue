@@ -130,7 +130,7 @@ const setCaret = async (at: number) => {
   await nextTick()
   const textarea = field.value
   if (textarea) {
-    textarea.focus()
+    textarea.focus({ preventScroll: true })
     textarea.setSelectionRange(at, at)
     // Dictated words, a pick or a recalled prompt would otherwise grow below a full field.
     revealCaret(textarea, at)

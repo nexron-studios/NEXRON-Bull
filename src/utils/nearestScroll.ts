@@ -1,4 +1,4 @@
-/** Edges on one axis, in viewport px, as `getBoundingClientRect` gives them. */
+/** Edges on one axis, all four in the same frame: viewport px or the list's scroll px. */
 export interface ScrollEdges {
   itemStart: number
   itemEnd: number

@@ -10,10 +10,22 @@ interface DropTarget {
   addFiles: (files: File[]) => Promise<void>
   /** Writes text where the caret is, or at the end */
   insertTexts: (texts: string[]) => void
+  /** A shell command takes plain paths; `@path` is only for Claude */
+  isShell: () => boolean
 }
 
 const fulfilled = <T>(results: PromiseSettledResult<T>[]): T[] =>
   results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+
+/** One after the other: a drop of many files would open an ssh login per file at once. */
+const settleInTurn = async <T>(
+  items: readonly string[],
+  work: (item: string) => Promise<T>
+): Promise<PromiseSettledResult<T>[]> => {
+  const results: PromiseSettledResult<T>[] = []
+  for (const item of items) results.push(...(await Promise.allSettled([work(item)])))
+  return results
+}
 
 /**
  * Files dropped on the app window, by path: images become attachments, every other file its path
@@ -31,23 +43,27 @@ export const useDroppedPaths = (tab: () => ChatTabState, target: DropTarget) => 
 
   const textOf = async (path: string): Promise<string> => {
     const { machine, cwd } = tab()
-    if (machine === null) return dropTextOf(path, cwd)
-    return quotedPathOf(await droppedFileService.copyToMachine(machine, path))
+    if (machine !== null) return quotedPathOf(await droppedFileService.copyToMachine(machine, path))
+    return target.isShell() ? quotedPathOf(path) : dropTextOf(path, cwd)
   }
 
-  const reportFailed = (paths: string[], results: PromiseSettledResult<unknown>[]) => {
+  /** `copiedTo`: the machine the files went to; without one they were read here. */
+  const reportFailed = (
+    paths: string[],
+    results: PromiseSettledResult<unknown>[],
+    copiedTo: string | null
+  ) => {
     const failed = paths.filter((_, index) => results[index]?.status === 'rejected')
     if (!failed.length) return
     const reasons = results.flatMap((result) =>
       result.status === 'rejected' ? [String(result.reason)] : []
     )
     console.warn('drop.failed', { count: failed.length, reasons })
-    const machine = tab().machine
     const names = failed.map(fileNameOf).join(', ')
     toast.error(
-      machine === null
+      copiedTo === null
         ? t('chat.drop_read_failed', { names })
-        : t('chat.drop_copy_failed', { names, machine: labelOf(machine) ?? machine }),
+        : t('chat.drop_copy_failed', { names, machine: labelOf(copiedTo) ?? copiedTo }),
       { description: reasons.join('\n') }
     )
   }
@@ -57,14 +73,14 @@ export const useDroppedPaths = (tab: () => ChatTabState, target: DropTarget) => 
     const others = paths.filter((path) => imageTypeOfPath(path) === null)
     const [read, written] = await Promise.all([
       Promise.allSettled(images.map(imageOf)),
-      Promise.allSettled(others.map(textOf))
+      settleInTurn(others, textOf)
     ])
     const texts = fulfilled(written)
     const files = fulfilled(read)
     if (texts.length) target.insertTexts(texts)
     if (files.length) await target.addFiles(files)
-    reportFailed(images, read)
-    reportFailed(others, written)
+    reportFailed(images, read, null)
+    reportFailed(others, written, tab().machine)
   }
 
   return { takePaths }

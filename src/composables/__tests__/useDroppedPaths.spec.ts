@@ -21,14 +21,18 @@ vi.mock('@/composables/useMachineLabel', () => ({
 
 const tabOn = (machine: string | null, cwd: string) => ({ machine, cwd }) as ChatTabState
 
-const drop = async (tab: ChatTabState, paths: string[]) => {
+const drop = async (tab: ChatTabState, paths: string[], isShell = false) => {
   const addFiles = vi.fn(() => Promise.resolve())
   const insertTexts = vi.fn()
   let takePaths: (paths: string[]) => Promise<void> = () => Promise.resolve()
   mount(
     defineComponent({
       setup: () => {
-        takePaths = useDroppedPaths(() => tab, { addFiles, insertTexts }).takePaths
+        takePaths = useDroppedPaths(() => tab, {
+          addFiles,
+          insertTexts,
+          isShell: () => isShell
+        }).takePaths
         return () => h('div')
       }
     }),
@@ -54,6 +58,24 @@ describe('useDroppedPaths', () => {
     ])
 
     expect(insertTexts).toHaveBeenCalledWith(['@docs/plan.md', '"C:\\Users\\jo\\My Scan.pdf"'])
+  })
+
+  it('should write a plain path into a shell command, where @ means nothing', async () => {
+    const { insertTexts } = await drop(
+      tabOn(null, '/home/jo/app'),
+      ['/home/jo/app/src/main.ts'],
+      true
+    )
+
+    expect(insertTexts).toHaveBeenCalledWith(['/home/jo/app/src/main.ts'])
+  })
+
+  it('should say an image could not be read, also in a chat on another machine', async () => {
+    read.mockRejectedValue('denied')
+
+    await drop(tabOn('nexron-server', '/home/jo'), ['/home/jo/shots/a.png'])
+
+    expect(toastError).toHaveBeenCalledWith('Could not read: a.png.', { description: 'denied' })
   })
 
   it('should attach a dropped image with its name and type instead of writing its path', async () => {

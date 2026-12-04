@@ -210,7 +210,8 @@ providePromptEdit(usePromptEditOf(() => tab))
 
 const { takePaths } = useDroppedPaths(() => tab, {
   addFiles: async (files) => composer.value?.addFiles(files),
-  insertTexts: (texts) => composer.value?.insertTexts(texts)
+  insertTexts: (texts) => composer.value?.insertTexts(texts),
+  isShell: () => composer.value?.isShellMode() ?? false
 })
 const { isDragging } = useFileDrop(pane, {
   onPaths: (paths) => void takePaths(paths),

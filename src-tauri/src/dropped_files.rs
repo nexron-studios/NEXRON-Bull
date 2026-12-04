@@ -20,6 +20,10 @@ const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const COPY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Below the user's home on the other machine, one folder per drop so equal names never clash.
 const DROP_FOLDER: &str = ".nexron-chat/dropped";
+/// cmd expands the variable even when PowerShell is the login shell and passes it on unchanged.
+const WINDOWS_HOME_COMMAND: &str = "cmd /d /c echo %USERPROFILE%";
+/// Every character a shell reads as plain text; scp before OpenSSH 9 hands the target to one.
+const SAFE_NAME_PUNCTUATION: &str = ".-_";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DropError {
@@ -33,6 +37,8 @@ pub enum DropError {
     Machine(#[from] machines::MachinesError),
     #[error("copying {0} to {1} failed: {2}")]
     Copy(PathBuf, String, String),
+    #[error("the drop was cut off: {0}")]
+    Interrupted(String),
 }
 
 impl serde::Serialize for DropError {
@@ -44,61 +50,98 @@ impl serde::Serialize for DropError {
 /// The bytes of a dropped image, for the composer to attach.
 #[tauri::command]
 pub async fn read_dropped_file(path: PathBuf) -> Result<Response, DropError> {
-    let size = fs::metadata(&path)
-        .map_err(|err| DropError::Read(path.clone(), err))?
-        .len();
-    if size > MAX_READ_BYTES {
-        return Err(DropError::TooLarge(path));
-    }
-    let bytes = fs::read(&path).map_err(|err| DropError::Read(path.clone(), err))?;
-    Ok(Response::new(bytes))
+    off_the_runtime(move || read_now(&path)).await
 }
 
 /// Copies a dropped file to `machine` and gives back its path there.
 #[tauri::command]
 pub async fn copy_to_machine(machine: String, path: PathBuf) -> Result<String, DropError> {
-    if path.is_dir() {
-        return Err(DropError::Folder(path));
+    off_the_runtime(move || copy_now(&machine, &path)).await
+}
+
+/// Reads and ssh calls can take minutes; on the async workers they would hold up every other
+/// command, agentd's requests among them.
+async fn off_the_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, DropError> + Send + 'static,
+) -> Result<T, DropError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|err| DropError::Interrupted(err.to_string()))?
+}
+
+fn read_now(path: &Path) -> Result<Response, DropError> {
+    let read_error = |err| DropError::Read(path.to_path_buf(), err);
+    let size = fs::metadata(path).map_err(read_error)?.len();
+    if size > MAX_READ_BYTES {
+        return Err(DropError::TooLarge(path.to_path_buf()));
     }
-    let entry = machines::resolve(&machine)?;
+    Ok(Response::new(fs::read(path).map_err(read_error)?))
+}
+
+fn copy_now(machine: &str, path: &Path) -> Result<String, DropError> {
+    if path.is_dir() {
+        return Err(DropError::Folder(path.to_path_buf()));
+    }
+    let fail = |detail: String| DropError::Copy(path.to_path_buf(), machine.to_string(), detail);
+    let entry = machines::resolve(machine)?;
     let os = entry.system();
     let folder = format!("{DROP_FOLDER}/{}", drop_id());
-    let fail = |detail: String| DropError::Copy(path.clone(), machine.clone(), detail);
-
-    let made = ask(ssh(&entry, false, &folder_command(os, &folder)), "", "")
+    let full_folder = make_folder(&entry, os, &folder).map_err(fail)?;
+    let name = path
+        .file_name()
+        .map(|name| safe_name(&name.to_string_lossy()))
+        .unwrap_or_default();
+    let target = format!("{folder}/{name}");
+    let copied = ask_within(scp(&entry, path, &target), "", "", COPY_TIMEOUT)
         .map_err(|err| fail(err.to_string()))?;
-    let home_folder = made
+    if copied.code != Some(0) || copied.is_timed_out {
+        return Err(fail(copied.stderr.trim().to_string()));
+    }
+    Ok(remote_path(os, &full_folder, &name))
+}
+
+/// Makes the folder below the home and gives back its full path, which scp cannot tell. On
+/// Windows in two single `cmd` steps: a PowerShell login shell would take `&&` for itself.
+fn make_folder(entry: &MachineEntry, os: MachineOs, folder: &str) -> Result<String, String> {
+    if !os.is_windows() {
+        return first_line(entry, &unix_folder_command(folder));
+    }
+    let windows = folder.replace('/', r"\");
+    first_line(entry, &format!("cmd /d /c mkdir {windows}"))?;
+    let home = first_line(entry, WINDOWS_HOME_COMMAND)?;
+    Ok(format!(r"{home}\{windows}"))
+}
+
+/// The first line a command printed, or why it failed.
+fn first_line(entry: &MachineEntry, command: &str) -> Result<String, String> {
+    let asked = ask(ssh(entry, false, command), "", "").map_err(|err| err.to_string())?;
+    if asked.code != Some(0) {
+        return Err(asked.stderr.trim().to_string());
+    }
+    let line = asked
         .stdout
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty());
-    let Some(home_folder) = home_folder.filter(|_| made.code == Some(0)) else {
-        return Err(fail(made.stderr.trim().to_string()));
-    };
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let copied = ask_within(
-        scp(&entry, &path, &format!("{folder}/{name}")),
-        "",
-        "",
-        COPY_TIMEOUT,
-    )
-    .map_err(|err| fail(err.to_string()))?;
-    if copied.code != Some(0) || copied.is_timed_out {
-        return Err(fail(copied.stderr.trim().to_string()));
-    }
-    Ok(remote_path(os, home_folder, &name))
+    Ok(line.unwrap_or_default().to_string())
 }
 
-/// Makes the folder and prints its full path, which scp cannot tell.
-fn folder_command(os: MachineOs, folder: &str) -> String {
-    if os.is_windows() {
-        let windows = folder.replace('/', "\\");
-        return format!("cmd /d /c mkdir {windows} && echo %USERPROFILE%\\{windows}");
-    }
-    format!("sh -c 'mkdir -p \"$HOME/{folder}\" && printf \"%s\\n\" \"$HOME/{folder}\"'")
+fn unix_folder_command(folder: &str) -> String {
+    format!(r#"sh -c 'mkdir -p "$HOME/{folder}" && printf "%s\n" "$HOME/{folder}"'"#)
+}
+
+/// The name the copy gets: scp before OpenSSH 9 splits the target at spaces and runs `;` or
+/// `$(…)` on the other side.
+fn safe_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || SAFE_NAME_PUNCTUATION.contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn remote_path(os: MachineOs, folder: &str, name: &str) -> String {
@@ -133,18 +176,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_makes_the_folder_with_cmd_and_names_it_in_full() {
+    fn unix_makes_the_folder_below_home_and_names_it_in_full() {
         assert_eq!(
-            folder_command(MachineOs::Windows, ".nexron-chat/dropped/1a"),
-            r"cmd /d /c mkdir .nexron-chat\dropped\1a && echo %USERPROFILE%\.nexron-chat\dropped\1a"
+            unix_folder_command(".nexron-chat/dropped/1a"),
+            r#"sh -c 'mkdir -p "$HOME/.nexron-chat/dropped/1a" && printf "%s\n" "$HOME/.nexron-chat/dropped/1a"'"#
         );
     }
 
     #[test]
-    fn unix_makes_the_folder_below_home_and_names_it_in_full() {
+    fn a_name_keeps_letters_digits_and_dots_and_loses_what_a_shell_reads() {
         assert_eq!(
-            folder_command(MachineOs::Linux, ".nexron-chat/dropped/1a"),
-            r#"sh -c 'mkdir -p "$HOME/.nexron-chat/dropped/1a" && printf "%s\n" "$HOME/.nexron-chat/dropped/1a"'"#
+            safe_name("Bericht März 2026;rm $(x).pdf"),
+            "Bericht_März_2026_rm___x_.pdf"
         );
     }
 
@@ -154,9 +197,9 @@ mod tests {
             remote_path(
                 MachineOs::Windows,
                 r"C:\Users\jo\.nexron-chat\dropped\1a",
-                "a b.pdf"
+                "a.pdf"
             ),
-            r"C:\Users\jo\.nexron-chat\dropped\1a\a b.pdf"
+            r"C:\Users\jo\.nexron-chat\dropped\1a\a.pdf"
         );
         assert_eq!(
             remote_path(

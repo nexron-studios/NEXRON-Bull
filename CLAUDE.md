@@ -87,6 +87,16 @@ a Mac or Linux machine needs a released version. `powershell -File scripts/deplo
 <host>` does the same from a fresh build (Windows) or from the file given as `-Binary` (macOS,
 Linux; the app installs the release). It lands in `%USERPROFILE%\.nexron-chat\agentd.exe` or `~/.nexron-chat/agentd`.
 
+## Dropping files
+
+The window takes drops natively (`dragDropEnabled` is on, Tauri's default), so a dropped file
+arrives with its path (`useFileDrop`, `useDroppedPaths`, `src-tauri/src/dropped_files.rs`): images
+are read by path and attached, every other file lands in the prompt as its path, and for a chat on
+an SSH machine it is first copied to `~/.nexron-chat/dropped/<id>/` there. The price on Windows:
+WebView2 gets no HTML5 drag and drop any more, so text dragged into the composer does not drop.
+The sortable lists are unaffected, they run SortableJS in fallback mode (`useDragOptions`). A
+browser (phone, PWA) still uses HTML5 drops and gets file contents only, so there only images go in.
+
 ## Releases
 
 `.github/workflows/release-windows.yml` runs on every pushed tag `v*` (or by hand with a tag): it

@@ -293,6 +293,7 @@ const takeReview = (comments: string) => {
 defineExpose({
   addFiles: attachFiles,
   insertTexts,
+  isShellMode: () => isShell.value,
   fill,
   focus: focusField,
   quote,

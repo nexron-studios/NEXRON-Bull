@@ -898,21 +898,95 @@ fn a_long_chat_moves_as_a_new_chat_with_a_handoff_note() {
     std::fs::remove_dir_all(&home).ok();
 }
 
+/// What fake-claude reads as a login that can no longer be renewed, see its doc.
+const DEAD_LOGIN: &str = "expired";
+const CONTINUE_REPLY: &str = "echo: Das Limit hat deine Antwort auf meine letzte Nachricht unterbrochen. Mach dort weiter, oder fang sie jetzt an, falls du noch nicht begonnen hattest.";
+/// agentd looks for a new login once per tick of its limit clock (10 s).
+const LOGIN_PICKUP: Duration = Duration::from_secs(25);
+
+/// A home whose default profile has the given login.
+fn home_with_login(name: &str, credentials: &str) -> (PathBuf, PathBuf) {
+    let home = temp_dir(name);
+    let profile = home.join(".claude");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(profile.join(".credentials.json"), credentials).unwrap();
+    (home, profile)
+}
+
+impl Agentd {
+    fn expect_within(&self, wait: Duration, matches: impl Fn(&Value) -> bool) -> Vec<Value> {
+        let deadline = std::time::Instant::now() + wait;
+        let mut seen = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let event = self.events.recv_timeout(left).unwrap_or_else(|_| panic!("no match within {wait:?}; saw {seen:?}"));
+            let is_match = matches(&event);
+            seen.push(event);
+            if is_match {
+                return seen;
+            }
+        }
+    }
+}
+
 #[test]
 fn a_refused_login_is_reported_and_handled_like_a_full_account() {
-    let home = temp_dir("login-home");
+    let (home, _) = home_with_login("login-home", DEAD_LOGIN);
     let cwd = temp_dir("login-cwd");
     let mut agentd = Agentd::spawn_in_home(&home);
     agentd.send(json!({ "id": 91, "op": "start", "tab": "t91", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
     agentd.expect(|e| e["type"] == "started");
 
-    agentd.send(json!({ "op": "send", "tab": "t91", "content": [{ "type": "text", "text": "login" }] }));
-    let error = agentd.expect(|e| e["type"] == "error" && e["tab"] == "t91");
-    let waiting = agentd.expect(|e| e["tab"] == "t91" && limit_state(e, "waiting"));
+    agentd.send(json!({ "op": "send", "tab": "t91", "content": [{ "type": "text", "text": "hello" }] }));
+    let seen = agentd.expect_within(WAIT, |e| e["tab"] == "t91" && limit_state(e, "waiting"));
 
-    assert!(error["message"].as_str().is_some_and(|m| m.contains("no longer works")), "{error}");
-    assert_eq!(waiting["state"]["reason"], "login");
+    let errors: Vec<&Value> = seen.iter().filter(|e| e["type"] == "error" && e["tab"] == "t91").collect();
+    assert_eq!(errors.len(), 1, "{seen:?}");
+    assert!(errors[0]["message"].as_str().is_some_and(|m| m.contains("no longer works")), "{seen:?}");
+    assert_eq!(seen.iter().filter(|e| e["type"] == "started").count(), 1, "one fresh Claude tried before giving up: {seen:?}");
+    assert_eq!(seen.last().unwrap()["state"]["reason"], "login");
     agentd.send(json!({ "op": "stop", "tab": "t91" }));
+}
+
+#[test]
+fn a_chat_waiting_for_a_dead_login_goes_on_once_someone_logs_in_again() {
+    let (home, profile) = home_with_login("relogin-wait-home", DEAD_LOGIN);
+    let cwd = temp_dir("relogin-wait-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 92, "op": "start", "tab": "t92", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+    agentd.send(json!({ "op": "send", "tab": "t92", "content": [{ "type": "text", "text": "hello" }] }));
+    agentd.expect(|e| e["tab"] == "t92" && limit_state(e, "waiting"));
+    agentd.send(json!({ "op": "send", "tab": "t92", "content": [{ "type": "text", "text": "later" }] }));
+    agentd.expect(|e| limit_state(e, "waiting") && e["state"]["queue"].as_array().is_some_and(|q| q.len() == 1));
+
+    std::fs::write(profile.join(".credentials.json"), "{}").unwrap();
+    agentd.expect_within(LOGIN_PICKUP, |e| e["type"] == "exited" && e["tab"] == "t92");
+    agentd.expect(|e| e["type"] == "started" && e["tab"] == "t92");
+    let resumed = agentd.expect(|e| claude_event(e, "result").is_some());
+    let queued = agentd.expect(|e| claude_event(e, "result").is_some());
+
+    assert_eq!((resumed["event"]["result"].as_str(), queued["event"]["result"].as_str()), (Some(CONTINUE_REPLY), Some("echo: later")));
+    agentd.send(json!({ "op": "stop", "tab": "t92" }));
+}
+
+#[test]
+fn an_idle_chat_started_before_a_new_login_goes_on_with_the_new_one() {
+    let (home, profile) = home_with_login("relogin-idle-home", DEAD_LOGIN);
+    let cwd = temp_dir("relogin-idle-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 93, "op": "start", "tab": "t93", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    // Its answer to `initialize` says Claude has read its login.
+    agentd.expect(|e| claude_event(e, "control_response").is_some());
+
+    std::fs::write(profile.join(".credentials.json"), "{}").unwrap();
+    agentd.send(json!({ "op": "send", "tab": "t93", "content": [{ "type": "text", "text": "hello" }] }));
+    let seen = agentd.expect_within(WAIT, |e| claude_event(e, "result").is_some_and(|r| r["is_error"] != true));
+
+    assert_eq!(seen.last().unwrap()["event"]["result"], CONTINUE_REPLY);
+    assert_eq!(seen.iter().filter(|e| e["type"] == "started" && e["tab"] == "t93").count(), 1, "{seen:?}");
+    assert!(!seen.iter().any(|e| e["type"] == "error" || limit_state(e, "waiting")), "{seen:?}");
+    agentd.send(json!({ "op": "stop", "tab": "t93" }));
 }
 
 #[test]

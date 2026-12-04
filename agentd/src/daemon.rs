@@ -114,6 +114,9 @@ pub(crate) struct Session {
     pub(crate) configuring: Vec<PendingChange>,
     /// Where the chat stands with a move to another account as a new chat.
     pub(crate) handoff: handoff::Phase,
+    /// This Claude was started to read a new login (`limit_flow::restart_for_login`): if its
+    /// login fails too, the login really is dead.
+    pub(crate) is_login_retry: bool,
 }
 
 impl Session {
@@ -291,7 +294,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 Ok(())
             }
             Request::QueueRemove { tab, entry } => self.queue_remove(&tab, entry),
-            Request::QueueSend { tab } => self.resume(&tab, false),
+            Request::QueueSend { tab } => {
+                self.send_queue_now(&tab);
+                Ok(())
+            }
             Request::Branch { cwd } => {
                 self.answer_later(move || {
                     let checkout = git::checkout_of(&cwd);
@@ -420,6 +426,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             configuring: Vec::new(),
             replayable: Arc::clone(&replayable),
             handoff,
+            is_login_retry: false,
         };
         self.sessions().insert(tab.clone(), session);
         // Lists the commands and skills and makes Claude ready for control requests.

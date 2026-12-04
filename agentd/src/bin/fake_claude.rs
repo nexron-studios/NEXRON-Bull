@@ -2,7 +2,9 @@
 //! tests: acknowledges control requests (with the request as response), echoes user text as an assistant
 //! reply and asks for a permission when the text says "write". "args" answers with its
 //! own command line; "/clear" starts a new session like the real one; "limit" fails the turn
-//! like a full account, "login" like a login that cannot be renewed. `get_context_usage` answers with a token count, a control request of
+//! like a full account, "login" like a login that cannot be renewed. A profile whose
+//! `.credentials.json` says "expired" when Claude starts fails every prompt the same way: like the
+//! real one, it keeps the login it read at its start. `get_context_usage` answers with a token count, a control request of
 //! subtype "refuse" with an error. "stream" starts a streamed reply and leaves it unfinished
 //! ("Hallo ", the second part a moment later, so a test can detach in between); "finish" ends it
 //! with "Welt", the complete message and the result. "burst" streams "Hal", "lo ", "Welt" at once
@@ -33,11 +35,23 @@ fn text_delta(text: &str) -> Value {
 /// named, so the other tests never write a title into the real home folder.
 const TITLE_MARKER: &str = "name me";
 
+/// The marker a test writes as `.credentials.json` for a login Claude can no longer renew.
+const DEAD_LOGIN: &str = "expired";
+const LOGIN_FAILURE: &str = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude /login`";
+
+fn profile_dir() -> PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).expect("no home");
+    std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| PathBuf::from(home).join(".claude"), PathBuf::from)
+}
+
+/// Read once at the start, as the real Claude reads its login once.
+fn has_dead_login() -> bool {
+    fs::read_to_string(profile_dir().join(".credentials.json")).is_ok_and(|text| text.trim() == DEAD_LOGIN)
+}
+
 /// Writes `<profile>/sessions/<pid>.json` the way Claude Code does once a turn ended.
 fn report_idle() {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).expect("no home");
-    let profile = std::env::var_os("CLAUDE_CONFIG_DIR").map_or_else(|| PathBuf::from(home).join(".claude"), PathBuf::from);
-    let sessions = profile.join("sessions");
+    let sessions = profile_dir().join("sessions");
     fs::create_dir_all(&sessions).expect("sessions folder");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_millis();
     let pid = std::process::id();
@@ -59,6 +73,7 @@ fn main() {
         }
         return;
     }
+    let is_login_dead = has_dead_login();
     let mut out = io::stdout().lock();
     let mut say = |value: Value| {
         writeln!(out, "{value}").and_then(|()| out.flush()).expect("stdout closed");
@@ -105,9 +120,8 @@ fn main() {
                 // A full account, as Claude Code reports it; the reset lies far ahead so no test resumes.
                 // "limit twice": two prompts queued in Claude both fail on the full account.
                 // A login Claude can no longer renew, as on 28.11.2026.
-                if text == "login" {
-                    say(json!({ "type": "result", "subtype": "success", "is_error": true,
-                        "result": "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude /login`" }));
+                if text == "login" || is_login_dead {
+                    say(json!({ "type": "result", "subtype": "success", "is_error": true, "result": LOGIN_FAILURE }));
                     continue;
                 }
                 if text == "limit" || text == "limit twice" {

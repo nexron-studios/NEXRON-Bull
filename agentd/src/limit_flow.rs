@@ -179,6 +179,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     fn on_limit(self: &Arc<Self>, tab: &str, params: &StartParams, rate: Option<&RateInfo>, reason: LimitReason) -> Result<(), DaemonError> {
         let _one_move_at_a_time = self.move_turn();
+        let is_retried = self.with_session(tab, |session| session.is_login_retry).ok_or_else(|| DaemonError::NoTab(tab.into()))?;
+        if reason == LimitReason::LoginFailed && !is_retried {
+            return self.restart_for_login(tab);
+        }
         let current_dir = profile_dir(params.profile.clone())?;
         let accounts = Accounts::fetch(self, true)?;
         let current = accounts.profile(&current_dir);
@@ -380,15 +384,20 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let queue = self.carried().remove(tab).unwrap_or_default();
         // Claude writes the transcript with the first message, so it is looked for only once Claude
         // has stopped.
-        let moved = session_move::carry_over(from, to, session_id, resumed.is_fresh, Some(&resumed.cwd), carried_note).and_then(|carried| {
-            let is_fresh = resumed.is_fresh || carried.is_new;
-            let target = StartParams { profile: Some(to.to_path_buf()), resume: Some(carried.session_id.clone()), is_fresh, ..resumed.clone() };
-            let started = self.start(None, target);
-            if started.is_err() && carried.is_new {
-                handoff_store::remove(&carried.session_id);
-            }
-            started
-        });
+        // On the same profile the session is where it was; a handoff note would only lose context.
+        let moved = if from == to {
+            self.start(None, resumed.clone())
+        } else {
+            session_move::carry_over(from, to, session_id, resumed.is_fresh, Some(&resumed.cwd), carried_note).and_then(|carried| {
+                let is_fresh = resumed.is_fresh || carried.is_new;
+                let target = StartParams { profile: Some(to.to_path_buf()), resume: Some(carried.session_id.clone()), is_fresh, ..resumed.clone() };
+                let started = self.start(None, target);
+                if started.is_err() && carried.is_new {
+                    handoff_store::remove(&carried.session_id);
+                }
+                started
+            })
+        };
         if let Err(err) = moved {
             self.start(None, resumed)?;
             self.with_session(tab, |session| session.queue = queue);
@@ -437,15 +446,56 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.carried.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn resume_one_due(&self) {
+    /// Claude reads its login once, at its start, so a login made since (`claude /login` in a
+    /// terminal) reaches a chat only through a new Claude. It goes on where the refusal stopped it.
+    fn restart_for_login(self: &Arc<Self>, tab: &str) -> Result<(), DaemonError> {
+        let (params, session_id) = self
+            .with_session(tab, |session| (session.params.clone(), session.session_id.clone()))
+            .ok_or_else(|| DaemonError::NoTab(tab.into()))?;
+        let profile = profile_dir(params.profile.clone())?;
+        let was_waiting = self.with_session(tab, |session| matches!(session.limit, LimitState::Waiting { .. })).unwrap_or_default();
+        self.restart_on(tab, &profile, &profile, StartParams { resume: Some(session_id.clone()), ..params }, &session_id)?;
+        // The new Claude starts without the card; the app still shows it.
+        if was_waiting {
+            self.emit(&Event::Limit { tab: tab.into(), state: LimitState::None });
+        }
+        self.with_session(tab, |session| session.is_login_retry = true);
+        self.resume(tab, true)
+    }
+
+    /// "Send now" on a waiting card. A chat waiting for a login needs a new Claude for it.
+    pub(crate) fn send_queue_now(self: &Arc<Self>, tab: &str) {
+        self.in_thread(tab, |daemon, tab| {
+            let is_login_wait = daemon.with_session(tab, |session| is_waiting_for_login(session)).unwrap_or_default();
+            if !is_login_wait {
+                return daemon.resume(tab, false);
+            }
+            let _one_move_at_a_time = daemon.move_turn();
+            daemon.restart_for_login(tab)
+        });
+    }
+
+    /// A chat whose reset came, or one waiting for a login that was made since, goes on.
+    fn resume_one_due(self: &Arc<Self>) {
         let now = now_ms();
         let due = self
             .sessions()
             .iter()
-            .filter_map(|(tab, session)| session.waiting_until.filter(|at| *at <= now).map(|at| (at, tab.clone())))
+            .filter_map(|(tab, session)| {
+                let is_logged_in_again = is_waiting_for_login(session)
+                    && profile_dir(session.params.profile.clone()).is_ok_and(|profile| !self.failed_logins.has(&profile));
+                let at = if is_logged_in_again { Some(0) } else { session.waiting_until.filter(|at| *at <= now) };
+                at.map(|at| (at, tab.clone(), is_waiting_for_login(session)))
+            })
             .min();
-        let Some((_, tab)) = due else { return };
-        if let Err(err) = self.resume(&tab, false) {
+        let Some((_, tab, is_login_wait)) = due else { return };
+        let resumed = if is_login_wait {
+            let _one_move_at_a_time = self.move_turn();
+            self.restart_for_login(&tab)
+        } else {
+            self.resume(&tab, false)
+        };
+        if let Err(err) = resumed {
             self.emit(&Event::Error { id: None, tab: Some(tab), message: err.to_string() });
         }
     }
@@ -476,6 +526,9 @@ fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
         handoff_store::remove(&session.session_id);
     }
     session.in_flight.clear();
+    if !is_failed {
+        session.is_login_retry = false;
+    }
     let is_move_settled = matches!(session.limit, LimitState::Moved { .. });
     if is_move_settled {
         session.limit = LimitState::None;
@@ -512,6 +565,10 @@ fn note_rate(session: &mut Session, policy: &LimitPolicy, rate: RateInfo) -> boo
     }
     session.rate = Some(rate);
     should_warn
+}
+
+fn is_waiting_for_login(session: &Session) -> bool {
+    matches!(session.limit, LimitState::Waiting { reason: WaitReason::Login, .. })
 }
 
 fn refresh_queue(session: &mut Session) {

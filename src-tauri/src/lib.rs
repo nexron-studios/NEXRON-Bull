@@ -4,6 +4,7 @@ mod connections;
 mod dictation;
 mod dictation_screen;
 mod dictation_session;
+mod dropped_files;
 mod installed_app;
 mod local_agentd;
 mod local_restart;
@@ -78,7 +79,9 @@ pub fn run() {
             dictation::dictation_start,
             dictation::dictation_stop,
             dictation::dictation_cancel,
-            window_icon::set_window_icon
+            window_icon::set_window_icon,
+            dropped_files::read_dropped_file,
+            dropped_files::copy_to_machine
         ])
         .run(tauri::generate_context!())
         .expect("Bull failed to start");

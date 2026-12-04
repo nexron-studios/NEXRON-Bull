@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, shallowReactive, watch } from 'vue'
-import { ArrowDown, FileWarning, ImageDown, Info, RotateCcw, TriangleAlert } from '@lucide/vue'
+import { ArrowDown, FileDown, FileWarning, Info, RotateCcw, TriangleAlert } from '@lucide/vue'
 import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import NchClawdEmpty from '@/components/common/NchClawdEmpty.vue'
@@ -35,6 +35,8 @@ import { useMachineLabel } from '@/composables/useMachineLabel'
 import { useChatFollow } from '@/composables/useChatFollow'
 import { useChatSearch } from '@/composables/useChatSearch'
 import { useDoubleEscape } from '@/composables/useDoubleEscape'
+import { useDroppedPaths } from '@/composables/useDroppedPaths'
+import { useFileDrop } from '@/composables/useFileDrop'
 import { provideImageNameScope } from '@/composables/useImageNameScope'
 import { provideCalloutTarget } from '@/composables/useCalloutTarget'
 import { provideMarkupTarget } from '@/composables/useMarkupTarget'
@@ -69,7 +71,7 @@ const emit = defineEmits<{ preview: [url: string] }>()
 const scroller = ref<HTMLElement | null>(null)
 const composer = ref<InstanceType<typeof ChatComposer> | null>(null)
 const searchBox = ref<InstanceType<typeof ChatSearch> | null>(null)
-const isDragging = ref(false)
+const pane = ref<HTMLElement | null>(null)
 const isActivityOpen = ref(false)
 // Items arriving right now; set once, so a later scroll never restarts the animation, and dropped
 // when it ends.
@@ -206,10 +208,14 @@ provideImageNameScope(() => ({ tabId: tab.id, machine: tab.machine, sessionId: t
 // "Bearbeiten" under a sent prompt goes back to before it through the rewind dialog.
 providePromptEdit(usePromptEditOf(() => tab))
 
-const handleDrop = (event: DragEvent) => {
-  isDragging.value = false
-  void composer.value?.addFiles(event.dataTransfer?.files ?? [])
-}
+const { takePaths } = useDroppedPaths(() => tab, {
+  addFiles: async (files) => composer.value?.addFiles(files),
+  insertTexts: (texts) => composer.value?.insertTexts(texts)
+})
+const { isDragging } = useFileDrop(pane, {
+  onPaths: (paths) => void takePaths(paths),
+  onFiles: (files) => void composer.value?.addFiles(files)
+})
 
 // When the item's last arrival animation ends (transitions.css): the rise, which outlasts the
 // fade, or under reduced motion the fade alone. Events bubbling up from inside it do not count.
@@ -247,18 +253,16 @@ const handlePreviewClick = (event: MouseEvent) => {
 <template>
   <section
     class="relative isolate flex min-h-0 flex-1 flex-col"
+    ref="pane"
     @click="handlePreviewClick"
-    @dragover.prevent="isDragging = true"
-    @dragleave.self="isDragging = false"
-    @drop.prevent="handleDrop"
   >
     <div
       v-if="isDragging"
       class="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-act-read bg-background/80"
     >
       <span class="flex items-center gap-2 text-title font-semibold">
-        <ImageDown class="size-6 text-act-read" aria-hidden="true" />
-        {{ t('chat.drop_images') }}
+        <FileDown class="size-6 text-act-read" aria-hidden="true" />
+        {{ t('chat.drop_files') }}
       </span>
     </div>
     <ChatSessionBar v-if="!isCompact" :tab :is-search-open="search.isOpen" @search="openSearch" />

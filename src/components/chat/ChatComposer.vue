@@ -29,7 +29,7 @@ import { prependLine } from '@/utils/attachments'
 import { quoteOf } from '@/utils/callouts'
 import type { ChatTabState } from '@/utils/chatTab'
 import { imageTypeList, type PendingImage } from '@/utils/content'
-import { withPlainImageRefs } from '@/utils/imageRefs'
+import { insertImageRefs, withPlainImageRefs } from '@/utils/imageRefs'
 import { withPastes } from '@/utils/pastedText'
 import { draftWithUnsent, type Delivery } from '@/utils/pendingPrompts'
 import { folderNameOf } from '@/utils/sessionList'
@@ -108,12 +108,25 @@ const dictation = useSpaceDictation({
 const attachFiles = async (files: Iterable<File>) => {
   const added = await addFiles(files)
   if (isShell.value) return
-  const isFocused = field.value?.isFocused() ?? false
-  const selection = field.value?.selection() ?? null
-  // Only a paste replaces selected text; a picked or dropped file lands after it.
-  const at = selection && !isFocused ? { start: selection.end, end: selection.end } : selection
+  const { isFocused, at } = landingOf()
   const caretAfter = references.insert(added, at)
   if (caretAfter !== null && isFocused) setCaret(caretAfter)
+}
+
+/** Where something added from outside lands. Only a paste replaces selected text; a picked or dropped file lands after it. */
+const landingOf = () => {
+  const isFocused = field.value?.isFocused() ?? false
+  const selection = field.value?.selection() ?? null
+  const at = selection && !isFocused ? { start: selection.end, end: selection.end } : selection
+  return { isFocused, at }
+}
+
+/** Dropped files as their paths, where an image reference would land; the caret follows them. */
+const insertTexts = (texts: readonly string[]) => {
+  const end = draft.value.length
+  const { text, caret } = insertImageRefs(draft.value, landingOf().at ?? { start: end, end }, texts)
+  draft.value = text
+  setCaret(caret)
 }
 
 /** A comment on an image or on lines goes in front of the draft; nothing is sent. */
@@ -277,7 +290,15 @@ const takeReview = (comments: string) => {
   prependComment(comments)
 }
 
-defineExpose({ addFiles: attachFiles, fill, focus: focusField, quote, handOver, takeReview })
+defineExpose({
+  addFiles: attachFiles,
+  insertTexts,
+  fill,
+  focus: focusField,
+  quote,
+  handOver,
+  takeReview
+})
 </script>
 
 <template>

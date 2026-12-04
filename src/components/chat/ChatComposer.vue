@@ -15,6 +15,7 @@ import ChatPasteChip from '@/components/chat/ChatPasteChip.vue'
 import { useComposerMarkup } from '@/composables/useComposerMarkup'
 import { useComposerMenu } from '@/composables/useComposerMenu'
 import { useComposerPaste } from '@/composables/useComposerPaste'
+import { useDroppedPaths } from '@/composables/useDroppedPaths'
 import { useImageAttachments } from '@/composables/useImageAttachments'
 import { useImageReferences } from '@/composables/useImageReferences'
 import { usePromptHistory } from '@/composables/usePromptHistory'
@@ -113,7 +114,10 @@ const attachFiles = async (files: Iterable<File>) => {
   if (caretAfter !== null && isFocused) setCaret(caretAfter)
 }
 
-/** Where something added from outside lands. Only a paste replaces selected text; a picked or dropped file lands after it. */
+/**
+ * Where something added from outside lands. Only a paste replaces selected text; a picked or
+ * dropped file lands after it.
+ */
 const landingOf = () => {
   const isFocused = field.value?.isFocused() ?? false
   const selection = field.value?.selection() ?? null
@@ -128,6 +132,12 @@ const insertTexts = (texts: readonly string[]) => {
   draft.value = text
   setCaret(caret)
 }
+
+const { takePaths } = useDroppedPaths(() => tab, {
+  addFiles: attachFiles,
+  insertTexts,
+  isShell: () => isShell.value
+})
 
 /** A comment on an image or on lines goes in front of the draft; nothing is sent. */
 const prependComment = (line: string) => {
@@ -292,8 +302,7 @@ const takeReview = (comments: string) => {
 
 defineExpose({
   addFiles: attachFiles,
-  insertTexts,
-  isShellMode: () => isShell.value,
+  takePaths,
   fill,
   focus: focusField,
   quote,

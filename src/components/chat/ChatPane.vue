@@ -35,7 +35,6 @@ import { useMachineLabel } from '@/composables/useMachineLabel'
 import { useChatFollow } from '@/composables/useChatFollow'
 import { useChatSearch } from '@/composables/useChatSearch'
 import { useDoubleEscape } from '@/composables/useDoubleEscape'
-import { useDroppedPaths } from '@/composables/useDroppedPaths'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { provideImageNameScope } from '@/composables/useImageNameScope'
 import { provideCalloutTarget } from '@/composables/useCalloutTarget'
@@ -208,13 +207,8 @@ provideImageNameScope(() => ({ tabId: tab.id, machine: tab.machine, sessionId: t
 // "Bearbeiten" under a sent prompt goes back to before it through the rewind dialog.
 providePromptEdit(usePromptEditOf(() => tab))
 
-const { takePaths } = useDroppedPaths(() => tab, {
-  addFiles: async (files) => composer.value?.addFiles(files),
-  insertTexts: (texts) => composer.value?.insertTexts(texts),
-  isShell: () => composer.value?.isShellMode() ?? false
-})
 const { isDragging } = useFileDrop(pane, {
-  onPaths: (paths) => void takePaths(paths),
+  onPaths: (paths) => void composer.value?.takePaths(paths),
   onFiles: (files) => void composer.value?.addFiles(files)
 })
 

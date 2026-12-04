@@ -33,18 +33,17 @@ const send = (payload: DragDrop) => webview.handler?.({ payload })
 const mountPane = () => {
   const onPaths = vi.fn()
   const onFiles = vi.fn()
-  let isDragging = ref(false)
+  const drop: { state: ReturnType<typeof useFileDrop> | null } = { state: null }
   const Pane = defineComponent({
     setup: () => {
       const pane = ref<HTMLElement | null>(null)
-      isDragging = useFileDrop(pane, { onPaths, onFiles })
-        .isDragging as unknown as typeof isDragging
+      drop.state = useFileDrop(pane, { onPaths, onFiles })
       return () => h('section', { ref: pane })
     }
   })
   const wrapper = mount(Pane)
   vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(PANE as DOMRect)
-  return { wrapper, onPaths, onFiles, isDragging: () => isDragging.value }
+  return { wrapper, onPaths, onFiles, isDragging: () => drop.state?.isDragging.value }
 }
 
 describe('useFileDrop in the app window', () => {

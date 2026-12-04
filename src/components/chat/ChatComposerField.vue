@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import ChatTextPieces from '@/components/chat/ChatTextPieces.vue'
+import { revealCaret } from '@/lib/textareaCaret'
 import { mentionRangesOf } from '@/utils/fileMentions'
 import { imageRefNumberAt, type ImageRefBox, type TextSelection } from '@/utils/imageRefs'
 import { textPiecesOf, type Highlight } from '@/utils/textPieces'
@@ -124,11 +125,17 @@ const selection = (): TextSelection | null =>
     ? { start: field.value.selectionStart, end: field.value.selectionEnd }
     : null
 
-/** After the text was replaced: caret there, field focused, the menu told. */
+/** After the text was replaced: caret there and in view, field focused, the menu told. */
 const setCaret = async (at: number) => {
   await nextTick()
-  field.value?.focus()
-  field.value?.setSelectionRange(at, at)
+  const textarea = field.value
+  if (textarea) {
+    textarea.focus()
+    textarea.setSelectionRange(at, at)
+    // Dictated words, a pick or a recalled prompt would otherwise grow below a full field.
+    revealCaret(textarea, at)
+    syncScroll()
+  }
   emit('caret', at)
 }
 

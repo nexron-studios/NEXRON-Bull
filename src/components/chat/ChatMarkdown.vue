@@ -9,6 +9,7 @@ import { copyText } from '@/lib/clipboard'
 import { handleError } from '@/lib/error'
 import { renderSegments } from '@/lib/markdown'
 import { settledLengthOf } from '@/utils/markdownStream'
+import { systemNameOf } from '@/utils/platform'
 
 // `small`: inside a compact card (the plan), where headings stay at body size.
 // `hasCalloutActions`: the last answer of a finished turn, whose callouts get their buttons.
@@ -31,20 +32,25 @@ const SIZE_CLASSES = {
 } as const
 const SPACING = { body: 'space-y-3', small: 'space-y-2' } as const
 
-// Paths open in the file manager only in the app, and only for a chat on this computer.
 const chatScope = useImageNameScope()
-const hasPathButtons = isDesktopApp() && chatScope?.value.machine === null
 
+// Paths open in the file manager only in the app, and only for a chat on this computer.
+const pathSystem = computed(() =>
+  isDesktopApp() && chatScope?.value.machine === null ? systemNameOf(navigator.userAgent) : null
+)
 // Callouts (`> [!question] …`) become components with buttons; the rest stays markdown.
 // While Claude writes, the finished paragraphs keep their segments (and their DOM): only the
 // paragraph in progress is parsed and replaced with each token.
 const settledLength = computed(() => (isStreaming ? settledLengthOf(text) : text.length))
 const settledText = computed(() => text.slice(0, settledLength.value))
-const settledSegments = computed(() => renderSegments(settledText.value, hasPathButtons))
+const settledSegments = computed(() => renderSegments(settledText.value, pathSystem.value))
 const segments = computed(() =>
   settledLength.value === text.length
     ? settledSegments.value
-    : [...settledSegments.value, ...renderSegments(text.slice(settledLength.value), hasPathButtons)]
+    : [
+        ...settledSegments.value,
+        ...renderSegments(text.slice(settledLength.value), pathSystem.value)
+      ]
 )
 
 const copyCode = (button: HTMLElement) => {

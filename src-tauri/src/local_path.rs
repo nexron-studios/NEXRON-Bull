@@ -13,10 +13,12 @@ fn expanded(path: &str) -> PathBuf {
     }
 }
 
+// Async: a command runs on a worker then, so a slow or stale network path never blocks the window.
 #[tauri::command]
-pub fn show_local_path(path: String) -> Result<(), tauri_plugin_opener::Error> {
+pub async fn show_local_path(path: String) -> Result<(), tauri_plugin_opener::Error> {
     let path = expanded(&path);
-    if path.is_dir() {
+    // On macOS an app bundle is a folder that `open` launches, so there every path is revealed.
+    if path.is_dir() && !cfg!(target_os = "macos") {
         return tauri_plugin_opener::open_path(&path, None::<&str>);
     }
     tauri_plugin_opener::reveal_item_in_dir(&path)

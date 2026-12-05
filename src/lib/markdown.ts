@@ -3,6 +3,7 @@ import hljs from 'highlight.js/lib/common'
 import i18n from '@/i18n'
 import { calloutOf, type CalloutProps } from '@/utils/callouts'
 import { localPathOf } from '@/utils/localPath'
+import type { SystemName } from '@/utils/platform'
 import { isLocalUrl } from '@/utils/previewUrl'
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -74,18 +75,23 @@ const previewLinks = (md: InstanceType<typeof MarkdownIt>) => {
 }
 
 // A type, not an interface: markdown-it's `Env` wants an index signature, which only a type alias meets.
-type MarkdownEnv = { hasPathButtons?: boolean }
+type MarkdownEnv = { pathSystem?: SystemName | null }
 
 // An absolute path in backticks becomes a button that shows it in the file manager, only in a chat
-// on this computer (`hasPathButtons`): a path on an SSH machine is not on this disk. ChatMarkdown
-// handles clicks on [data-path].
+// on this computer (`pathSystem`, its system): a path on an SSH machine is not on this disk.
+// Not inside a link, where a button would nest in the <a>. ChatMarkdown handles clicks on [data-path].
 const pathButtons = (md: InstanceType<typeof MarkdownIt>) => {
   md.core.ruler.after('inline', 'path_buttons', (state) => {
-    if (!(state.env as MarkdownEnv).hasPathButtons) return
+    const system = (state.env as MarkdownEnv).pathSystem
+    if (!system) return
     for (const token of state.tokens) {
       if (token.type !== 'inline' || !token.children) continue
+      let linkDepth = 0
       token.children = token.children.map((child) => {
-        const path = child.type === 'code_inline' ? localPathOf(child.content) : null
+        if (child.type === 'link_open') linkDepth++
+        if (child.type === 'link_close') linkDepth--
+        const isCode = child.type === 'code_inline' && linkDepth === 0
+        const path = isCode ? localPathOf(child.content, system) : null
         if (!path) return child
         const label = escape(i18n.global.t('chat.show_path', { path }))
         const button = new state.Token('html_inline', '', 0)
@@ -133,11 +139,14 @@ const LINE_BREAKS = /\r\n?/g
  * Parsed once: markdown-it finds the quote blocks (a `> [!…]` in a code block stays text), and one
  * shared env keeps reference links working across a callout.
  */
-export const renderSegments = (text: string, hasPathButtons = false): MarkdownSegment[] => {
+export const renderSegments = (
+  text: string,
+  pathSystem: SystemName | null = null
+): MarkdownSegment[] => {
   // markdown-it also breaks lines at a lone \r; the line numbers it reports must match `lines`.
   const source = text.replace(LINE_BREAKS, '\n')
   const lines = source.split('\n')
-  const env: MarkdownEnv = { hasPathButtons }
+  const env: MarkdownEnv = { pathSystem }
   const tokens = markdown.parse(source, env)
   const render = (part: MarkdownToken[]) => markdown.renderer.render(part, markdown.options, env)
   const ranges = tokens.flatMap((token, open): CalloutRange[] => {

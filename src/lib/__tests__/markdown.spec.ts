@@ -29,17 +29,23 @@ describe('renderSegments', () => {
     ])
   })
 
-  it('should make absolute paths in backticks buttons when asked', () => {
-    const text = '`C:\\me` und `npm test`\n> [!todo] Offen\n> `~/dev`'
-    const htmlOf = (hasPathButtons: boolean) =>
-      renderSegments(text, hasPathButtons)
+  describe('path buttons', () => {
+    const text = '`C:\\me` und `npm test`\n[`C:\\link`](https://a.dev)\n> [!todo] Offen\n> `D:\\x`'
+    const htmlOf = (pathSystem: 'Windows' | null) =>
+      renderSegments(text, pathSystem)
         .map((segment) => segment.html)
         .join('')
-    expect(htmlOf(true).match(/data-path="[^"]+"/g)).toEqual([
-      'data-path="C:\\me"',
-      'data-path="~/dev"'
-    ])
-    expect(htmlOf(false)).not.toContain('data-path')
+
+    it('should make absolute paths in backticks buttons, also in callouts, not in links', () => {
+      expect(htmlOf('Windows').match(/data-path="[^"]+"/g)).toEqual([
+        'data-path="C:\\me"',
+        'data-path="D:\\x"'
+      ])
+    })
+
+    it('should leave paths as code without a system', () => {
+      expect(htmlOf(null)).not.toContain('data-path')
+    })
   })
 
   it('should leave a callout inside a code block as text', () => {

@@ -29,6 +29,19 @@ describe('renderSegments', () => {
     ])
   })
 
+  it('should make absolute paths in backticks buttons when asked', () => {
+    const text = '`C:\\me` und `npm test`\n> [!todo] Offen\n> `~/dev`'
+    const htmlOf = (hasPathButtons: boolean) =>
+      renderSegments(text, hasPathButtons)
+        .map((segment) => segment.html)
+        .join('')
+    expect(htmlOf(true).match(/data-path="[^"]+"/g)).toEqual([
+      'data-path="C:\\me"',
+      'data-path="~/dev"'
+    ])
+    expect(htmlOf(false)).not.toContain('data-path')
+  })
+
   it('should leave a callout inside a code block as text', () => {
     const segments = renderSegments('```md\n> [!question] Frage\n```')
     expect(segments.map((segment) => segment.kind)).toEqual(['markdown'])

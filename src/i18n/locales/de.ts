@@ -41,6 +41,7 @@ export default {
     key_close: 'schließen'
   },
   chat: {
+    show_path: '{path} im Ordner zeigen',
     empty_title: 'Noch kein Chat offen',
     empty_hint: 'Starte eine neue Session oder setze eine frühere fort.',
     new_chat: 'Neuer Chat',

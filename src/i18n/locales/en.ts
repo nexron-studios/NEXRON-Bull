@@ -40,6 +40,7 @@ export default {
     key_close: 'close'
   },
   chat: {
+    show_path: 'Show {path} in its folder',
     empty_title: 'No chat open yet',
     empty_hint: 'Start a new session or continue an earlier one.',
     new_chat: 'New chat',

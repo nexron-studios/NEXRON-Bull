@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { localPathService } from '@/api/services/localPath.service'
+import { useImageNameScope } from '@/composables/useImageNameScope'
 import { openLink } from '@/lib/links'
+import { isDesktopApp } from '@/lib/platform'
 import ChatCallout from '@/components/chat/ChatCallout.vue'
 import { copyText } from '@/lib/clipboard'
 import { handleError } from '@/lib/error'
@@ -28,16 +31,20 @@ const SIZE_CLASSES = {
 } as const
 const SPACING = { body: 'space-y-3', small: 'space-y-2' } as const
 
+// Paths open in the file manager only in the app, and only for a chat on this computer.
+const chatScope = useImageNameScope()
+const hasPathButtons = isDesktopApp() && chatScope?.value.machine === null
+
 // Callouts (`> [!question] …`) become components with buttons; the rest stays markdown.
 // While Claude writes, the finished paragraphs keep their segments (and their DOM): only the
 // paragraph in progress is parsed and replaced with each token.
 const settledLength = computed(() => (isStreaming ? settledLengthOf(text) : text.length))
 const settledText = computed(() => text.slice(0, settledLength.value))
-const settledSegments = computed(() => renderSegments(settledText.value))
+const settledSegments = computed(() => renderSegments(settledText.value, hasPathButtons))
 const segments = computed(() =>
   settledLength.value === text.length
     ? settledSegments.value
-    : [...settledSegments.value, ...renderSegments(text.slice(settledLength.value))]
+    : [...settledSegments.value, ...renderSegments(text.slice(settledLength.value), hasPathButtons)]
 )
 
 const copyCode = (button: HTMLElement) => {
@@ -49,6 +56,8 @@ const handleClick = (event: MouseEvent) => {
   const target = event.target as HTMLElement
   const copyButton = target.closest<HTMLElement>('[data-copy]')
   if (copyButton) return copyCode(copyButton)
+  const path = target.closest<HTMLElement>('[data-path]')?.dataset.path
+  if (path) return void localPathService.show(path).catch(handleError)
   const link = target.closest('a')
   if (!link) return
   event.preventDefault()
@@ -59,7 +68,7 @@ const handleClick = (event: MouseEvent) => {
 <template>
   <div
     :class="SIZE_CLASSES[size]"
-    class="flex max-w-[72ch] flex-col break-words [&_.preview-link]:ml-1 [&_.preview-link]:inline-flex [&_.preview-link]:items-center [&_.preview-link]:gap-1 [&_.preview-link]:rounded-md [&_.preview-link]:border [&_.preview-link]:border-border [&_.preview-link]:px-1.5 [&_.preview-link]:align-middle [&_.preview-link]:text-meta [&_.preview-link]:text-muted-foreground [&_.preview-link]:transition-colors [&_.preview-link_svg]:size-3.5 [&_.preview-link:focus-visible]:ring-2 [&_.preview-link:focus-visible]:ring-ring [&_.preview-link:focus-visible]:outline-none [&_.preview-link:hover]:bg-accent [&_.preview-link:hover]:text-foreground [&_.task-check]:mr-1 [&_.task-check]:align-middle [&_.task-check]:accent-good [&_.task-item]:-ml-5 [&_.task-item]:list-none [&_a]:rounded-sm [&_a]:text-link [&_a]:underline [&_a]:decoration-link/40 [&_a]:underline-offset-3 [&_a:hover]:bg-link/12 [&_a:hover]:text-link-hover [&_a:hover]:decoration-link-hover [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-subtle [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-small [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_hr]:border-border [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:block [&_table]:max-w-full [&_table]:border-collapse [&_table]:overflow-x-auto [&_table]:text-small [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-medium [&_ul]:list-disc [&_ul]:pl-5"
+    class="flex max-w-[72ch] flex-col break-words [&_.path-link]:rounded [&_.path-link]:text-link [&_.path-link]:underline [&_.path-link]:decoration-link/40 [&_.path-link]:decoration-dotted [&_.path-link]:underline-offset-3 [&_.path-link:focus-visible]:ring-2 [&_.path-link:focus-visible]:ring-ring [&_.path-link:focus-visible]:outline-none [&_.path-link:hover]:text-link-hover [&_.path-link:hover]:decoration-link-hover [&_.preview-link]:ml-1 [&_.preview-link]:inline-flex [&_.preview-link]:items-center [&_.preview-link]:gap-1 [&_.preview-link]:rounded-md [&_.preview-link]:border [&_.preview-link]:border-border [&_.preview-link]:px-1.5 [&_.preview-link]:align-middle [&_.preview-link]:text-meta [&_.preview-link]:text-muted-foreground [&_.preview-link]:transition-colors [&_.preview-link_svg]:size-3.5 [&_.preview-link:focus-visible]:ring-2 [&_.preview-link:focus-visible]:ring-ring [&_.preview-link:focus-visible]:outline-none [&_.preview-link:hover]:bg-accent [&_.preview-link:hover]:text-foreground [&_.task-check]:mr-1 [&_.task-check]:align-middle [&_.task-check]:accent-good [&_.task-item]:-ml-5 [&_.task-item]:list-none [&_a]:rounded-sm [&_a]:text-link [&_a]:underline [&_a]:decoration-link/40 [&_a]:underline-offset-3 [&_a:hover]:bg-link/12 [&_a:hover]:text-link-hover [&_a:hover]:decoration-link-hover [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-subtle [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-small [&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_hr]:border-border [&_li]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:block [&_table]:max-w-full [&_table]:border-collapse [&_table]:overflow-x-auto [&_table]:text-small [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_th]:font-medium [&_ul]:list-disc [&_ul]:pl-5"
     @click="handleClick"
   >
     <template v-for="(segment, index) in segments" :key="index">

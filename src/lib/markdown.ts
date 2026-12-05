@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js/lib/common'
 import i18n from '@/i18n'
 import { calloutOf, type CalloutProps } from '@/utils/callouts'
+import { localPathOf } from '@/utils/localPath'
 import { isLocalUrl } from '@/utils/previewUrl'
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -72,6 +73,29 @@ const previewLinks = (md: InstanceType<typeof MarkdownIt>) => {
   })
 }
 
+// A type, not an interface: markdown-it's `Env` wants an index signature, which only a type alias meets.
+type MarkdownEnv = { hasPathButtons?: boolean }
+
+// An absolute path in backticks becomes a button that shows it in the file manager, only in a chat
+// on this computer (`hasPathButtons`): a path on an SSH machine is not on this disk. ChatMarkdown
+// handles clicks on [data-path].
+const pathButtons = (md: InstanceType<typeof MarkdownIt>) => {
+  md.core.ruler.after('inline', 'path_buttons', (state) => {
+    if (!(state.env as MarkdownEnv).hasPathButtons) return
+    for (const token of state.tokens) {
+      if (token.type !== 'inline' || !token.children) continue
+      token.children = token.children.map((child) => {
+        const path = child.type === 'code_inline' ? localPathOf(child.content) : null
+        if (!path) return child
+        const label = escape(i18n.global.t('chat.show_path', { path }))
+        const button = new state.Token('html_inline', '', 0)
+        button.content = `<button type="button" class="path-link" data-path="${escape(path)}" aria-label="${label}"><code>${escape(child.content)}</code></button>`
+        return button
+      })
+    }
+  })
+}
+
 // html: false escapes any HTML in Claude's text, so v-html only ever gets markdown output.
 // breaks: true keeps single line breaks, as Claude Code shows them in the terminal.
 export const markdown = new MarkdownIt({
@@ -82,6 +106,7 @@ export const markdown = new MarkdownIt({
 })
   .use(taskLists)
   .use(previewLinks)
+  .use(pathButtons)
 
 // One line of Claude's words outside the chat (a step of its plan, an "Offen" point in the panel):
 // bold, code and links, without the chat's plugins, whose buttons only the chat pane answers.
@@ -108,11 +133,11 @@ const LINE_BREAKS = /\r\n?/g
  * Parsed once: markdown-it finds the quote blocks (a `> [!…]` in a code block stays text), and one
  * shared env keeps reference links working across a callout.
  */
-export const renderSegments = (text: string): MarkdownSegment[] => {
+export const renderSegments = (text: string, hasPathButtons = false): MarkdownSegment[] => {
   // markdown-it also breaks lines at a lone \r; the line numbers it reports must match `lines`.
   const source = text.replace(LINE_BREAKS, '\n')
   const lines = source.split('\n')
-  const env = {}
+  const env: MarkdownEnv = { hasPathButtons }
   const tokens = markdown.parse(source, env)
   const render = (part: MarkdownToken[]) => markdown.renderer.render(part, markdown.options, env)
   const ranges = tokens.flatMap((token, open): CalloutRange[] => {

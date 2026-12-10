@@ -4,16 +4,22 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMachineOs } from '../useMachineOs'
 
-const { ask, list } = vi.hoisted(() => ({ ask: vi.fn(), list: vi.fn() }))
+const { ask, list, handleError } = vi.hoisted(() => ({
+  ask: vi.fn(),
+  list: vi.fn(),
+  handleError: vi.fn()
+}))
 
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/services/agentd.service')>()),
   agentdService: { ask }
 }))
 vi.mock('@/api/services/machine.service', () => ({ machineService: { list } }))
+vi.mock('@/lib/error', () => ({ handleError }))
 
 const setup = () => {
-  const queryClient = new QueryClient()
+  // The machine list query of the page retries a failed read; here one failure is the case.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   let state: ReturnType<typeof useMachineOs> | undefined
   mount(
     defineComponent({
@@ -45,6 +51,14 @@ describe('useMachineOs', () => {
       answer([{ name: 'studio-mac', host: 'studio-mac', os: 'macos' }])
 
       expect(await fetched).toBe('macos')
+    })
+
+    it('should still answer when the machine list cannot be read', async () => {
+      const unreadable = new Error('machines.json unreadable')
+      list.mockRejectedValue(unreadable)
+
+      expect(await setup().fetchOsOf('studio-mac')).toBe('windows')
+      expect(handleError).toHaveBeenCalledWith(unreadable)
     })
 
     it('should count a machine without a known system as Windows', async () => {

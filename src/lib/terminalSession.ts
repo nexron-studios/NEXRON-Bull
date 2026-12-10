@@ -249,7 +249,7 @@ export const createTerminalSession = (options: TerminalSessionOptions): Terminal
     try {
       const [installed, remoteOs] = await Promise.all([
         prepareTerminals(),
-        options.machine === null ? null : options.fetchMachineOs(options.machine)
+        options.machine ? options.fetchMachineOs(options.machine) : null
       ])
       // A shell picked earlier that is gone now falls back like a missing pick in the settings.
       const resolved = resolveShell(shell ?? options.shellChoice(), installed)

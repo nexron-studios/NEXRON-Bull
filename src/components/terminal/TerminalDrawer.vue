@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Maximize2, Plus, X } from '@lucide/vue'
-import { useElementSize } from '@vueuse/core'
+import { useElementSize, useParentElement } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import NchIconButton from '@/components/common/NchIconButton.vue'
@@ -38,9 +38,10 @@ const hide = () => store.toggleDrawer(chatId, here)
 // It stays mounted until it has glided shut: the terminal stays in sight while the edge passes over
 // it, and a second toggle turns this same drawer round from the height it has.
 const section = useTemplateRef<HTMLElement>('section')
-// The chat column the drawer sits in. The stored height stays the preference; what is drawn fits
-// the column as it is now, after the window shrank or the view was zoomed in.
-const column = computed(() => section.value?.parentElement ?? null)
+// The chat column the drawer sits in, measured while the drawer is shut too (its placeholder has
+// the same parent), so it opens at the right height. The stored height stays the preference; what
+// is drawn fits the column as it is now, after the window shrank or the view was zoomed in.
+const column = useParentElement()
 const { height: columnHeight } = useElementSize(column)
 const height = computed({
   get: () => shownDrawerHeightOf(drawerHeight.value, columnHeight.value),

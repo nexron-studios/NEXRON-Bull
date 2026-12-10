@@ -27,6 +27,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let daemon = Arc::clone(self);
         thread::spawn(move || {
             let made = worktree::create(&params.cwd, &plan.hint, plan.root.as_deref(), &params.tab);
+            // Taken before the tab leaves `creating_worktrees`, so the server never looks idle.
+            let _starting = daemon.starting();
             let is_stopped = daemon.creating_worktrees().remove(&params.tab).unwrap_or(true);
             let tab = params.tab.clone();
             match made {

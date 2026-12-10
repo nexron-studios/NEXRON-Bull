@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -158,6 +158,20 @@ pub struct Daemon<W: Write + Send + 'static> {
     /// Tabs whose worktree is being made before their Claude starts, each with whether a stop
     /// came meanwhile; see `worktree_flow`.
     creating_worktrees: Mutex<HashMap<String, bool>>,
+    /// Starts of a Claude under way, also as part of a restart (`limit_flow::restart_on`) or after
+    /// a worktree was made. Until it runs the tab is in no other map: in a restart `moving` ends
+    /// with the old Claude's exit and `carried` is taken before the copy and the start, which can
+    /// take a while (on Windows a copy of claude.exe).
+    starting: AtomicUsize,
+}
+
+/// A start under way, see `Daemon::starting`; counts until dropped.
+pub(crate) struct Starting<'a>(&'a AtomicUsize);
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl<W: Write + Send + 'static> Daemon<W> {
@@ -179,6 +193,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             titles: TitleStore::load(home().as_deref()),
             title_waiting: Mutex::new(HashMap::new()),
             creating_worktrees: Mutex::new(HashMap::new()),
+            starting: AtomicUsize::new(0),
         });
         daemon.start_limit_clock();
         daemon
@@ -385,6 +400,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     pub(crate) fn start(self: &Arc<Self>, id: Option<u64>, mut params: StartParams) -> Result<(), DaemonError> {
+        let _starting = self.starting();
         // A reloaded window or a reconnected app asks again for a tab that never stopped: report
         // the running session with its state instead of failing.
         if let Some(attached) = self.attach_running(id, &params) {
@@ -739,9 +755,17 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.policy.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// No Claude left; a background server may exit once no app is connected either.
+    /// No Claude left and none on its way; a background server may exit once no app is connected
+    /// either. Exiting during a restart would lose the chat and the messages waiting in it.
     pub fn is_idle(&self) -> bool {
-        self.sessions().is_empty()
+        // One lock at a time: a guard in a longer expression would live until its end.
+        let is_making_worktree = !self.creating_worktrees().is_empty();
+        self.starting.load(Ordering::SeqCst) == 0 && !is_making_worktree && self.sessions().is_empty()
+    }
+
+    pub(crate) fn starting(&self) -> Starting<'_> {
+        self.starting.fetch_add(1, Ordering::SeqCst);
+        Starting(&self.starting)
     }
 
     pub(crate) fn title_waiting(&self) -> MutexGuard<'_, HashMap<String, Option<TitleRequest>>> {
@@ -888,5 +912,25 @@ fn track_turn(session: &mut Session, event: &Value) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_not_idle_while_a_tab_moves_or_its_worktree_is_made() {
+        let daemon = Daemon::new(io::sink());
+        assert!(daemon.is_idle());
+
+        // A move between the old Claude's exit and the new one's start.
+        let moving = daemon.starting();
+        assert!(!daemon.is_idle());
+        drop(moving);
+        assert!(daemon.is_idle());
+
+        daemon.creating_worktrees().insert("t1".into(), false);
+        assert!(!daemon.is_idle());
     }
 }

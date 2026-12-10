@@ -381,6 +381,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     fn restart_on(self: &Arc<Self>, tab: &str, from: &Path, to: &Path, resumed: StartParams, session_id: &str) -> Result<(), DaemonError> {
         // A note whose first turn never went through (the target's login failed) moves on as it is.
         let carried_note = self.with_session(tab, |session| session.handoff.note().map(str::to_string)).flatten();
+        let _starting = self.starting();
         self.moving().insert(tab.to_string());
         let stopped = self.stop(tab).and_then(|()| self.wait_until_stopped(tab));
         if let Err(err) = stopped {

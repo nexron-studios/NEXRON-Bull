@@ -97,6 +97,16 @@ describe('useAgentdRestart', () => {
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
   })
 
+  it('should keep the server while a restored chat is not attached yet', async () => {
+    chat.tabs = reactive([tab('t1', 'ended')])
+    mountRestart()
+
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    await flushPromises()
+
+    expect(restartLocalAgentd).not.toHaveBeenCalled()
+  })
+
   it('should wait a quiet minute after a chat that worked at the start goes quiet', async () => {
     chat.tabs = reactive([tab('t1', 'working')])
     mountRestart()

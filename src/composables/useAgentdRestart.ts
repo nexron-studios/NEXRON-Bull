@@ -44,11 +44,17 @@ export const useAgentdRestart = () => {
   const isQuiet = computed(() => localTabs.value.every(isQuietTab))
   const quietSince = ref<number | null>(isQuiet.value ? Date.now() - QUIET_MS : null)
 
-  /** Whether the server runs Claude for a chat this window does not have: the phone's, say. */
-  const hasForeignChats = async () => {
+  /**
+   * Whether the server runs Claude for a chat this window cannot stop: another app's (the phone's,
+   * say), or one of its own that reads ended here because it is not attached (yet), as restored
+   * tabs right after the start.
+   */
+  const hasUnstoppableChats = async () => {
     const { tabs } = await agentdService.ask<'running'>({ op: 'running' }, null, HELLO_TIMEOUT_MS)
-    const own = new Set(localTabs.value.map((tab) => tab.id))
-    return tabs.some((id) => !own.has(id))
+    const stoppable = new Set(
+      localTabs.value.filter((tab) => tab.status !== 'ended').map((tab) => tab.id)
+    )
+    return tabs.some((id) => !stoppable.has(id))
   }
 
   const stopIdle = async () => {
@@ -69,8 +75,8 @@ export const useAgentdRestart = () => {
   const restart = async () => {
     isRestarting = true
     try {
-      // Stopping the chats here would gain nothing while another app's chat keeps the server.
-      if (await hasForeignChats()) return
+      // Stopping the chats here would gain nothing while a chat it cannot stop keeps the server.
+      if (await hasUnstoppableChats()) return
       await stopIdle()
       await machineService.restartLocalAgentd()
       await chat.reattach(null)

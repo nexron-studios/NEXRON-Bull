@@ -57,3 +57,10 @@ export const savedTerminalsOf = (value: unknown): SavedTerminal[] => {
 /** A drawer height that leaves the chat above usable in a column of `columnHeight` px. */
 export const clampDrawerHeight = (height: number, columnHeight: number): number =>
   Math.round(Math.max(MIN_DRAWER_HEIGHT, Math.min(height, columnHeight * MAX_DRAWER_SHARE)))
+
+/**
+ * The height the drawer is drawn at: the stored one, clamped to the column once that is measured
+ * (0 before), so a smaller window or a zoom shrinks the drawer while the stored preference stays.
+ */
+export const shownDrawerHeightOf = (height: number, columnHeight: number): number =>
+  columnHeight > 0 ? clampDrawerHeight(height, columnHeight) : height

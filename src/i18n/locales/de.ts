@@ -1742,6 +1742,7 @@ export default {
   },
   errors: {
     unexpected: 'Etwas ist schiefgelaufen: {message}',
+    link_refused: 'Bull öffnet nur Web- und Mail-Links.',
     unreachable:
       '{machine} ist nicht erreichbar. Versuch es noch einmal, sobald der Rechner wieder online ist.',
     dictation: {

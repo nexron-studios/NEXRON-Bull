@@ -7,7 +7,7 @@ import type { MachineEntry } from '@/types/machine.type'
 
 const RECENT_LIMIT = 30
 /** Bull's machine list only changes through the assistant, which refreshes it. */
-const MACHINES_STALE_TIME_MS = 5 * 60 * 1000
+export const MACHINES_STALE_TIME_MS = 5 * 60 * 1000
 
 export const MACHINES_KEY = ['machines'] as const
 

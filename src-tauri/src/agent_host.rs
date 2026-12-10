@@ -1,6 +1,6 @@
 //! The commands the window reaches agentd through, on this machine and on SSH machines alike.
 
-use tauri::State;
+use tauri::{AppHandle, Manager};
 
 use crate::connections::{ConnectionError, Connections, Machine};
 
@@ -11,6 +11,8 @@ pub const AGENTD_EVENT: &str = "agentd";
 pub enum HostError {
     #[error(transparent)]
     Connection(#[from] ConnectionError),
+    #[error("the request was cut off: {0}")]
+    Interrupted(String),
 }
 
 impl serde::Serialize for HostError {
@@ -26,7 +28,13 @@ impl serde::Serialize for HostError {
 pub async fn agentd_request(
     line: String,
     machine: Machine,
-    connections: State<'_, Connections>,
+    app: AppHandle,
 ) -> Result<u64, HostError> {
-    Ok(connections.send(&machine, &line)?)
+    // Connecting and writing block, a prompt with images over a slow link for many seconds; on
+    // the async workers that would hold up every other command.
+    Ok(tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Connections>().send(&machine, line)
+    })
+    .await
+    .map_err(|err| HostError::Interrupted(err.to_string()))??)
 }

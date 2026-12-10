@@ -12,6 +12,15 @@ pub fn is_build_dir(exe_dir: &Path) -> bool {
     exe_dir.ends_with("target/debug") || exe_dir.ends_with("target/release")
 }
 
+/// Whether this process is a build from `target/` (`npm run app:dev`) rather than an installed
+/// copy. A path that cannot be read counts as installed.
+pub fn runs_from_build_dir() -> bool {
+    tauri::utils::platform::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(is_build_dir))
+        .unwrap_or(false)
+}
+
 /// An installed copy of this app: the same exe name, outside any build folder.
 fn is_installed_copy(path: &Path, exe_name: &OsStr) -> bool {
     let is_same_name = path
@@ -137,6 +146,16 @@ mod tests {
     use super::*;
 
     const EXE: &str = "nexron-chat.exe";
+
+    #[test]
+    fn only_cargo_output_counts_as_a_build() {
+        assert!(is_build_dir(Path::new(
+            "nexron-bull/src-tauri/target/debug"
+        )));
+        assert!(!is_build_dir(Path::new(
+            "/Applications/Bull.app/Contents/MacOS"
+        )));
+    }
 
     // Backslash paths only split into components on Windows.
     #[cfg(windows)]

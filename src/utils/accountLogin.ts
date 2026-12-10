@@ -3,6 +3,7 @@ import type { ProfileProps } from '@/types/agentd.type'
 import type { MachineOs } from '@/types/machine.type'
 import type { TerminalRequest } from '@/stores/terminalRequests'
 import { homeOfProfileDir } from '@/utils/accountSettings'
+import { posixStringOf, powershellStringOf } from '@/utils/shellString'
 import type { ChatTabState } from '@/utils/chatTab'
 
 export const LOGIN_COMMAND = 'claude /login'
@@ -28,12 +29,6 @@ export const loginRequestOf = (
   env: configEnvOf(profile),
   title
 })
-
-/** A PowerShell literal: a quote inside is doubled, so a home folder like O'Brien stays one string. */
-const powershellStringOf = (value: string): string => `'${value.replaceAll("'", "''")}'`
-
-/** A POSIX shell literal: a quote inside ends the string, adds an escaped quote and reopens it. */
-const posixStringOf = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
 
 /** How a shell sets the profile folder for the login command that follows. */
 const withConfigDirOn = (os: MachineOs, dir: string): string => {

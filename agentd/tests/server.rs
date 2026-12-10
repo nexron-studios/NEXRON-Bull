@@ -7,12 +7,21 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 const WAIT: Duration = Duration::from_secs(10);
+
+/// The flood of `an_app_that_stops_reading_holds_up_no_other_app` keeps the machine busy for
+/// seconds; the idle report test compares millisecond stamps and runs apart from it.
+static BUSY: Mutex<()> = Mutex::new(());
+
+fn apart_from_the_flood() -> MutexGuard<'static, ()> {
+    BUSY.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Same home and port for the server and every relay, kept away from a real server.
 struct Setup {
@@ -127,6 +136,7 @@ fn keeps_a_tab_running_while_no_app_is_connected() {
 
 #[test]
 fn shows_a_tab_as_idle_once_claude_says_so_without_a_result() {
+    let _apart = apart_from_the_flood();
     let setup = Setup::new();
     let mut server = setup.serve();
 
@@ -301,4 +311,44 @@ fn lists_running_tabs_and_tells_every_app_when_an_ask_is_answered() {
     for relay in [&mut desktop, &mut phone] {
         relay.child.wait().unwrap();
     }
+}
+
+/// An app that is connected but never reads, like a laptop asleep with its SSH session open: its
+/// relay fills the pipe to the app, stops reading the server and leaves the socket full.
+fn stalled_app(setup: &Setup) -> Child {
+    setup.agentd("connect").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap()
+}
+
+#[test]
+fn an_app_that_stops_reading_holds_up_no_other_app() {
+    let _apart = apart_from_the_flood();
+    let setup = Setup::new();
+    let mut server = setup.serve();
+    let mut stalled = stalled_app(&setup);
+    let mut desktop = setup.connect();
+    desktop.send(start("t1", &setup.home));
+    desktop.expect(|e| e["type"] == "started");
+
+    // Far more than the pipe, the socket buffers and the server's backlog for one app hold: each
+    // echo comes back twice, as message and as result. One prompt at a time and each smaller than
+    // a pipe, so a stalled server fails the expect instead of blocking the test on its write.
+    let text = "x".repeat(32 * 1024);
+    for _ in 0..400 {
+        send_text(&mut desktop, &text);
+        desktop.expect(|e| e["type"] == "claude" && e["event"]["type"] == "result");
+    }
+
+    // The stalled app was let go: once it reads again, its relay ends.
+    let mut output = stalled.stdout.take().unwrap();
+    let (sender, ended) = mpsc::channel();
+    thread::spawn(move || sender.send(std::io::Read::read_to_end(&mut output, &mut Vec::new()).is_ok()));
+    let has_ended = ended.recv_timeout(WAIT);
+    stalled.kill().ok();
+    stalled.wait().ok();
+    assert_eq!(has_ended, Ok(true), "the stalled app is still connected");
+
+    desktop.send(json!({ "op": "stop", "tab": "t1" }));
+    desktop.expect(|e| e["type"] == "exited");
+    server.kill().unwrap();
+    desktop.child.wait().unwrap();
 }

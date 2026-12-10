@@ -49,8 +49,9 @@ const CLEAR_DENIAL: &str = "The user cleared the chat instead.";
 /// past this it is stuck, and the app must hear so instead of waiting forever.
 const CONTROL_WAIT: Duration = Duration::from_secs(60);
 /// Lines read ahead of the pump. A few hundred absorb a burst of tokens while the pump emits; when
-/// an app reads slowly (a stalled ssh client blocks `emit`) the reader stops too, the pipe fills
-/// and Claude waits, instead of agentd queueing its output without end.
+/// `emit` falls behind the reader stops too, the pipe fills and Claude waits, instead of agentd
+/// queueing its output without end. A slow app does not hold up `emit`: the server gives each app
+/// a bounded backlog of its own (`server::APP_BACKLOG`).
 const QUEUED_LINES: usize = 256;
 
 #[derive(Debug, thiserror::Error)]

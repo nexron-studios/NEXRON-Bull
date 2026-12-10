@@ -4,9 +4,11 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,6 +29,13 @@ const IDLE_CHECK: Duration = Duration::from_secs(30);
 /// Requests still waiting for their answer, over all apps. An app puts an id only on what answers,
 /// but an op that never does would keep its entry; past this the oldest are given up.
 const MAX_OPEN_ASKS: usize = 4096;
+/// Bytes one app may have waiting for its writer. Each app is written to by a thread of its own, so
+/// an app that stops reading (a laptop asleep with its SSH session open: sshd stops draining) holds
+/// up neither Claude nor the other apps, as one blocking write under the shared locks did until TCP
+/// gave up a quarter of an hour later. The price: a slow app no longer slows Claude down. Its
+/// backlog absorbs a slow or briefly stalled link; an app that falls this far behind is let go and
+/// reattaches once it reads again, so memory stays bounded.
+const APP_BACKLOG: usize = 8 * 1024 * 1024;
 
 /// Every connected app. An answer goes back only to the app that asked, under the id it asked
 /// with: every app counts its request ids from 1, so the server hands agentd ids of its own.
@@ -36,7 +45,7 @@ struct Clients(Arc<Mutex<Routes>>);
 
 #[derive(Default)]
 struct Routes {
-    streams: Vec<(u64, TcpStream)>,
+    streams: Vec<App>,
     /// Server request id → the app that asked; gone once answered.
     asked: BTreeMap<u64, Ask>,
     /// Ids asked by an app that left before the answer, and whether it was a `start`. Only the
@@ -71,7 +80,7 @@ impl Clients {
 
     fn leave(&self, client: u64) {
         let mut routes = self.lock();
-        routes.streams.retain(|(known, _)| *known != client);
+        routes.streams.retain(|app| app.id != client);
         let gone: Vec<(u64, bool)> =
             routes.asked.iter().filter(|(_, ask)| ask.client == client).map(|(id, ask)| (*id, ask.is_start)).collect();
         for (id, is_start) in gone {
@@ -88,6 +97,51 @@ struct Ask {
     client: u64,
     own: u64,
     is_start: bool,
+}
+
+/// One connected app; its writer thread takes the lines from `lines` and counts them off `backlog`.
+struct App {
+    id: u64,
+    lines: Sender<Arc<[u8]>>,
+    backlog: Arc<AtomicUsize>,
+    stream: TcpStream,
+}
+
+impl App {
+    fn new(id: u64, stream: TcpStream) -> io::Result<Self> {
+        let mut writer = stream.try_clone()?;
+        let (lines, queued) = mpsc::channel::<Arc<[u8]>>();
+        let backlog = Arc::new(AtomicUsize::new(0));
+        let written = Arc::clone(&backlog);
+        thread::spawn(move || {
+            for line in queued {
+                let is_written = writer.write_all(&line).is_ok();
+                written.fetch_sub(line.len(), Ordering::SeqCst);
+                if !is_written {
+                    break;
+                }
+            }
+            // Also ends the app's reading thread, which then takes it off the list.
+            let _ = writer.shutdown(Shutdown::Both);
+        });
+        Ok(Self { id, lines, backlog, stream })
+    }
+
+    /// False once the app is gone or too far behind; its connection is closed then.
+    fn deliver(&self, line: &Arc<[u8]>) -> bool {
+        let backlog = self.backlog.load(Ordering::SeqCst);
+        // A single line always goes, however long: a large answer (a history) is no stall.
+        let is_behind = backlog > 0 && backlog + line.len() > APP_BACKLOG;
+        if !is_behind {
+            self.backlog.fetch_add(line.len(), Ordering::SeqCst);
+            if self.lines.send(Arc::clone(line)).is_ok() {
+                return true;
+            }
+        }
+        // Wakes a writer stuck on the full socket.
+        let _ = self.stream.shutdown(Shutdown::Both);
+        false
+    }
 }
 
 #[derive(Deserialize)]
@@ -108,11 +162,11 @@ impl Routes {
         let mut orphaned = self.orphaned.remove(&id);
         if let Some(Ask { client, own, is_start }) = self.asked.remove(&id) {
             event["id"] = Value::from(own);
-            let line = format!("{event}\n");
+            let line: Arc<[u8]> = format!("{event}\n").into_bytes().into();
             let mut is_delivered = false;
-            self.streams.retain_mut(|(known, stream)| {
-                *known != client || {
-                    is_delivered = stream.write_all(line.as_bytes()).is_ok();
+            self.streams.retain(|app| {
+                app.id != client || {
+                    is_delivered = app.deliver(&line);
                     is_delivered
                 }
             });
@@ -134,7 +188,8 @@ impl Routes {
 
     fn broadcast(&mut self, line: &[u8]) {
         // An app that went away is dropped; the others still get the event.
-        self.streams.retain_mut(|(_, stream)| stream.write_all(line).is_ok());
+        let line: Arc<[u8]> = line.into();
+        self.streams.retain(|app| app.deliver(&line));
     }
 }
 
@@ -188,7 +243,8 @@ fn serve_client(daemon: &Arc<Daemon<Clients>>, clients: &Clients, id: u64, strea
     if writer.write_all(HANDSHAKE_OK).is_err() {
         return;
     }
-    clients.lock().streams.push((id, writer));
+    let Ok(app) = App::new(id, writer) else { return };
+    clients.lock().streams.push(app);
     for line in lines.map_while(Result::ok) {
         daemon.request(&clients.assign_id(id, &line));
     }
@@ -326,7 +382,7 @@ mod tests {
     fn gives_a_late_answer_for_an_app_that_left_to_nobody() {
         let clients = Clients::default();
         let ((gone, _), (stays, mut stays_reader)) = (app(), app());
-        clients.lock().streams.extend([(1, gone), (2, stays)]);
+        clients.lock().streams.extend([App::new(1, gone).unwrap(), App::new(2, stays).unwrap()]);
         let asked: Value = serde_json::from_str(&clients.assign_id(1, r#"{"id":1,"op":"quota"}"#)).unwrap();
 
         clients.leave(1);
@@ -339,7 +395,7 @@ mod tests {
     fn gives_the_answer_to_a_start_to_every_app_once_its_asker_left() {
         let clients = Clients::default();
         let ((gone, _), (stays, mut stays_reader)) = (app(), app());
-        clients.lock().streams.extend([(1, gone), (2, stays)]);
+        clients.lock().streams.extend([App::new(1, gone).unwrap(), App::new(2, stays).unwrap()]);
         let start: Value = serde_json::from_str(&clients.assign_id(1, r#"{"id":4,"op":"start","tab":"t1"}"#)).unwrap();
         let send: Value = serde_json::from_str(&clients.assign_id(1, r#"{"id":5,"op":"send","tab":"t1"}"#)).unwrap();
 

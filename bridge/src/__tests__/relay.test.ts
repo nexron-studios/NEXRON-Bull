@@ -221,7 +221,8 @@ describe('a device that breaks the protocol', () => {
     device.send({ type: 'request', seq: 1, machine: null, line: '{"id":1,"op":"hello"}' })
     const { pid } = JSON.parse((await device.next('event')).line as string)
     const child = children.find((known) => known.pid === pid)
-    const ended = new Promise((resolve) => child?.once('close', resolve))
+    assert.ok(child, `no agentd with pid ${pid}`)
+    const ended = new Promise((resolve) => child.once('close', resolve))
 
     // Text that is not UTF-8; `ws` sends a Buffer as it is when told it is text.
     device.socket.send(Buffer.from([0xff]), { binary: false })

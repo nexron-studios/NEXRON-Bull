@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentdProcess, Machine } from './relay.ts'
@@ -39,8 +39,9 @@ const SSH_OPTIONS = [
 export interface BridgeConfig {
   port: number
   origins: Set<string>
-  /** ssh alias of each other machine and the system it runs */
-  machines: ReadonlyMap<string, MachineOs>
+  /** ssh alias of each other machine and the system it runs, `null` when the list did not say */
+  machines: ReadonlyMap<string, MachineOs | null>
+  appMachinesFile: string
   tokenFile: string
   agentd: string
 }
@@ -75,56 +76,83 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isMachineOs = (value: unknown): value is MachineOs => machineOsList.some((os) => os === value)
 
+/** An entry of the desktop app's machines.json whose system the app found (`MachineEntry`). */
+interface CheckedMachine {
+  name: string
+  host: string
+  port?: unknown
+  os: MachineOs
+}
+
+const isCheckedMachine = (value: unknown): value is CheckedMachine =>
+  isRecord(value) &&
+  typeof value.name === 'string' &&
+  typeof value.host === 'string' &&
+  isMachineOs(value.os)
+
 /**
- * The systems in the desktop app's machines.json, by machine name and by ssh host (a name wins).
- * A machine the app never checked is left out, so the bridge's own fallback applies.
+ * The systems in the desktop app's machines.json, by ssh host and then by machine name. A host
+ * counts only without a port of its own: `ssh <host>` from the bridge reaches port 22, which may
+ * be another system. Entries the app never checked, or that this bridge cannot read (a newer app),
+ * are left out: the fallback then applies to them, and every other machine still works.
  */
 export const appSystemsOf = (text: string, file: string): Map<string, MachineOs> => {
   let entries: unknown
   try {
     entries = JSON.parse(text)
   } catch (error) {
-    throw new Error(`${file} is not valid JSON`, { cause: error })
+    console.warn(`bull-bridge: ${file} is not valid JSON:`, error)
+    return new Map()
   }
-  if (!Array.isArray(entries)) throw new Error(`${file} is not a list of machines`)
+  if (!Array.isArray(entries)) {
+    console.warn(`bull-bridge: ${file} is not a list of machines`)
+    return new Map()
+  }
   const byHost = new Map<string, MachineOs>()
   const byName = new Map<string, MachineOs>()
   for (const entry of entries) {
-    if (!isRecord(entry)) throw new Error(`${file} holds a machine that is no object`)
-    const { name, host, os } = entry
-    if (os === undefined) continue
-    if (typeof name !== 'string' || typeof host !== 'string' || !isMachineOs(os))
-      throw new Error(`${file}: machine ${JSON.stringify(entry)} is not one Bull wrote`)
-    byHost.set(host, os)
-    byName.set(name, os)
+    // Never checked by the app: the fallback decides.
+    if (isRecord(entry) && entry.os === undefined) continue
+    if (!isCheckedMachine(entry)) {
+      console.warn(`bull-bridge: ${file}: skipping ${JSON.stringify(entry)}`)
+      continue
+    }
+    const { name, host, port, os } = entry
+    if (port === undefined && !byHost.has(host)) byHost.set(host, os)
+    if (!byName.has(name)) byName.set(name, os)
   }
-  return new Map([...byHost, ...byName])
+  return new Map([...byName, ...byHost])
 }
 
-const appSystemsAt = (file: string): Map<string, MachineOs> =>
-  existsSync(file) ? appSystemsOf(readFileSync(file, 'utf8'), file) : new Map()
+const isMissingFile = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'ENOENT'
+
+/** Read when a connection starts, so a machine the app checks later needs no bridge restart. */
+const appSystemsAt = (file: string): Map<string, MachineOs> => {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch (error) {
+    if (!isMissingFile(error)) console.warn(`bull-bridge: cannot read ${file}:`, error)
+    return new Map()
+  }
+  return appSystemsOf(text, file)
+}
 
 /**
- * `alias` or `alias:os` per machine. Without an os the desktop app's list decides (read only
- * then), and Windows when the app does not know the machine either.
+ * `alias` or `alias:os` per machine; `null` leaves the system to the desktop app's list, and to
+ * Windows when the app does not know the machine either.
  */
-export const machinesOf = (
-  value: string | undefined,
-  readAppSystems: () => ReadonlyMap<string, MachineOs>
-): Map<string, MachineOs> => {
-  let appSystems: ReadonlyMap<string, MachineOs> | undefined
-  const appSystemOf = (machine: string): MachineOs => {
-    appSystems ??= readAppSystems()
-    return appSystems.get(machine) ?? DEFAULT_OS
-  }
-  const machines = new Map<string, MachineOs>()
+export const machinesOf = (value: string | undefined): Map<string, MachineOs | null> => {
+  const machines = new Map<string, MachineOs | null>()
   for (const item of listOf(value)) {
     const [machine, os, ...rest] = item.split(':')
     if (!MACHINE_NAME.test(machine) || rest.length)
       throw new Error(`BULL_BRIDGE_MACHINES: "${item}" is not an ssh alias`)
     if (os !== undefined && !isMachineOs(os))
       throw new Error(`BULL_BRIDGE_MACHINES: "${os}" is not one of ${machineOsList.join(', ')}`)
-    machines.set(machine, os ?? appSystemOf(machine))
+    if (machines.has(machine)) throw new Error(`BULL_BRIDGE_MACHINES: "${machine}" is listed twice`)
+    machines.set(machine, os ?? null)
   }
   return machines
 }
@@ -135,9 +163,8 @@ export const tokenFileOf = (env: NodeJS.ProcessEnv): string =>
 export const configOf = (env: NodeJS.ProcessEnv): BridgeConfig => ({
   port: portOf(env.BULL_BRIDGE_PORT),
   origins: originsOf(env.BULL_BRIDGE_ORIGINS),
-  machines: machinesOf(env.BULL_BRIDGE_MACHINES, () =>
-    appSystemsAt(join(homedir(), APP_FOLDER, APP_MACHINES_FILE))
-  ),
+  machines: machinesOf(env.BULL_BRIDGE_MACHINES),
+  appMachinesFile: join(homedir(), APP_FOLDER, APP_MACHINES_FILE),
   tokenFile: tokenFileOf(env),
   // Where the desktop app and the setup assistant install it.
   agentd:
@@ -154,12 +181,14 @@ const sshProgram = (): string =>
 /** Program and arguments of the connection to a machine; `null` is the bridge's own. */
 export const agentdCommandOf = (
   agentd: string,
-  machines: ReadonlyMap<string, MachineOs>,
-  machine: Machine
+  machines: ReadonlyMap<string, MachineOs | null>,
+  machine: Machine,
+  readAppSystems: () => ReadonlyMap<string, MachineOs>
 ): [string, string[]] => {
   if (machine === null) return [agentd, ['connect']]
-  const os = machines.get(machine)
-  if (os === undefined) throw new Error(`unknown machine ${machine}`)
+  const listed = machines.get(machine)
+  if (listed === undefined) throw new Error(`unknown machine ${machine}`)
+  const os = listed ?? readAppSystems().get(machine) ?? DEFAULT_OS
   return [sshProgram(), [...SSH_OPTIONS, machine, CONNECT_COMMAND[os]]]
 }
 
@@ -168,8 +197,10 @@ export const agentdCommandOf = (
  * and ends once its stdin closes, so a crashed bridge leaves no relay behind.
  */
 export const agentdSpawner =
-  (agentd: string, machines: ReadonlyMap<string, MachineOs>) =>
+  (agentd: string, machines: ReadonlyMap<string, MachineOs | null>, appMachinesFile: string) =>
   (machine: Machine): AgentdProcess => {
-    const [program, args] = agentdCommandOf(agentd, machines, machine)
+    const [program, args] = agentdCommandOf(agentd, machines, machine, () =>
+      appSystemsAt(appMachinesFile)
+    )
     return spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
   }

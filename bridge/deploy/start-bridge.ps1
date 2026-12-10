@@ -4,7 +4,8 @@
 param(
   [Parameter(Mandatory = $true)][string]$Origin,
   [int]$Port = 3060,
-  # ssh aliases of other machines the phone may reach (stage 3); empty: only this one
+  # ssh aliases of other machines the phone may reach (stage 3), `alias:macos` or `alias:linux`
+  # for a system other than the one in machines.json (else Windows); empty: only this one
   [string]$Machines = ''
 )
 $ErrorActionPreference = 'Stop'

@@ -33,7 +33,7 @@ const serve = async () => {
     origins: config.origins,
     // Read again for every device, so a removed line locks it out without a restart.
     isAuthorized: async (token) => isKnownToken(await loadTokenHashes(config.tokenFile), token),
-    machines: config.machines,
+    machines: [...config.machines.keys()],
     spawnAgentd: agentdSpawner(config.agentd, config.machines)
   })
   server.listen(config.port, HOST, () =>

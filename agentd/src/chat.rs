@@ -12,6 +12,12 @@ use crate::hooks;
 use crate::usage::Tokens;
 
 const SYNTHETIC_MODEL: &str = "<synthetic>";
+/// `subtype` of the system line a transcript keeps for a slash command Claude Code ran itself.
+const LOCAL_COMMAND: &str = "local_command";
+const COMMAND_STREAMS: [(&str, &str); 2] = [
+    ("<local-command-stdout>", "</local-command-stdout>"),
+    ("<local-command-stderr>", "</local-command-stderr>"),
+];
 const INTERRUPTED_PREFIX: &str = "[Request interrupted by user";
 /// `origin.kind` of a message another agent of the session sent, mostly a subagent's hand-back.
 const PEER_ORIGIN: &str = "peer";
@@ -26,8 +32,8 @@ const REPORT_START: &str = "The report follows:";
 const REPORT_INDENT: &str = "  ";
 /// Tags Claude Code wraps around what it adds to a user turn (found in real transcripts).
 /// `pasted_content` is a large paste from the terminal: raw, it would show as markup.
-const INJECTED_TAGS: [&str; 13] = [
-    "system-reminder", "local-command-caveat", "local-command-stderr", "command-message",
+const INJECTED_TAGS: [&str; 12] = [
+    "system-reminder", "local-command-caveat", "command-message",
     "task-notification", "agent-message", "ide_opened_file", "ide_selection", "browser_instruction", "user-prompt-submit-hook",
     "new-diagnostics", "persisted-output", "pasted_content",
 ];
@@ -136,6 +142,9 @@ pub fn message_from(line: &Value) -> Option<ChatMessage> {
         let blocks = vec![Block::Compacted];
         return Some(ChatMessage { uuid, role: Role::System, at, blocks, usage: None, is_mid_turn: false });
     }
+    if kind == "system" && line.get("subtype").and_then(Value::as_str) == Some(LOCAL_COMMAND) {
+        return local_command_line(line, uuid, at);
+    }
     if let Some(hook) = hooks::hook_of(line) {
         return Some(ChatMessage { uuid, role: Role::System, at, blocks: vec![hook], usage: None, is_mid_turn: false });
     }
@@ -166,8 +175,11 @@ pub fn message_from(line: &Value) -> Option<ChatMessage> {
     }
     // Claude Code writes API errors (limit reached, login expired) as a fake assistant reply;
     // the result event already carries the same text and the app shows it as a notice.
+    // A slash command Claude Code runs itself (`/context`, `/plugin`) answers live the same way,
+    // marked with `local_command_source`; that answer is all the user gets back.
     if message.get("model").and_then(Value::as_str) == Some(SYNTHETIC_MODEL) {
-        return None;
+        let block = line.get("local_command_source").and_then(Value::as_str).and_then(command_output_of)?;
+        return Some(ChatMessage { uuid, role: Role::Assistant, at, blocks: vec![block], usage: None, is_mid_turn: false });
     }
     let mut blocks = blocks_of(message.get("content")?);
     if blocks.is_empty() {
@@ -176,6 +188,30 @@ pub fn message_from(line: &Value) -> Option<ChatMessage> {
     with_patch(&mut blocks, line);
     let usage = usage_of(message);
     Some(ChatMessage { uuid, role, at, blocks, usage, is_mid_turn: false })
+}
+
+/// The transcript keeps a slash command Claude Code ran itself as system lines: the command as
+/// typed (when no `<command-name>` user line holds it) and then its output.
+fn local_command_line(line: &Value, uuid: String, at: Option<String>) -> Option<ChatMessage> {
+    let content = line.get("content")?.as_str()?;
+    let (role, block) = match command_output_of(content) {
+        Some(output) => (Role::Assistant, output),
+        None => {
+            let (name, args) = content.trim().split_once(char::is_whitespace).unwrap_or((content.trim(), ""));
+            if !name.starts_with('/') {
+                return None;
+            }
+            (Role::User, Block::Command { name: name.to_string(), args: args.trim().to_string() })
+        }
+    };
+    Some(ChatMessage { uuid, role, at, blocks: vec![block], usage: None, is_mid_turn: false })
+}
+
+/// What a slash command printed, to stdout or, when it failed, to stderr.
+fn command_output_of(text: &str) -> Option<Block> {
+    let output = COMMAND_STREAMS.iter().find_map(|(open, close)| between(text, open, close))?;
+    let output = output.trim();
+    (!output.is_empty()).then(|| Block::CommandOutput { text: output.to_string() })
 }
 
 /// A prompt sent during a running turn is no user line in the transcript: Claude Code stores it
@@ -377,13 +413,23 @@ fn block_of(item: &Value) -> Option<Block> {
 /// Claude Code wraps slash commands and injected context in pseudo-XML tags.
 /// Commands become their own block; other tagged text is context, not chat.
 fn text_block(text: &str) -> Option<Block> {
+    // Only Claude Code's own lines start with these tags; an answer or a file that merely
+    // mentions one stays text.
+    let is_command_line = ["<command-", "<local-command-"].iter().any(|tag| text.trim_start().starts_with(tag));
+    if !is_command_line {
+        return plain_block(text);
+    }
     if let Some(name) = between(text, "<command-name>", "</command-name>") {
         let args = between(text, "<command-args>", "</command-args>").unwrap_or_default();
         return Some(Block::Command { name: name.trim().to_string(), args: args.trim().to_string() });
     }
-    if let Some(output) = between(text, "<local-command-stdout>", "</local-command-stdout>") {
-        return Some(Block::CommandOutput { text: output.trim().to_string() });
+    if COMMAND_STREAMS.iter().any(|(open, _)| text.contains(open)) {
+        return command_output_of(text);
     }
+    plain_block(text)
+}
+
+fn plain_block(text: &str) -> Option<Block> {
     if let Some(block) = shell_block(text) {
         return Some(block);
     }
@@ -488,6 +534,38 @@ mod tests {
         let output = user("u4", json!("<local-command-stdout>Compacted </local-command-stdout>"));
         assert_eq!(message_from(&command).unwrap().blocks, vec![Block::Command { name: "/compact".into(), args: "".into() }]);
         assert_eq!(message_from(&output).unwrap().blocks, vec![Block::CommandOutput { text: "Compacted".into() }]);
+    }
+
+    #[test]
+    fn shows_what_a_local_slash_command_answered_live() {
+        let reply = json!({ "type": "assistant", "uuid": "a1", "parent_tool_use_id": null,
+            "local_command_source": "<local-command-stdout>/plugin isn't available in this environment.</local-command-stdout>",
+            "message": { "role": "assistant", "model": "<synthetic>",
+                "content": [{ "type": "text", "text": "/plugin isn't available in this environment." }] } });
+        let message = message_from(&reply).unwrap();
+        assert_eq!(message.role, Role::Assistant);
+        assert_eq!(message.blocks, vec![Block::CommandOutput { text: "/plugin isn't available in this environment.".into() }]);
+    }
+
+    #[test]
+    fn keeps_text_that_only_mentions_a_command_tag() {
+        let text = "Claude Code writes `<command-name>/compact</command-name>` into the transcript.";
+        let answer = json!({ "type": "assistant", "uuid": "a2",
+            "message": { "role": "assistant", "content": [{ "type": "text", "text": text }] } });
+        assert_eq!(message_from(&answer).unwrap().blocks, vec![Block::Text { text: text.into() }]);
+    }
+
+    #[test]
+    fn reads_a_local_slash_command_from_the_transcript() {
+        let line = |uuid: &str, content: &str| json!({ "type": "system", "subtype": "local_command", "uuid": uuid, "content": content });
+        let command = message_from(&line("s1", "/plugin update academic-research-skills")).unwrap();
+        let output = message_from(&line("s2", "<local-command-stdout>## Context Usage</local-command-stdout>")).unwrap();
+        let failed = message_from(&line("s3", "<local-command-stderr>Unknown skill</local-command-stderr>")).unwrap();
+        assert_eq!((command.role, command.blocks), (Role::User, vec![Block::Command {
+            name: "/plugin".into(), args: "update academic-research-skills".into(),
+        }]));
+        assert_eq!((output.role, output.blocks), (Role::Assistant, vec![Block::CommandOutput { text: "## Context Usage".into() }]));
+        assert_eq!(failed.blocks, vec![Block::CommandOutput { text: "Unknown skill".into() }]);
     }
 
     #[test]

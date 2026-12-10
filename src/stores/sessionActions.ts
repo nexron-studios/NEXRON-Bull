@@ -108,6 +108,13 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     }
   }
 
+  /**
+   * Claude works in one of this app's tabs: it is stopped before the tab goes. Another app's chat
+   * goes on there; closing it here only stops watching.
+   */
+  const stopsOnClose = (target: SessionTarget) =>
+    needsStop(target) && !!target.tab && !useWatchedTabsStore().isAdopted(target.tab.id)
+
   /** Another app's chat goes on there, in its worktree; closing it here only stops watching. */
   const ownOf = <T extends { tab: { id: string } }>(closing: T[]) =>
     closing.filter(({ tab }) => !useWatchedTabsStore().isAdopted(tab.id))
@@ -136,7 +143,7 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     })
     const own = ownOf(closed)
     for (const { tab, target } of closed) {
-      if (needsStop(liveTargetOf(target))) await chat.stopAndWait(tab.id)
+      if (stopsOnClose(liveTargetOf(target))) await chat.stopAndWait(tab.id)
       closeTab(tab.id)
     }
     const keys = targets.flatMap(hiddenKeysOf)
@@ -166,13 +173,13 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
 
   /** Right away with undo; a tab whose Claude still works asks first, stopping is not undone. */
   const remove = (target: SessionTarget) => {
-    if (needsStop(target)) return ask('stop_and_remove', target)
+    if (stopsOnClose(target)) return ask('stop_and_remove', target)
     hideAll([target]).catch(handleError)
   }
 
   /** The tab's close button: unlike the menus it always asks, a finished chat too. */
   const requestRemove = (target: SessionTarget) =>
-    ask(needsStop(target) ? 'stop_and_remove' : 'remove', target)
+    ask(stopsOnClose(target) ? 'stop_and_remove' : 'remove', target)
 
   /** "Remove all" over finished sessions: none of them has a Claude at work. */
   const removeAll = (targets: SessionTarget[]) => {

@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { createTerminalSession, type TerminalSession } from '@/lib/terminalSession'
 import { useTerminalStore } from '@/stores/terminals'
+import { useMachineOs } from '@/composables/useMachineOs'
 import { useTerminalPreferences } from '@/composables/useTerminalPreferences'
 import { fontSizeOf } from '@/utils/terminal'
 import type { TerminalEntry } from '@/utils/terminalEntry'
@@ -12,6 +13,7 @@ const sessions = new Map<string, TerminalSession>()
 export const useTerminalSessions = () => {
   const store = useTerminalStore()
   const settings = useTerminalPreferences()
+  const { fetchOsOf } = useMachineOs()
   /** The settings' font size as xterm can draw it */
   const fontSize = computed(() => fontSizeOf(settings.fontSize.value))
 
@@ -23,7 +25,8 @@ export const useTerminalSessions = () => {
       ...entry,
       shellChoice: () => settings.shell.value,
       fontSize: fontSize.value,
-      onShell: (shell) => store.setShell(entry.id, shell)
+      onShell: (shell) => store.setShell(entry.id, shell),
+      fetchMachineOs: fetchOsOf
     })
     sessions.set(entry.id, session)
     return session

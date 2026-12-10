@@ -155,6 +155,10 @@ npm run token -- phone      # prints the token once; only its hash is kept
 powershell -File deploy\register-bridge-task.ps1 -Origin https://<host>
 ```
 
+Other machines the phone may reach go in `-Machines a,b` (`BULL_BRIDGE_MACHINES`), as ssh aliases
+of the bridge user. `mac-mini:macos` or `nas:linux` names the system; a machine without one gets
+the system Bull's own machine list found, and Windows when Bull never checked it.
+
 The token hashes live in `%USERPROFILE%\.nexron-chat\bridge-tokens`; deleting a line locks that
 device out. `bridge/deploy/Caddyfile.bull.template` is the proxy block (tailnet only), and
 `npm run build` puts the app into `dist/`. To try it locally, run a bridge on a side port and let

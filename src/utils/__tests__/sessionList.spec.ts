@@ -345,7 +345,7 @@ describe('rowActivityOf', () => {
       input: { command: 'git push -u origin' },
       suggestions: []
     }
-    expect(rowActivityOf(tab('a', { status: 'asking', permission }))).toEqual({
+    expect(rowActivityOf(tab('a', { status: 'asking', permissions: [permission] }))).toEqual({
       kind: 'tool',
       tool: 'Bash',
       target: 'git push -u origin'
@@ -354,7 +354,7 @@ describe('rowActivityOf', () => {
 
   it('should tell a question apart from an approval', () => {
     const permission = { requestId: 'r1', toolName: 'AskUserQuestion', input: {}, suggestions: [] }
-    expect(rowActivityOf(tab('a', { status: 'asking', permission }))).toEqual({
+    expect(rowActivityOf(tab('a', { status: 'asking', permissions: [permission] }))).toEqual({
       kind: 'ask',
       reason: 'question'
     })

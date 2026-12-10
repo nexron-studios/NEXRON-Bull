@@ -85,6 +85,14 @@ describe('withoutEchoed', () => {
     )
   })
 
+  it('should match the prompt agentd sent with its handoff note in front', () => {
+    const moved = echo('u9', [
+      { type: 'text', text: '[Bull: Kontowechsel] Dieser Chat geht hier weiter.\n---\n' },
+      { type: 'text', text: 'first' }
+    ])
+    expect(withoutEchoed([first, second], moved)).toEqual([second])
+  })
+
   it('should match a slash command Claude turned into a command block', () => {
     const compact = pendingText('d', '/compact keep the plan')
     const command = echo('u4', [{ type: 'command', name: '/compact', args: 'keep the plan' }])

@@ -56,6 +56,7 @@ const QUEUED_LINES: usize = 256;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
+    /// The app takes this text for "no Claude runs there" (`isRefusal` in `src/utils/chatTab.ts`).
     #[error("no running tab {0}")]
     NoTab(String),
     #[error("session {0} is still running; stop it first")]
@@ -68,6 +69,9 @@ pub enum DaemonError {
     NoHome,
     #[error("Claude in tab {0} did not stop")]
     NotStopped(String),
+    /// A move failed and so did starting Claude again where it was.
+    #[error("{0}")]
+    MoveFailed(String),
     #[error(transparent)]
     Claude(#[from] claude::ClaudeError),
     #[error(transparent)]
@@ -152,6 +156,8 @@ pub struct Daemon<W: Write + Send + 'static> {
     /// Profiles whose login Claude refused, with their credentials' last change then: a new
     /// login changes the file and makes the profile usable again.
     pub(crate) failed_logins: LoginFailures,
+    /// Profiles that refused a chat as full, until their reset; see `limits::Refusals`.
+    pub(crate) refusals: limits::Refusals,
     /// Chat titles by session id, see `title_flow`.
     pub(crate) titles: TitleStore,
     /// Tabs with a title call running, each with the newest message sent meanwhile.
@@ -191,6 +197,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             carried: Mutex::new(HashMap::new()),
             move_turn: Mutex::new(()),
             failed_logins: LoginFailures::default(),
+            refusals: limits::Refusals::default(),
             titles: TitleStore::load(home().as_deref()),
             title_waiting: Mutex::new(HashMap::new()),
             creating_worktrees: Mutex::new(HashMap::new()),

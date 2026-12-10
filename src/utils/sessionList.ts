@@ -1,7 +1,13 @@
 import type { ChatMessage, LiveBlockKind, SessionSummaryProps } from '@/types/agentd.type'
 import { activityOf } from '@/utils/activity'
 import { openQuestionOf } from '@/utils/answerCallouts'
-import { isBusyStatus, turnMessagesOf, type ChatTabState, type TabStatus } from '@/utils/chatTab'
+import {
+  askOf,
+  isBusyStatus,
+  turnMessagesOf,
+  type ChatTabState,
+  type TabStatus
+} from '@/utils/chatTab'
 import { liveActivityOf } from '@/utils/liveStream'
 import { askReasonOf } from '@/utils/notifications'
 import { listedTabOf, runningSinceOf } from '@/utils/shownStatus'
@@ -296,11 +302,12 @@ export const rowActivityOf = (
   tab: ChatTabState,
   live: LiveBlockKind | null = liveActivityOf(tab.live)
 ): RowActivity | null => {
-  if (tab.permission) {
-    const reason = askReasonOf(tab.permission.toolName)
+  const ask = askOf(tab)
+  if (ask) {
+    const reason = askReasonOf(ask.toolName)
     if (reason === 'question' || reason === 'plan') return { kind: 'ask', reason }
-    const target = shortTarget(summarizeToolInput(tab.permission.input))
-    return { kind: 'tool', tool: tab.permission.toolName, target }
+    const target = shortTarget(summarizeToolInput(ask.input))
+    return { kind: 'tool', tool: ask.toolName, target }
   }
   if (openQuestionOf(tab)) return { kind: 'ask', reason: 'question' }
   if (tab.status !== 'working') return null

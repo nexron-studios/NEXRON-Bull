@@ -6,7 +6,7 @@ import { createFrameQueue } from '@/lib/frameQueue'
 import { handleError } from '@/lib/error'
 import { startRefusalNoticeOf } from '@/lib/worktreeText'
 import { queryClient } from '@/lib/queryClient'
-import { disconnectedNoticeOf, useChatAttach } from '@/stores/chatAttach'
+import { disconnectedNoticeOf, isDisconnected, useChatAttach } from '@/stores/chatAttach'
 import { useConnectorSetupStore } from '@/stores/connectorSetup'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
@@ -29,8 +29,10 @@ import type {
 } from '@/types/agentd.type'
 import {
   applyEvent,
+  askOf,
   hasRepliedThisTurn,
   isBusyStatus,
+  isRefusal,
   newTab,
   savedTabOf,
   hasSameTurnInputs,
@@ -43,6 +45,7 @@ import {
   withPendingPrompt,
   withTurnClock,
   withTurnCut,
+  withoutAsk,
   type ChatTabState,
   type PermissionAsk,
   type SavedTab
@@ -389,13 +392,17 @@ export const useChatStore = defineStore(
       if (event.type === 'started' && !tabOf(id)) return void attach.adoptStarted()
       const now = Date.now()
       const wasBusy = !!tabOf(id)?.turn
-      const pendingBefore = tabOf(id)?.pending ?? []
-      // Claude is gone or refused a request: what it has not taken up never reaches it. An error
-      // that answers no request (a failed login, a limit step) says nothing about what was sent.
+      const before = tabOf(id)
+      const pendingBefore = before?.pending ?? []
+      // Claude is gone or never started: what it has not taken up never reaches it. Any other
+      // error (a failed login, a limit step, a refused `/clear`) says nothing about what was sent.
       const isRefused =
-        (event.type === 'error' && event.id !== null) || event.type === 'worktree_refused'
-      if (event.type === 'exited' || isRefused) giveBack(id)
-      if (event.type === 'exited') giveBackHeld(id)
+        (event.type === 'error' && !!before && isRefusal(before, event)) ||
+        event.type === 'worktree_refused'
+      if (event.type === 'exited' || isRefused) {
+        giveBack(id)
+        giveBackHeld(id)
+      }
       settleUnechoed(id, event)
       const isCarried = carriesTurn(id, event)
       update(id, (tab) => {
@@ -410,11 +417,12 @@ export const useChatStore = defineStore(
       const notices = event.type === 'claude' ? agentNoticesOf(event.event, now) : []
       // Most events carry none; skip the second pass over all tabs for them.
       if (notices.length) update(id, (tab) => withAgentNotices(tab, notices))
-      // An exited Claude took its background agents and shells along; a restart lists none of them.
+      // An exited or vanished Claude took its background agents and shells along; a restart lists
+      // none of them.
       const tasks =
         event.type === 'claude'
           ? backgroundTasksOf(event.event)
-          : event.type === 'exited'
+          : event.type === 'exited' || isRefused
             ? { active: [] }
             : null
       if (tasks) update(id, (tab) => withBackgroundTasks(tab, tasks, now))
@@ -756,9 +764,10 @@ export const useChatStore = defineStore(
       id: string,
       decision: (permission: PermissionAsk) => Record<string, unknown>
     ) => {
-      const permission = tabOf(id)?.permission
+      const tab = tabOf(id)
+      const permission = tab && askOf(tab)
       if (!permission) return
-      update(id, (t) => ({ ...t, permission: null, status: 'working' }))
+      update(id, (t) => withoutAsk(t, permission.requestId))
       toTab(id, {
         op: 'permission',
         tab: id,
@@ -916,8 +925,11 @@ export const useChatStore = defineStore(
 
     const close = (id: string) => {
       const tab = tabOf(id)
-      // A tab another app started is that app's chat: this one only stops watching it.
-      if (tab && tab.status !== 'ended' && !attach.isWatchedOnly(id))
+      // A tab another app started is that app's chat: this one only stops watching it. One whose
+      // machine dropped still runs there: the stop goes out on a new connection (lost if the
+      // machine is still unreachable).
+      const isRunning = !!tab && (tab.status !== 'ended' || isDisconnected(tab))
+      if (isRunning && !attach.isWatchedOnly(id))
         toTab(id, { op: 'stop', tab: id }).catch(handleError)
       attach.forgetClosed(id)
       queued.value.delete(id)

@@ -1,6 +1,8 @@
 import type { ITheme } from '@xterm/xterm'
 import type { TerminalRequest } from '@/stores/terminalRequests'
+import type { MachineOs } from '@/types/machine.type'
 import type { SystemName } from '@/utils/platform'
+import { posixStringOf, powershellStringOf } from '@/utils/shellString'
 import {
   DEFAULT_TERMINAL_FONT_SIZE,
   terminalShellList,
@@ -93,9 +95,6 @@ export const terminalThemeOf = (read: (token: string) => string, isDark: boolean
   }
 }
 
-/** Single-quoted for PowerShell: only a quote itself needs escaping, by doubling it. */
-const powershellString = (value: string): string => `'${value.replaceAll("'", "''")}'`
-
 /**
  * PSReadLine shows a grey guess from the history after a draft, which Right arrow would accept.
  * Asks for the parameter rather than the module: PSReadLine 2.0 (Windows PowerShell 5.1) has no
@@ -107,20 +106,46 @@ const NO_PREDICTION_LINE =
 const POWERSHELL_LIST: readonly TerminalShell[] = ['pwsh', 'powershell']
 
 /**
+ * The lines that give the login shell on another machine its environment and folder, in the syntax
+ * of the shell its system logs in to: PowerShell on Windows, a POSIX shell (zsh, bash) elsewhere.
+ * Single quotes keep `$` and backticks in a folder name literal.
+ */
+const remoteSetupLinesOf = (request: TerminalRequest, os: MachineOs): string[] => {
+  const env = Object.entries(request.env ?? {})
+  const cd = (quote: (value: string) => string) => (request.cwd ? [`cd ${quote(request.cwd)}`] : [])
+  switch (os) {
+    case 'windows':
+      return [
+        ...env.map(([name, value]) => `$env:${name} = ${powershellStringOf(value)}`),
+        ...cd(powershellStringOf)
+      ]
+    case 'macos':
+    case 'linux':
+      return [
+        ...env.map(([name, value]) => `export ${name}=${posixStringOf(value)}`),
+        ...cd(posixStringOf)
+      ]
+    default: {
+      const unhandled: never = os
+      throw new Error(`Unhandled machine system: ${unhandled}`)
+    }
+  }
+}
+
+/**
  * What is typed into a fresh shell once it is ready, as one string with a carriage return per line;
  * a draft comes last without one, so it waits on the prompt for the user to finish.
- * On another machine the terminal is `ssh -t` into the login shell, so its environment and folder
- * are set by typing, in PowerShell, which the Windows hosts log in to; here the shell got both at
- * the start and is `shell`. Single quotes keep `$` and backticks in a folder name literal.
+ * On another machine (`remoteOs` is its system) the terminal is `ssh -t` into the login shell, so
+ * its environment and folder are set by typing; on this one (`remoteOs` is `null`) the shell got
+ * both at the start and is `shell`.
  */
-export const startupInputOf = (request: TerminalRequest, shell: TerminalShell): string => {
-  const lines: string[] = []
-  const isPowerShell = !!request.machine || POWERSHELL_LIST.includes(shell)
-  if (request.machine) {
-    for (const [name, value] of Object.entries(request.env ?? {}))
-      lines.push(`$env:${name} = ${powershellString(value)}`)
-    if (request.cwd) lines.push(`cd ${powershellString(request.cwd)}`)
-  }
+export const startupInputOf = (
+  request: TerminalRequest,
+  shell: TerminalShell,
+  remoteOs: MachineOs | null
+): string => {
+  const lines = remoteOs ? remoteSetupLinesOf(request, remoteOs) : []
+  const isPowerShell = remoteOs ? remoteOs === 'windows' : POWERSHELL_LIST.includes(shell)
   if (request.draft && isPowerShell) lines.push(NO_PREDICTION_LINE)
   if (request.command) lines.push(request.command)
   return lines.map((line) => `${line}\r`).join('') + (request.draft ?? '')

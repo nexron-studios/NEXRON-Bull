@@ -8,6 +8,7 @@ import i18n from '@/i18n'
 import { copyText } from '@/lib/clipboard'
 import { handleError, reportAgentdFailure } from '@/lib/error'
 import { ClearRefusedError, useChatStore } from '@/stores/chat'
+import { isDisconnected } from '@/stores/chatAttach'
 import { useHiddenSessionsStore } from '@/stores/hiddenSessions'
 import { useRememberedSettingsStore } from '@/stores/rememberedSettings'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
@@ -108,6 +109,17 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     }
   }
 
+  /** Claude works there, or may: a dropped machine's tab still runs on it. */
+  const isRunning = (target: SessionTarget) =>
+    needsStop(target) || (!!target.tab && isDisconnected(target.tab))
+
+  /**
+   * Claude runs in one of this app's tabs: it is stopped before the tab goes. Another app's chat
+   * goes on there; closing it here only stops watching.
+   */
+  const stopsOnClose = (target: SessionTarget) =>
+    isRunning(target) && !!target.tab && !useWatchedTabsStore().isAdopted(target.tab.id)
+
   /** Another app's chat goes on there, in its worktree; closing it here only stops watching. */
   const ownOf = <T extends { tab: { id: string } }>(closing: T[]) =>
     closing.filter(({ tab }) => !useWatchedTabsStore().isAdopted(tab.id))
@@ -136,7 +148,7 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     })
     const own = ownOf(closed)
     for (const { tab, target } of closed) {
-      if (needsStop(liveTargetOf(target))) await chat.stopAndWait(tab.id)
+      if (stopsOnClose(liveTargetOf(target))) await chat.stopAndWait(tab.id)
       closeTab(tab.id)
     }
     const keys = targets.flatMap(hiddenKeysOf)
@@ -166,17 +178,17 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
 
   /** Right away with undo; a tab whose Claude still works asks first, stopping is not undone. */
   const remove = (target: SessionTarget) => {
-    if (needsStop(target)) return ask('stop_and_remove', target)
+    if (stopsOnClose(target)) return ask('stop_and_remove', target)
     hideAll([target]).catch(handleError)
   }
 
   /** The tab's close button: unlike the menus it always asks, a finished chat too. */
   const requestRemove = (target: SessionTarget) =>
-    ask(needsStop(target) ? 'stop_and_remove' : 'remove', target)
+    ask(stopsOnClose(target) ? 'stop_and_remove' : 'remove', target)
 
   /** "Remove all" over finished sessions: none of them has a Claude at work. */
   const removeAll = (targets: SessionTarget[]) => {
-    const finished = targets.filter((target) => !needsStop(target))
+    const finished = targets.filter((target) => !isRunning(target))
     if (finished.length) hideAll(finished).catch(handleError)
   }
 

@@ -75,7 +75,7 @@ export const cardStepOf = (tab: ChatTabState): CardStep => {
   const isBusy = isBusyStatus(tab.status)
   const activity = isBusy ? rowActivityOf(tab) : null
   if (activity && activity.kind !== 'state')
-    return { kind: 'activity', activity, isApproval: tab.permission !== null }
+    return { kind: 'activity', activity, isApproval: tab.permissions.length > 0 }
   const reply = summaryOf(isBusy ? turnMessagesOf(tab) : tab.messages)
   if (reply) return { kind: 'reply', text: reply }
   return activity ? { kind: 'activity', activity, isApproval: false } : { kind: 'none' }

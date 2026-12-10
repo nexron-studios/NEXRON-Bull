@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { localPathService } from '@/api/services/localPath.service'
+import { useChatFolder } from '@/composables/useChatFolder'
 import { useImageNameScope } from '@/composables/useImageNameScope'
 import { openLink } from '@/lib/links'
 import { isDesktopApp } from '@/lib/platform'
@@ -8,6 +9,7 @@ import ChatCallout from '@/components/chat/ChatCallout.vue'
 import { copyText } from '@/lib/clipboard'
 import { handleError } from '@/lib/error'
 import { renderSegments } from '@/lib/markdown'
+import { linkTargetOf } from '@/utils/linkTarget'
 import { settledLengthOf } from '@/utils/markdownStream'
 import { systemNameOf } from '@/utils/platform'
 
@@ -33,6 +35,7 @@ const SIZE_CLASSES = {
 const SPACING = { body: 'space-y-3', small: 'space-y-2' } as const
 
 const chatScope = useImageNameScope()
+const chatFolder = useChatFolder()
 
 // Paths open in the file manager only in the app, and only for a chat on this computer.
 const pathSystem = computed(() =>
@@ -57,17 +60,37 @@ const copyCode = (button: HTMLElement) => {
   void copyText(button.closest('pre')?.querySelector('code')?.textContent ?? '')
 }
 
+const showPath = (path: string) => void localPathService.show(path).catch(handleError)
+
+// The href as Claude wrote it: `link.href` would resolve `src/a.ts` or `#x` against Bull's own
+// address, which the system browser cannot open and the phone would open as Bull itself.
+const followLink = (href: string) => {
+  const linkTarget = linkTargetOf(href, pathSystem.value, chatFolder?.value ?? null)
+  switch (linkTarget.kind) {
+    case 'web':
+      return void openLink(linkTarget.url).catch(handleError)
+    case 'path':
+      return showPath(linkTarget.path)
+    case 'none':
+      return
+    default: {
+      const unhandled: never = linkTarget
+      throw new Error(`Unhandled link target: ${JSON.stringify(unhandled)}`)
+    }
+  }
+}
+
 // Links would navigate the app window away; they open in the system browser instead.
 const handleClick = (event: MouseEvent) => {
   const target = event.target as HTMLElement
   const copyButton = target.closest<HTMLElement>('[data-copy]')
   if (copyButton) return copyCode(copyButton)
   const path = target.closest<HTMLElement>('[data-path]')?.dataset.path
-  if (path) return void localPathService.show(path).catch(handleError)
+  if (path) return showPath(path)
   const link = target.closest('a')
   if (!link) return
   event.preventDefault()
-  openLink(link.href).catch(handleError)
+  followLink(link.getAttribute('href') ?? '')
 }
 </script>
 

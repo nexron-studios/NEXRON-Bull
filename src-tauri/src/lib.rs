@@ -24,7 +24,21 @@ use tauri::{Emitter, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First, so a second launch hands over before it sets anything up. Windows starts one from the
+    // pinned taskbar button or the Start menu while Bull runs: the window's own AppUserModelID
+    // (window_icon.rs) keeps the taskbar from matching it to the shortcut. The plugin keys on the
+    // identifier, which a build from `target/` shares; it skips the guard to keep running beside
+    // the installed app.
+    #[cfg(desktop)]
+    let builder = if installed_app::runs_from_build_dir() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app)
+        }))
+    };
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -87,4 +101,15 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Bull failed to start");
+}
+
+#[cfg(desktop)]
+fn show_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    // A window that will not come forward still runs; the second launch has nothing to add.
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
 }

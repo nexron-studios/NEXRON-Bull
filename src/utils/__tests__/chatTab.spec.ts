@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyEvent,
+  askOf,
   backgroundWorkOf,
   withBackgroundTasks,
   newTab,
@@ -16,7 +17,7 @@ import {
   type SavedTab
 } from '../chatTab'
 import { listedTabOf, shownStatusOf } from '../shownStatus'
-import type { ChatMessage, LiveBlock } from '@/types/agentd.type'
+import type { AgentdEvent, ChatMessage, LiveBlock } from '@/types/agentd.type'
 import { pendingMessageOf } from '../pendingPrompts'
 
 const tab = (): ChatTabState =>
@@ -216,9 +217,9 @@ describe('applyEvent', () => {
         request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt' } }
       }
     })
-    expect([next.status, next.permission]).toEqual([
+    expect([next.status, next.permissions]).toEqual([
       'asking',
-      { requestId: 'r1', toolName: 'Write', input: { file_path: 'a.txt' }, suggestions: [] }
+      [{ requestId: 'r1', toolName: 'Write', input: { file_path: 'a.txt' }, suggestions: [] }]
     ])
   })
 
@@ -240,7 +241,7 @@ describe('applyEvent', () => {
         tab: 't1',
         request_id: 'r1'
       })
-      expect([next.status, next.permission]).toEqual(['working', null])
+      expect([next.status, next.permissions]).toEqual(['working', []])
     })
 
     it('should keep the card when another ask was decided', () => {
@@ -249,7 +250,45 @@ describe('applyEvent', () => {
         tab: 't1',
         request_id: 'r0'
       })
-      expect([next.status, next.permission?.requestId]).toEqual(['asking', 'r1'])
+      expect([next.status, askOf(next)?.requestId]).toEqual(['asking', 'r1'])
+    })
+  })
+
+  describe('several open asks', () => {
+    const askFor = (requestId: string): AgentdEvent => ({
+      type: 'claude',
+      tab: 't1',
+      event: {
+        type: 'control_request',
+        request_id: requestId,
+        request: { subtype: 'can_use_tool', tool_name: 'Write', input: {} }
+      }
+    })
+
+    it('should show the first ask and keep the second behind it, once each', () => {
+      const next = [askFor('r1'), askFor('r2'), askFor('r1')].reduce(applyEvent, tab())
+      expect([askOf(next)?.requestId, next.permissions.map((ask) => ask.requestId)]).toEqual([
+        'r1',
+        ['r1', 'r2']
+      ])
+    })
+
+    it('should stay asking when another app decided the first of two', () => {
+      const next = applyEvent([askFor('r1'), askFor('r2')].reduce(applyEvent, tab()), {
+        type: 'permission_resolved',
+        tab: 't1',
+        request_id: 'r1'
+      })
+      expect([next.status, askOf(next)?.requestId]).toEqual(['asking', 'r2'])
+    })
+
+    it('should drop every ask when the turn ends', () => {
+      const next = applyEvent([askFor('r1'), askFor('r2')].reduce(applyEvent, tab()), {
+        type: 'claude',
+        tab: 't1',
+        event: { type: 'result', subtype: 'error_during_execution', is_error: true }
+      })
+      expect([next.status, next.permissions]).toEqual(['idle', []])
     })
   })
 
@@ -274,7 +313,7 @@ describe('applyEvent', () => {
         }
       }
     })
-    expect(next.permission?.suggestions).toEqual([rule])
+    expect(askOf(next)?.suggestions).toEqual([rule])
   })
 
   it('should show a limit message as notice but not an interrupted turn', () => {

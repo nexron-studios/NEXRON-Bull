@@ -213,12 +213,14 @@ describe('tabActivityOf', () => {
     const view = tabActivityOf(
       working([prompt('p1', 0)], {
         status: 'asking',
-        permission: {
-          requestId: 'r1',
-          toolName: 'Bash',
-          input: { command: 'git push -u origin feat/bull-brand' },
-          suggestions: []
-        }
+        permissions: [
+          {
+            requestId: 'r1',
+            toolName: 'Bash',
+            input: { command: 'git push -u origin feat/bull-brand' },
+            suggestions: []
+          }
+        ]
       })
     )
     expect(view.state).toEqual({

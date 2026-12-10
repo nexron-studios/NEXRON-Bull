@@ -29,8 +29,10 @@ portable-pty = "0.9"
 # Reads the screen of the hidden Claude that Bull dictates through (dictation_screen.rs).
 vt100 = "0.18"
 
-# Updates come as signed installers from the GitHub release (`latest.json`); mobile has none.
+# Updates come as signed installers from the GitHub release (`latest.json`); mobile has none,
+# and no second instance to send to the first one either (lib.rs).
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 
 # The account's login shell when $SHELL is missing, as for an app launchd started

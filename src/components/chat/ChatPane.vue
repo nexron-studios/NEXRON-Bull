@@ -37,6 +37,7 @@ import { useChatSearch } from '@/composables/useChatSearch'
 import { useDoubleEscape } from '@/composables/useDoubleEscape'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { provideImageNameScope } from '@/composables/useImageNameScope'
+import { provideChatFolder } from '@/composables/useChatFolder'
 import { provideCalloutTarget } from '@/composables/useCalloutTarget'
 import { provideMarkupTarget } from '@/composables/useMarkupTarget'
 import { useOlderHistory } from '@/composables/useOlderHistory'
@@ -49,7 +50,7 @@ import { useDraftStore } from '@/stores/drafts'
 import { useRewindStore } from '@/stores/rewind'
 import type { QueuedPromptProps } from '@/types/agentd.type'
 import { latestAnswerOf } from '@/utils/answerCallouts'
-import type { ChatTabState } from '@/utils/chatTab'
+import { askOf, type ChatTabState } from '@/utils/chatTab'
 import { buildStream, firstTurnIndexOf } from '@/utils/chatStream'
 import type { PendingImage } from '@/utils/content'
 import type { Delivery } from '@/utils/pendingPrompts'
@@ -94,6 +95,7 @@ const reducedMotion = usePreferredReducedMotion()
 const { hasMoreAbove } = useScrollEdges(scroller)
 
 const isWorking = computed(() => tab.status === 'working' || tab.status === 'asking')
+const ask = computed(() => askOf(tab))
 // Every streamed token replaces the tab object, but not its message lists. These computeds return
 // the same arrays then, so the history is only regrouped when a message actually arrives.
 const known = computed(() => tab.messages)
@@ -121,7 +123,7 @@ const isEmpty = computed(
     !hasConversation(messages.value) &&
     !tab.hasMore &&
     tab.live.kind === 'none' &&
-    !tab.permission &&
+    !ask.value &&
     !isWorking.value &&
     !isQueued.value
 )
@@ -138,9 +140,9 @@ const emptyHint = computed(() =>
     : t('chat.clawd_hint_here', { folder: folderNameOf(tab.cwd) })
 )
 
-const approvalKind = computed(() => (tab.permission ? approvalKindOf(tab.permission) : null))
+const approvalKind = computed(() => (ask.value ? approvalKindOf(ask.value) : null))
 // Leaving plan mode is a permission too; its input is the plan as markdown.
-const plan = computed(() => planOf(tab.permission))
+const plan = computed(() => planOf(ask.value))
 // While tabs switch, the leaving pane is still mounted; only the active one answers keys.
 const isCurrent = computed(() => chat.activeId === tab.id)
 
@@ -204,6 +206,7 @@ provideCalloutTarget({
   isLatestAnswer: (messageId) => latestAnswerId.value === messageId
 })
 provideImageNameScope(() => ({ tabId: tab.id, machine: tab.machine, sessionId: tab.sessionId }))
+provideChatFolder(() => tab.cwd)
 // "Bearbeiten" under a sent prompt goes back to before it through the rewind dialog.
 providePromptEdit(usePromptEditOf(() => tab))
 
@@ -220,7 +223,7 @@ const settleArrival = (event: AnimationEvent, key: string) => {
 }
 
 // The newest message, not the count: an older page landing above is no reason to follow.
-watch(() => [messages.value.at(-1)?.uuid, tab.live, tab.permission] as const, follow)
+watch(() => [messages.value.at(-1)?.uuid, tab.live, ask.value] as const, follow)
 watch(() => tab.id, scrollToBottom, { immediate: true })
 // Before the render that adds them, so they mount already rising.
 watch(
@@ -317,9 +320,10 @@ const handlePreviewClick = (event: MouseEvent) => {
           <ChatLiveBlock :tab />
           <ChatShellRuns :tab-id="tab.id" />
           <ChatQuestionCard
-            v-if="approvalKind === 'question' && tab.permission"
+            v-if="approvalKind === 'question' && ask"
             :id="approvalIdOf(tab.id)"
-            :permission="tab.permission"
+            :key="ask.requestId"
+            :permission="ask"
             :is-keyed="isCurrent"
             @answer="(answers) => chat.answerQuestion(tab.id, answers)"
             @skip="chat.answer(tab.id, false)"
@@ -333,9 +337,9 @@ const handlePreviewClick = (event: MouseEvent) => {
             @adjust="adjustPlan"
           />
           <ChatPermissionCard
-            v-else-if="tab.permission"
+            v-else-if="ask"
             :id="approvalIdOf(tab.id)"
-            :permission="tab.permission"
+            :permission="ask"
             :is-keyed="isCurrent"
             @answer="(isAllowed, reason) => chat.answer(tab.id, isAllowed, reason)"
             @always="chat.allowAlways(tab.id)"

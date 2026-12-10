@@ -1703,6 +1703,7 @@ export default {
   },
   errors: {
     unexpected: 'Something went wrong: {message}',
+    link_refused: 'Bull only opens web and mail links.',
     unreachable: '{machine} is not reachable. Try again once the machine is back online.',
     dictation: {
       claude_missing:

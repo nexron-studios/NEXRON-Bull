@@ -142,6 +142,17 @@ describe('useChatStore: lost connection to this computer', () => {
     ])
   })
 
+  it('should still stop Claude of a tab closed while the connection is lost', () => {
+    const chat = useChatStore()
+    chat.tabs = [{ ...liveTab('t1', null), status: 'working' as const }]
+    emit({ type: 'disconnected', machine: null, connection: 1 })
+    send.mockClear()
+
+    chat.close('t1')
+
+    expect(send.mock.calls).toEqual([[{ op: 'stop', tab: 't1' }, null]])
+  })
+
   it('should ask this computer again which tabs run and clear the notice', async () => {
     ask.mockResolvedValue({ type: 'tabs', id: 1, tabs: [] })
     const chat = useChatStore()
@@ -194,12 +205,14 @@ describe('useChatStore: approvals, retries and Ctrl+B', () => {
   const asking = () => ({
     ...liveTab('t1', null),
     status: 'asking' as const,
-    permission: {
-      requestId: 'r1',
-      toolName: 'Bash',
-      input: { command: 'git push' },
-      suggestions: []
-    }
+    permissions: [
+      {
+        requestId: 'r1',
+        toolName: 'Bash',
+        input: { command: 'git push' },
+        suggestions: []
+      }
+    ]
   })
 
   beforeEach(() => {
@@ -247,6 +260,52 @@ describe('useChatStore: approvals, retries and Ctrl+B', () => {
       }),
       null
     )
+  })
+
+  it('should drop the approval when the turn ends and answer nothing afterwards', () => {
+    const chat = useChatStore()
+    chat.tabs = [asking()]
+    emit({
+      type: 'claude',
+      tab: 't1',
+      event: { type: 'result', subtype: 'error_during_execution', is_error: true }
+    })
+    send.mockClear()
+
+    chat.answer('t1', true)
+
+    expect([chat.tabs[0].status, chat.tabs[0].permissions, send.mock.calls]).toEqual([
+      'idle',
+      [],
+      []
+    ])
+  })
+
+  it('should show a second approval Claude asks for once the first is answered', () => {
+    const chat = useChatStore()
+    chat.tabs = [asking()]
+    emit({
+      type: 'claude',
+      tab: 't1',
+      event: {
+        type: 'control_request',
+        request_id: 'r2',
+        request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt' } }
+      }
+    })
+
+    chat.answer('t1', true)
+    const afterFirst = [chat.tabs[0].status, chat.tabs[0].permissions.map((ask) => ask.requestId)]
+    chat.answer('t1', true)
+
+    expect([afterFirst, chat.tabs[0].status, send.mock.calls]).toEqual([
+      ['asking', ['r2']],
+      'working',
+      [
+        [expect.objectContaining({ op: 'permission', request_id: 'r1' }), null],
+        [expect.objectContaining({ op: 'permission', request_id: 'r2' }), null]
+      ]
+    ])
   })
 
   it('should show a retry Claude Code announced with the time of the next attempt', () => {

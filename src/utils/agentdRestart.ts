@@ -15,7 +15,7 @@ export const isRestartable = (tab: ChatTabState, holds: TabHolds): boolean => {
   if (tab.status === 'ended') return true
   if (tab.status !== 'idle') return false
   if (holds.hasHeld || holds.hasQueued) return false
-  if (tab.permission || tab.finishHold || tab.pending.length) return false
+  if (tab.permissions.length || tab.finishHold || tab.pending.length) return false
   if (tab.statusBeforeMove !== null || tab.moveAfterTurn !== null) return false
   if (tab.limit.kind === 'waiting') return false
   return !tab.backgroundTasks?.active.length

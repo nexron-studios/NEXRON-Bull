@@ -101,12 +101,14 @@ describe('cardStepOf', () => {
       status: 'asking',
       messages: [prompt('p1', 'go')],
       turn: { startedAt: 0, afterUuid: 'p1' },
-      permission: {
-        requestId: 'r1',
-        toolName: 'Bash',
-        input: { command: 'git push' },
-        suggestions: []
-      }
+      permissions: [
+        {
+          requestId: 'r1',
+          toolName: 'Bash',
+          input: { command: 'git push' },
+          suggestions: []
+        }
+      ]
     })
     expect(cardStepOf(asking)).toMatchObject({ kind: 'activity', isApproval: true })
   })

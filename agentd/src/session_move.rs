@@ -22,6 +22,10 @@ pub struct Carried {
 /// first turn never went through (the target's login failed); it moves on as it is. Without a
 /// `cwd` the folder Claude last worked in counts.
 pub fn carry_over(from: &Path, to: &Path, session_id: &str, is_fresh: bool, cwd: Option<&Path>, carried_note: Option<String>) -> Result<Carried, DaemonError> {
+    // The same folder under another name (a symlinked profile): the session is there already.
+    if transfer::is_same_folder(from, to) {
+        return Ok(Carried { session_id: session_id.to_string(), is_new: false });
+    }
     let transcript = find_transcript(Some(from.to_path_buf()), session_id)?;
     let note = match (carried_note, &transcript) {
         (Some(note), _) => Some(note),

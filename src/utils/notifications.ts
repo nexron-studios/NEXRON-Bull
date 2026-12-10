@@ -1,5 +1,5 @@
 import { openQuestionOf } from '@/utils/answerCallouts'
-import { isBusyStatus, type ChatTabState, type TabStatus } from '@/utils/chatTab'
+import { askOf, isBusyStatus, type ChatTabState, type TabStatus } from '@/utils/chatTab'
 import { DEFAULT_SOUNDS, soundOfGroup, type PickedSounds } from '@/utils/notifySounds'
 import { leftPercentOf } from '@/utils/percent'
 import { accountKeyOf, windowOf, type MachineQuota } from '@/utils/quota'
@@ -141,8 +141,8 @@ export const snapshotOf = (tab: ChatTabState, disconnectedNotice: string | null)
   id: tab.id,
   status: tab.status,
   finishedAt: tab.finishedAt,
-  requestId: tab.permission?.requestId ?? null,
-  toolName: tab.permission?.toolName ?? null,
+  requestId: askOf(tab)?.requestId ?? null,
+  toolName: askOf(tab)?.toolName ?? null,
   notice: tab.notice,
   isDisconnected: tab.notice !== null && tab.notice === disconnectedNotice,
   openQuestion: openQuestionOf(tab)

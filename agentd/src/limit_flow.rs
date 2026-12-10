@@ -44,8 +44,9 @@ pub(crate) struct Queued {
 
 /// What a finished turn means for the limit handling.
 enum TurnEnd {
-    /// It went through: maybe the move card is done, maybe the next waiting message goes out.
-    Done { is_move_settled: bool, next: Option<Vec<Value>> },
+    /// It ended without a limit: maybe the move card is done, maybe the next waiting message goes
+    /// out. `went_through`: it did not fail at all.
+    Done { is_move_settled: bool, went_through: bool, next: Option<Vec<Value>> },
     /// The account is full or its login failed; handle it with these start params and Claude's
     /// last rate info.
     Limit { params: StartParams, rate: Option<RateInfo>, reason: LimitReason },
@@ -94,11 +95,14 @@ impl<W: Write + Send + 'static> Daemon<W> {
             return;
         }
         match self.with_session(tab, |session| turn_end(session, event)) {
-            Some(TurnEnd::Done { is_move_settled, next }) => {
+            Some(TurnEnd::Done { is_move_settled, went_through, next }) => {
                 // A turn went through, so the login works again (on macOS no file tells, see
                 // `has_failed_login`).
                 if let Some(Ok(profile)) = self.with_session(tab, |session| profile_dir(session.params.profile.clone())) {
                     self.failed_logins.forget(&profile);
+                    if went_through {
+                        self.refusals.forget_main(&profile);
+                    }
                 }
                 if is_move_settled {
                     self.emit(&Event::Limit { tab: tab.into(), state: LimitState::None });
@@ -141,7 +145,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let current_dir = profile_dir(params.profile.clone())?;
         let current = accounts.profile(&current_dir);
         let policy = self.policy().clone();
-        let candidate = limits::candidates(&policy, &limits::project_of(&params.cwd), &current_dir, &accounts.open(self), &accounts.quotas, true)
+        let open = accounts.open(self, &current_dir, None);
+        let candidate = limits::candidates(&policy, &limits::project_of(&params.cwd), &current_dir, &open, &accounts.quotas, None, true)
             .into_iter()
             .next();
         // Without a place to go there is nothing to suggest or prepare; the limit will park the chat.
@@ -199,10 +204,13 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let quota = accounts.quota(&current_dir);
         let window = limits::full_window(rate, quota);
         let account = limits::full_account(&current, quota, rate, window.as_deref());
+        if reason == LimitReason::Full {
+            self.refusals.note(&current_dir, window.as_deref(), resume_at(account.resets_at_ms, now_ms()));
+        }
         let policy = self.policy().clone();
         let project = limits::project_of(&params.cwd);
-        let open = accounts.open(self);
-        let allowed = limits::candidates(&policy, &project, &current_dir, &open, &accounts.quotas, true);
+        let open = accounts.open(self, &current_dir, window.as_deref());
+        let allowed = limits::candidates(&policy, &project, &current_dir, &open, &accounts.quotas, window.as_deref(), true);
         match (policy.mode, allowed.first(), reason) {
             (LimitMode::Auto, Some(target), _) => self.move_tab(tab, target.clone(), After::Continue { from: account }),
             (LimitMode::Ask, Some(_), _) => self.park(tab, account, window, WaitReason::Ask, allowed),
@@ -214,14 +222,17 @@ impl<W: Write + Send + 'static> Daemon<W> {
             (LimitMode::Wait, _, LimitReason::Full) => self.park(tab, account, window, WaitReason::Policy, allowed),
             (_, None, LimitReason::Full) => {
                 // Offered once against the folder's rule; the user decides.
-                let anyway = limits::candidates(&policy, &project, &current_dir, &open, &accounts.quotas, false);
+                let anyway = limits::candidates(&policy, &project, &current_dir, &open, &accounts.quotas, window.as_deref(), false);
                 self.park(tab, account, window, WaitReason::NoAccount, anyway)
             }
         }
     }
 
     fn park(&self, tab: &str, account: AccountRef, window: Option<String>, reason: WaitReason, candidates: Vec<AccountRef>) -> Result<(), DaemonError> {
-        let resume_at = account.resets_at_ms.map_or_else(|| now_ms() + UNKNOWN_RESET_RETRY_MS, |at| at + RESET_SLACK_MS);
+        let now = now_ms();
+        // A reset already passed came from stale numbers; the card should not show it either.
+        let account = AccountRef { resets_at_ms: account.resets_at_ms.filter(|at| *at > now), ..account };
+        let resume_at = resume_at(account.resets_at_ms, now);
         let state = self
             .with_session(tab, |session| {
                 session.is_handling_limit = false;
@@ -405,7 +416,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
             })
         };
         if let Err(err) = moved {
-            self.start(None, resumed)?;
+            if let Err(restart) = self.start(None, resumed) {
+                // No Claude is left to keep them; the user at least reads what did not go out.
+                return Err(move_failed(&err, &restart, &queue));
+            }
             self.with_session(tab, |session| session.queue = queue);
             return Err(err);
         }
@@ -545,6 +559,8 @@ fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
     };
     if let Some(reason) = reason {
         if session.is_handling_limit || session.waiting_until.is_some() {
+            // The limit already handled; left standing, it would make the next failure one.
+            session.rate = None;
             return TurnEnd::Ignored;
         }
         session.is_handling_limit = true;
@@ -556,6 +572,9 @@ fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
         handoff_store::remove(&session.session_id);
     }
     session.in_flight.clear();
+    // A refusal the turn got past (Claude fell back to another model) says nothing about the next
+    // failure; left standing, an interrupt or API error would count as a full account.
+    session.rate = None;
     if !is_failed {
         session.is_login_retry = false;
     }
@@ -576,7 +595,7 @@ fn turn_end(session: &mut Session, event: &Value) -> TurnEnd {
         session.is_draining = false;
         None
     };
-    TurnEnd::Done { is_move_settled, next }
+    TurnEnd::Done { is_move_settled, went_through: !is_failed, next }
 }
 
 /// Remembers Claude's numbers and says whether to warn: once per 5-hour window, from 90 %.
@@ -615,6 +634,34 @@ fn tick_while_alive<W: Write + Send + 'static>(daemon: &Weak<Daemon<W>>) {
     }
 }
 
+/// When a parked chat tries again, and until when a refusing account is no place to move to: a
+/// minute after the reset, or after `UNKNOWN_RESET_RETRY_MS` when none is known or the one known
+/// already passed (stale numbers); waking at once would only be refused and park again.
+fn resume_at(resets_at_ms: Option<u64>, now: u64) -> u64 {
+    resets_at_ms.filter(|at| *at > now).map_or(now + UNKNOWN_RESET_RETRY_MS, |at| at + RESET_SLACK_MS)
+}
+
+/// The error of a move whose fallback start failed too, naming the waiting messages it drops in
+/// full: the user needs them to send them again.
+fn move_failed(moved: &DaemonError, restart: &DaemonError, queue: &[Queued]) -> DaemonError {
+    let cause = format!("{moved}; starting Claude again failed too: {restart}");
+    if queue.is_empty() {
+        return DaemonError::MoveFailed(cause);
+    }
+    let messages = queue
+        .iter()
+        .map(|queued| {
+            let prompt = limits::queued_prompt(queued.id, &queued.content);
+            match prompt.images {
+                0 => format!("\"{}\"", prompt.text),
+                images => format!("\"{}\" (+{images} images)", prompt.text),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    DaemonError::MoveFailed(format!("{cause}; these waiting messages were not sent: {messages}"))
+}
+
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
 }
@@ -633,10 +680,18 @@ impl Accounts {
         Ok(Self { profiles, quotas })
     }
 
-    /// The profiles a chat may move to: a refused login is no place to go, even while its
-    /// numbers still look fine.
-    fn open<W: Write + Send + 'static>(&self, daemon: &Daemon<W>) -> Vec<Profile> {
-        self.profiles.iter().filter(|profile| !daemon.failed_logins.has(&profile.dir)).cloned().collect()
+    /// The profiles a chat refused for `window` may move to: a refused login or one that refused
+    /// such a chat lately is no place to go, even while its numbers still look fine. The current
+    /// one stays in: `candidates` reads its login.
+    fn open<W: Write + Send + 'static>(&self, daemon: &Daemon<W>, current: &Path, window: Option<&str>) -> Vec<Profile> {
+        let now = now_ms();
+        self.profiles
+            .iter()
+            .filter(|profile| {
+                profile.dir == current || !(daemon.failed_logins.has(&profile.dir) || daemon.refusals.has(&profile.dir, window, now))
+            })
+            .cloned()
+            .collect()
     }
 
     /// A profile that left the catalog (deleted meanwhile) still has a folder and a name.
@@ -653,3 +708,37 @@ impl Accounts {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000_000;
+
+    #[test]
+    fn waits_until_a_minute_after_a_reset_ahead() {
+        assert_eq!(resume_at(Some(NOW + 5_000), NOW), NOW + 5_000 + RESET_SLACK_MS);
+    }
+
+    #[test]
+    fn retries_later_after_a_reset_already_passed() {
+        assert_eq!(resume_at(Some(NOW - 5_000), NOW), NOW + UNKNOWN_RESET_RETRY_MS);
+    }
+
+    #[test]
+    fn retries_later_without_a_reset() {
+        assert_eq!(resume_at(None, NOW), NOW + UNKNOWN_RESET_RETRY_MS);
+    }
+
+    #[test]
+    fn a_failed_fallback_names_both_causes_and_the_messages_it_drops() {
+        let queue = [
+            Queued { id: 1, content: vec![json!({ "type": "text", "text": "erst das" })] },
+            Queued { id: 2, content: vec![json!({ "type": "text", "text": "dann das" }), json!({ "type": "image", "source": {} })] },
+        ];
+        let error = move_failed(&DaemonError::NoTranscript("s1".into()), &DaemonError::NoHome, &queue);
+        assert_eq!(
+            error.to_string(),
+            "transcript of session s1 not found; starting Claude again failed too: home folder unknown; these waiting messages were not sent: \"erst das\", \"dann das\" (+1 images)"
+        );
+    }
+}

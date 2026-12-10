@@ -641,6 +641,46 @@ fn a_waiting_message_refused_again_at_the_reset_waits_again() {
 }
 
 #[test]
+fn a_refusal_the_turn_got_past_does_not_make_a_later_failure_a_limit() {
+    let home = temp_dir("limit-stale-home");
+    let cwd = temp_dir("limit-stale-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 58, "op": "start", "tab": "t58", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+    agentd.send(json!({ "op": "send", "tab": "t58", "content": [{ "type": "text", "text": "fallback" }] }));
+    agentd.expect(|e| claude_event(e, "result").is_some());
+
+    agentd.send(json!({ "op": "send", "tab": "t58", "content": [{ "type": "text", "text": "fail" }] }));
+    agentd.expect(|e| claude_event(e, "result").is_some());
+    let later = quiet_for(&agentd, Duration::from_millis(1500));
+    assert!(!later.iter().any(|e| e["type"] == "limit"), "{later:?}");
+}
+
+#[test]
+fn a_move_whose_fallback_start_fails_names_the_waiting_messages() {
+    let home = temp_dir("limit-lost-home");
+    let target = home.join(".claude-spare");
+    std::fs::create_dir_all(&target).unwrap();
+    let cwd = temp_dir("limit-lost-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    let policy = json!({ "mode": "wait", "suggest_early": true, "order": [], "rules": [], "queue": true });
+    agentd.send(json!({ "id": 59, "op": "set_limits", "policy": policy }));
+    agentd.expect(|e| e["id"] == 59);
+    agentd.send(json!({ "id": 60, "op": "start", "tab": "t59", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null, "is_fresh": true }));
+    agentd.expect(|e| e["type"] == "started");
+    agentd.send(json!({ "op": "send", "tab": "t59", "content": [{ "type": "text", "text": "limit" }] }));
+    agentd.expect(|e| limit_state(e, "waiting"));
+    agentd.send(json!({ "op": "send", "tab": "t59", "content": [{ "type": "text", "text": "bitte nicht verlieren" }] }));
+    agentd.expect(|e| limit_state(e, "waiting") && e["state"]["queue"].as_array().is_some_and(|q| q.len() == 1));
+
+    // Without its folder no Claude starts, neither on the target nor back on the old account.
+    std::fs::remove_dir_all(&cwd).unwrap();
+    agentd.send(json!({ "op": "limit_move", "tab": "t59", "profile": target, "then": "continue" }));
+    let error = agentd.expect(|e| e["type"] == "error" && e["tab"] == "t59");
+    assert!(error["message"].as_str().is_some_and(|m| m.contains("\"bitte nicht verlieren\"")), "{error}");
+}
+
+#[test]
 fn send_now_on_a_chat_that_no_longer_waits_starts_no_turn() {
     let home = temp_dir("limit-late-home");
     let cwd = temp_dir("limit-late-cwd");

@@ -156,6 +156,13 @@ const serveDevice = (socket: WebSocket, options: BridgeOptions, nextConnection: 
     options.authTimeoutMs ?? DEFAULT_AUTH_TIMEOUT_MS
   )
   socket.on('message', (data) => onMessage(device, data))
+  // A frame `ws` cannot read (not UTF-8, unmasked, over the size limit) arrives here; without a
+  // listener Node throws it and the bridge goes down for every device. `close` below then ends
+  // this device's agentd.
+  socket.on('error', (error) => {
+    console.error('bull-bridge: dropping a device:', error.message)
+    socket.terminate()
+  })
   socket.on('close', () => {
     clearTimeout(device.authTimer)
     // Nobody reads these any more; Claude keeps running under `agentd serve`.
@@ -183,6 +190,9 @@ export const createBridge = (options: BridgeOptions): Server => {
   const nextConnection = () => ++lastConnection
 
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // Node's HTTP server lets go of an upgraded socket: a reset while it is refused or handed
+    // over would otherwise be an unhandled error.
+    socket.on('error', () => socket.destroy())
     if (request.url !== SOCKET_PATH) return refuse(socket, '404 Not Found')
     if (!options.origins.has(request.headers.origin ?? '')) return refuse(socket, '403 Forbidden')
     sockets.handleUpgrade(request, socket, head, (ws) => {

@@ -3,6 +3,7 @@ import {
   clampDrawerHeight,
   savedTerminalOf,
   savedTerminalsOf,
+  shownDrawerHeightOf,
   terminalOfRequest
 } from '../terminalEntry'
 
@@ -72,5 +73,19 @@ describe('clampDrawerHeight', () => {
 
   it('should keep a height in range as it is', () => {
     expect(clampDrawerHeight(260, 1000)).toBe(260)
+  })
+})
+
+describe('shownDrawerHeightOf', () => {
+  it('should shrink a stored height that no longer fits the column', () => {
+    expect(shownDrawerHeightOf(900, 600)).toBe(420)
+  })
+
+  it('should grow back to the stored height when the column has room again', () => {
+    expect(shownDrawerHeightOf(900, 1400)).toBe(900)
+  })
+
+  it('should keep the stored height until the column is measured', () => {
+    expect(shownDrawerHeightOf(900, 0)).toBe(900)
   })
 })

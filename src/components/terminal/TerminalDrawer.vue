@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { Maximize2, Plus, X } from '@lucide/vue'
+import { useElementSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import NchIconButton from '@/components/common/NchIconButton.vue'
@@ -12,6 +13,7 @@ import { useShortcutLabels } from '@/composables/useShortcutLabels'
 import { TERMINAL_DRAWER_CHORD } from '@/utils/shortcuts'
 import { useTerminalStore } from '@/stores/terminals'
 import type { TerminalRequest } from '@/stores/terminalRequests'
+import { shownDrawerHeightOf } from '@/utils/terminalEntry'
 
 // Terminals under a chat (Figma "23b"), opened with Ctrl+`: the chat stays readable above. Each
 // chat has its own drawer with its own shells, in the chat's folder.
@@ -36,6 +38,16 @@ const hide = () => store.toggleDrawer(chatId, here)
 // It stays mounted until it has glided shut: the terminal stays in sight while the edge passes over
 // it, and a second toggle turns this same drawer round from the height it has.
 const section = useTemplateRef<HTMLElement>('section')
+// The chat column the drawer sits in. The stored height stays the preference; what is drawn fits
+// the column as it is now, after the window shrank or the view was zoomed in.
+const column = computed(() => section.value?.parentElement ?? null)
+const { height: columnHeight } = useElementSize(column)
+const height = computed({
+  get: () => shownDrawerHeightOf(drawerHeight.value, columnHeight.value),
+  set: (next: number) => {
+    drawerHeight.value = next
+  }
+})
 const isOpen = computed(() => drawer.value.isOpen && shown.value !== undefined)
 // On the way in and out the drawer is mounted with no height; only `open` gives it the drawer's.
 const drawerPhaseList = ['shut', 'entering', 'open', 'leaving'] as const
@@ -77,14 +89,14 @@ watch(isOpen, async (isNowOpen) => {
     ref="section"
     class="relative flex shrink-0 flex-col bg-background"
     :class="phase === 'open' ? 'h-(--drawer-height)' : 'h-0 overflow-clip'"
-    :style="{ '--drawer-height': `${drawerHeight}px` }"
+    :style="{ '--drawer-height': `${height}px` }"
     :inert="!isOpen"
     :aria-label="t('terminal.drawer')"
     data-glide-height
     @transitionend.self="unmountIfShut"
     @transitioncancel.self="unmountIfShut"
   >
-    <TerminalDrawerHandle v-model:height="drawerHeight" />
+    <TerminalDrawerHandle v-model:height="height" />
     <div class="flex h-(--drawer-height) shrink-0 flex-col border-t border-border">
       <div class="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-2 pl-4">
         <div class="flex min-w-0 scrollbar-none items-center gap-1 overflow-x-auto" role="tablist">

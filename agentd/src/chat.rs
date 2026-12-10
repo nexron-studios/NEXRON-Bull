@@ -14,6 +14,9 @@ use crate::usage::Tokens;
 const SYNTHETIC_MODEL: &str = "<synthetic>";
 /// `subtype` of the system line a transcript keeps for a slash command Claude Code ran itself.
 const LOCAL_COMMAND: &str = "local_command";
+/// Only Claude Code's own command lines start with these tags; text that merely mentions one
+/// (an answer, a file Claude read) stays text.
+const COMMAND_LINE_PREFIXES: [&str; 2] = ["<command-", "<local-command-"];
 const COMMAND_STREAMS: [(&str, &str); 2] = [
     ("<local-command-stdout>", "</local-command-stdout>"),
     ("<local-command-stderr>", "</local-command-stderr>"),
@@ -190,28 +193,35 @@ pub fn message_from(line: &Value) -> Option<ChatMessage> {
     Some(ChatMessage { uuid, role, at, blocks, usage, is_mid_turn: false })
 }
 
-/// The transcript keeps a slash command Claude Code ran itself as system lines: the command as
-/// typed (when no `<command-name>` user line holds it) and then its output.
+/// The transcript keeps a slash command Claude Code ran itself as system lines: the command (as
+/// typed or in `<command-name>` tags, when no user line holds it) and then its output.
 fn local_command_line(line: &Value, uuid: String, at: Option<String>) -> Option<ChatMessage> {
-    let content = line.get("content")?.as_str()?;
-    let (role, block) = match command_output_of(content) {
-        Some(output) => (Role::Assistant, output),
-        None => {
-            let (name, args) = content.trim().split_once(char::is_whitespace).unwrap_or((content.trim(), ""));
-            if !name.starts_with('/') {
-                return None;
-            }
-            (Role::User, Block::Command { name: name.to_string(), args: args.trim().to_string() })
+    let content = line.get("content")?.as_str()?.trim();
+    let block = if is_command_line(content) {
+        text_block(content)?
+    } else {
+        let (name, args) = content.split_once(char::is_whitespace).unwrap_or((content, ""));
+        if !name.starts_with('/') {
+            return None;
         }
+        Block::Command { name: name.to_string(), args: args.trim().to_string() }
     };
+    let role = if matches!(block, Block::CommandOutput { .. }) { Role::Assistant } else { Role::User };
     Some(ChatMessage { uuid, role, at, blocks: vec![block], usage: None, is_mid_turn: false })
 }
 
-/// What a slash command printed, to stdout or, when it failed, to stderr.
+fn is_command_line(text: &str) -> bool {
+    COMMAND_LINE_PREFIXES.iter().any(|tag| text.trim_start().starts_with(tag))
+}
+
+/// What a slash command printed: stdout, then stderr where it failed; empty streams are left out.
 fn command_output_of(text: &str) -> Option<Block> {
-    let output = COMMAND_STREAMS.iter().find_map(|(open, close)| between(text, open, close))?;
-    let output = output.trim();
-    (!output.is_empty()).then(|| Block::CommandOutput { text: output.to_string() })
+    let streams: Vec<&str> = COMMAND_STREAMS
+        .iter()
+        .filter_map(|(open, close)| between(text, open, close).map(str::trim))
+        .filter(|output| !output.is_empty())
+        .collect();
+    (!streams.is_empty()).then(|| Block::CommandOutput { text: streams.join("\n") })
 }
 
 /// A prompt sent during a running turn is no user line in the transcript: Claude Code stores it
@@ -413,10 +423,7 @@ fn block_of(item: &Value) -> Option<Block> {
 /// Claude Code wraps slash commands and injected context in pseudo-XML tags.
 /// Commands become their own block; other tagged text is context, not chat.
 fn text_block(text: &str) -> Option<Block> {
-    // Only Claude Code's own lines start with these tags; an answer or a file that merely
-    // mentions one stays text.
-    let is_command_line = ["<command-", "<local-command-"].iter().any(|tag| text.trim_start().starts_with(tag));
-    if !is_command_line {
+    if !is_command_line(text) {
         return plain_block(text);
     }
     if let Some(name) = between(text, "<command-name>", "</command-name>") {
@@ -566,6 +573,15 @@ mod tests {
         }]));
         assert_eq!((output.role, output.blocks), (Role::Assistant, vec![Block::CommandOutput { text: "## Context Usage".into() }]));
         assert_eq!(failed.blocks, vec![Block::CommandOutput { text: "Unknown skill".into() }]);
+    }
+
+    #[test]
+    fn reads_a_local_slash_command_in_tags_and_its_error_behind_an_empty_stdout() {
+        let line = |uuid: &str, content: &str| json!({ "type": "system", "subtype": "local_command", "uuid": uuid, "content": content });
+        let command = message_from(&line("s4", "<command-name>/restart</command-name>\n<command-message>restart</command-message>\n<command-args></command-args>")).unwrap();
+        let failed = message_from(&line("s5", "<local-command-stdout></local-command-stdout><local-command-stderr>Unknown skill</local-command-stderr>")).unwrap();
+        assert_eq!((command.role, command.blocks), (Role::User, vec![Block::Command { name: "/restart".into(), args: "".into() }]));
+        assert_eq!((failed.role, failed.blocks), (Role::Assistant, vec![Block::CommandOutput { text: "Unknown skill".into() }]));
     }
 
     #[test]

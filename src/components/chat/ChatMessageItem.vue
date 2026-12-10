@@ -216,13 +216,10 @@ const shellOutputAt = (index: number) => {
       <pre
         v-else-if="block.type === 'shell_output' && message.blocks[index - 1]?.type !== 'shell'"
         class="w-full max-w-[72ch] self-stretch rounded-xl border border-act-outside/40 bg-card px-3 py-2 font-mono text-meta whitespace-pre-wrap text-muted-foreground">{{ block.stdout }}<span class="text-critical">{{ block.stderr }}</span></pre>
-      <!-- Commands like /context answer in Markdown (headings, tables), as the terminal shows them. -->
-      <ChatMarkdown
+      <pre
         v-else-if="block.type === 'command_output'"
-        :text="block.text"
-        size="small"
-        class="text-muted-foreground"
-      />
+        class="max-w-[72ch] font-mono text-meta whitespace-pre-wrap text-muted-foreground"
+        >{{ block.text }}</pre>
     </template>
     <p v-if="isSteering" class="flex items-center gap-1.5 text-meta text-muted-foreground">
       <CornerDownLeft class="size-3.5" aria-hidden="true" />

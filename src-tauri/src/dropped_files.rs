@@ -20,8 +20,21 @@ const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const COPY_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Below the user's home on the other machine, one folder per drop so equal names never clash.
 const DROP_FOLDER: &str = ".nexron-chat/dropped";
+/// Printed around a path, so what a shell profile prints first (conda, a greeting) is not taken
+/// for it. A macro so `concat!` can use it.
+macro_rules! path_marker {
+    () => {
+        "__bull_drop_folder__"
+    };
+}
+const PATH_MARKER: &str = path_marker!();
 /// cmd expands the variable even when PowerShell is the login shell and passes it on unchanged.
-const WINDOWS_HOME_COMMAND: &str = "cmd /d /c echo %USERPROFILE%";
+const WINDOWS_HOME_COMMAND: &str = concat!(
+    "cmd /d /c echo ",
+    path_marker!(),
+    "%USERPROFILE%",
+    path_marker!()
+);
 /// Every character a shell reads as plain text; scp before OpenSSH 9 hands the target to one.
 const SAFE_NAME_PUNCTUATION: &str = ".-_";
 
@@ -104,30 +117,38 @@ fn copy_now(machine: &str, path: &Path) -> Result<String, DropError> {
 /// Windows in two single `cmd` steps: a PowerShell login shell would take `&&` for itself.
 fn make_folder(entry: &MachineEntry, os: MachineOs, folder: &str) -> Result<String, String> {
     if !os.is_windows() {
-        return first_line(entry, &unix_folder_command(folder));
+        return marked_path(&run(entry, &unix_folder_command(folder))?);
     }
     let windows = folder.replace('/', r"\");
-    first_line(entry, &format!("cmd /d /c mkdir {windows}"))?;
-    let home = first_line(entry, WINDOWS_HOME_COMMAND)?;
+    run(entry, &format!("cmd /d /c mkdir {windows}"))?;
+    let home = marked_path(&run(entry, WINDOWS_HOME_COMMAND)?)?;
     Ok(format!(r"{home}\{windows}"))
 }
 
-/// The first line a command printed, or why it failed.
-fn first_line(entry: &MachineEntry, command: &str) -> Result<String, String> {
+/// What a command printed, or why it failed.
+fn run(entry: &MachineEntry, command: &str) -> Result<String, String> {
     let asked = ask(ssh(entry, false, command), "", "").map_err(|err| err.to_string())?;
     if asked.code != Some(0) {
         return Err(asked.stderr.trim().to_string());
     }
-    let line = asked
-        .stdout
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty());
-    Ok(line.unwrap_or_default().to_string())
+    Ok(asked.stdout)
+}
+
+/// The path printed between the two markers, whatever came before or after them.
+fn marked_path(stdout: &str) -> Result<String, String> {
+    let path = stdout
+        .split_once(PATH_MARKER)
+        .and_then(|(_, rest)| rest.split_once(PATH_MARKER))
+        .map(|(path, _)| path.trim())
+        .filter(|path| !path.is_empty());
+    path.map(str::to_string)
+        .ok_or_else(|| format!("no folder path in the answer: {}", stdout.trim()))
 }
 
 fn unix_folder_command(folder: &str) -> String {
-    format!(r#"sh -c 'mkdir -p "$HOME/{folder}" && printf "%s\n" "$HOME/{folder}"'"#)
+    format!(
+        r#"sh -c 'mkdir -p "$HOME/{folder}" && printf "%s\n%s\n%s\n" {PATH_MARKER} "$HOME/{folder}" {PATH_MARKER}'"#
+    )
 }
 
 /// The name the copy gets: scp before OpenSSH 9 splits the target at spaces and runs `;` or
@@ -179,7 +200,27 @@ mod tests {
     fn unix_makes_the_folder_below_home_and_names_it_in_full() {
         assert_eq!(
             unix_folder_command(".nexron-chat/dropped/1a"),
-            r#"sh -c 'mkdir -p "$HOME/.nexron-chat/dropped/1a" && printf "%s\n" "$HOME/.nexron-chat/dropped/1a"'"#
+            r#"sh -c 'mkdir -p "$HOME/.nexron-chat/dropped/1a" && printf "%s\n%s\n%s\n" __bull_drop_folder__ "$HOME/.nexron-chat/dropped/1a" __bull_drop_folder__'"#
+        );
+    }
+
+    #[test]
+    fn the_folder_is_what_stands_between_the_markers_not_what_a_profile_printed_first() {
+        let unix = "(base)\nWelcome back, jo\n__bull_drop_folder__\n/home/jo/.nexron-chat/dropped/1a\n__bull_drop_folder__\n";
+        assert_eq!(
+            marked_path(unix).as_deref(),
+            Ok("/home/jo/.nexron-chat/dropped/1a")
+        );
+        let windows = "Loading personal profile...\r\n__bull_drop_folder__C:\\Users\\jo__bull_drop_folder__\r\n";
+        assert_eq!(marked_path(windows).as_deref(), Ok(r"C:\Users\jo"));
+        assert!(marked_path("(base)\n/home/jo\n").is_err());
+    }
+
+    #[test]
+    fn windows_prints_the_home_between_the_markers() {
+        assert_eq!(
+            WINDOWS_HOME_COMMAND,
+            "cmd /d /c echo __bull_drop_folder__%USERPROFILE%__bull_drop_folder__"
         );
     }
 

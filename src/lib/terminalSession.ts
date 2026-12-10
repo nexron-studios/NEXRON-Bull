@@ -21,6 +21,7 @@ import {
 } from '@/lib/terminalStatus'
 import { useCopyHintStore } from '@/stores/copyHint'
 import type { TerminalRequest } from '@/stores/terminalRequests'
+import type { MachineOs } from '@/types/machine.type'
 import { copyableTextOf, isMainMouseRelease } from '@/utils/copySelection'
 import { isNewTerminalShortcut, isTerminalDrawerShortcut } from '@/utils/shortcuts'
 import { COLOR_SCHEME_ATTRIBUTE } from '@/lib/colorSchemeDom'
@@ -50,6 +51,8 @@ export interface TerminalSessionOptions extends TerminalRequest {
   fontSize: number
   /** Told which shell actually started, for the bar */
   onShell: (shell: TerminalShell) => void
+  /** The system of `machine`, read when the shell is ready: it decides the syntax typed there */
+  machineOs: () => MachineOs
 }
 
 export interface TerminalSession {
@@ -260,8 +263,10 @@ export const createTerminalSession = (options: TerminalSessionOptions): Terminal
       if (mine !== generation || isDisposed) return forget(id)
       ptyId = id
       startStatus.spawned()
-      const typed = startupInputOf(options, resolved)
-      const ready = createReadyGate(() => typed && send(typed))
+      const ready = createReadyGate(() => {
+        const typed = startupInputOf(options, resolved, options.machineOs())
+        if (typed) send(typed)
+      })
       gate = ready
       listen(id, (event) => {
         if (event.type === 'output') ready.output()

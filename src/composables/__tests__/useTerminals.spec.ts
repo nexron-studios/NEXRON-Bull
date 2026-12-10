@@ -13,6 +13,10 @@ vi.mock('@/lib/terminalSession', () => ({
   createTerminalSession: vi.fn(),
   prepareTerminals: vi.fn(() => Promise.resolve([]))
 }))
+// The machines' systems come from agentd queries, which need a running app.
+vi.mock('@/composables/useMachineOs', () => ({
+  useMachineOs: () => ({ osOf: () => 'windows' })
+}))
 // No chat open; the real store would reach for agentd.
 vi.mock('@/stores/chat', async () => {
   const { ref } = await import('vue')

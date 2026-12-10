@@ -112,7 +112,8 @@ describe('startupInputOf', () => {
           command: 'claude /login',
           env: { CLAUDE_CONFIG_DIR: 'C:\\a' }
         },
-        'pwsh'
+        'pwsh',
+        'windows'
       )
     ).toBe('claude /login\r')
   })
@@ -126,7 +127,8 @@ describe('startupInputOf', () => {
           command: 'claude /login',
           env: { CLAUDE_CONFIG_DIR: "C:\\Users\\me\\.claude-o'neil" }
         },
-        'pwsh'
+        'pwsh',
+        'windows'
       )
     ).toBe(
       "$env:CLAUDE_CONFIG_DIR = 'C:\\Users\\me\\.claude-o''neil'\r" +
@@ -145,7 +147,8 @@ describe('startupInputOf', () => {
           draft: 'claude mcp add --scope user ',
           env: {}
         },
-        'cmd'
+        'cmd',
+        'windows'
       )
     ).toBe(
       "cd 'C:\\work'\r" + NO_PREDICTION + 'claude mcp add --help\rclaude mcp add --scope user '
@@ -155,20 +158,49 @@ describe('startupInputOf', () => {
   it('should turn off the history guess for a draft in PowerShell on this machine', () => {
     const request = { machine: null, cwd: 'C:\\work', draft: 'claude mcp add ' }
 
-    expect(startupInputOf(request, 'pwsh')).toBe(NO_PREDICTION + 'claude mcp add ')
-    expect(startupInputOf(request, 'powershell')).toBe(NO_PREDICTION + 'claude mcp add ')
+    expect(startupInputOf(request, 'pwsh', 'macos')).toBe(NO_PREDICTION + 'claude mcp add ')
+    expect(startupInputOf(request, 'powershell', 'macos')).toBe(NO_PREDICTION + 'claude mcp add ')
   })
 
   it('should leave other shells and terminals without a draft as they are', () => {
     const request = { machine: null, cwd: 'C:\\work', draft: 'claude mcp add ' }
 
-    expect(startupInputOf(request, 'cmd')).toBe('claude mcp add ')
-    expect(startupInputOf(request, 'bash')).toBe('claude mcp add ')
-    expect(startupInputOf({ machine: null, cwd: '', command: 'claude' }, 'pwsh')).toBe('claude\r')
+    expect(startupInputOf(request, 'cmd', 'windows')).toBe('claude mcp add ')
+    expect(startupInputOf(request, 'bash', 'linux')).toBe('claude mcp add ')
+    expect(startupInputOf({ machine: null, cwd: '', command: 'claude' }, 'pwsh', 'windows')).toBe(
+      'claude\r'
+    )
+  })
+
+  it('should export the environment and enter the folder in POSIX syntax on a Mac or Linux machine', () => {
+    const request = {
+      machine: 'studio-mac',
+      cwd: "/Users/me/o'neil $work",
+      command: 'claude /login',
+      env: { CLAUDE_CONFIG_DIR: "/Users/me/.claude-o'neil" }
+    }
+    const expected =
+      "export CLAUDE_CONFIG_DIR='/Users/me/.claude-o'\\''neil'\r" +
+      "cd '/Users/me/o'\\''neil $work'\r" +
+      'claude /login\r'
+
+    expect(startupInputOf(request, 'pwsh', 'macos')).toBe(expected)
+    expect(startupInputOf(request, 'pwsh', 'linux')).toBe(expected)
+  })
+
+  it('should leave the PowerShell history guess line out on a Mac or Linux machine', () => {
+    expect(
+      startupInputOf(
+        { machine: 'studio-mac', cwd: '/srv/app', draft: 'claude mcp add --scope user ' },
+        'pwsh',
+        'linux'
+      )
+    ).toBe("cd '/srv/app'\rclaude mcp add --scope user ")
   })
 
   it('should type nothing for a plain terminal', () => {
-    expect(startupInputOf({ machine: 'nexron-server', cwd: '' }, 'pwsh')).toBe('')
+    expect(startupInputOf({ machine: 'nexron-server', cwd: '' }, 'pwsh', 'windows')).toBe('')
+    expect(startupInputOf({ machine: 'studio-mac', cwd: '' }, 'login', 'macos')).toBe('')
   })
 })
 

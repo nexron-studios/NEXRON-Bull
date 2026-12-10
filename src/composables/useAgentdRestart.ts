@@ -21,6 +21,11 @@ const STOP_TIMEOUT_MS = 15 * 1000
  * keeps its Claude, so fixes in agentd stayed out (Jonas, 29.11.2026). Once every chat here has
  * been quiet for a minute, the idle ones stop their Claude (the next prompt resumes the session),
  * the server is swapped, and the next request starts the new one. Desktop app only.
+ *
+ * A start counts as a quiet minute already: a stale server means Bull was just updated or opened,
+ * so nobody is halfway through a reply, and the new server comes in with the first check instead
+ * of a minute later (Jonas, 10.12.2026). Restored chats start out ended, so a chat whose Claude
+ * still works shows up as working once attached and takes the credit away.
  */
 export const useAgentdRestart = () => {
   const { isStale } = useStaleAgentd()
@@ -28,7 +33,6 @@ export const useAgentdRestart = () => {
   const held = useHeldPromptsStore()
   const queryClient = useQueryClient()
 
-  const quietSince = ref<number | null>(null)
   let isRestarting = false
 
   const localTabs = computed(() => chat.tabs.filter((tab) => tab.machine === null))
@@ -38,6 +42,7 @@ export const useAgentdRestart = () => {
       hasQueued: chat.hasQueued(tab.id)
     })
   const isQuiet = computed(() => localTabs.value.every(isQuietTab))
+  const quietSince = ref<number | null>(isQuiet.value ? Date.now() - QUIET_MS : null)
 
   /** Whether the server runs Claude for a chat this window does not have: the phone's, say. */
   const hasForeignChats = async () => {
@@ -86,12 +91,8 @@ export const useAgentdRestart = () => {
     void restart()
   }
 
-  watch(
-    isQuiet,
-    (quiet) => {
-      quietSince.value = quiet ? Date.now() : null
-    },
-    { immediate: true }
-  )
+  watch(isQuiet, (quiet) => {
+    quietSince.value = quiet ? Date.now() : null
+  })
   useIntervalFn(check, CHECK_MS)
 }

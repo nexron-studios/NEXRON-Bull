@@ -28,6 +28,8 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
 
 /** Past the quiet minute and the next check after it. */
 const PAST_QUIET_MS = 80 * 1000
+/** The first check after the start. */
+const FIRST_CHECK_MS = 15 * 1000
 
 const tab = (id: string, status: TabStatus): ChatTabState => ({
   ...newTab({
@@ -74,7 +76,9 @@ describe('useAgentdRestart', () => {
   })
 
   it('should stop the idle chats and swap the server after a quiet minute', async () => {
+    chat.tabs = reactive([tab('t1', 'working'), tab('t2', 'ended')])
     mountRestart()
+    chat.tabs[0]!.status = 'idle'
 
     await vi.advanceTimersByTimeAsync(PAST_QUIET_MS)
     await flushPromises()
@@ -82,6 +86,26 @@ describe('useAgentdRestart', () => {
     expect(chat.stopAndWait.mock.calls).toEqual([['t1']])
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
     expect(chat.reattach).toHaveBeenCalledWith(null)
+  })
+
+  it('should swap the server at the first check after the app starts with quiet chats', async () => {
+    mountRestart()
+
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    await flushPromises()
+
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
+  })
+
+  it('should wait a quiet minute after a chat that worked at the start goes quiet', async () => {
+    chat.tabs = reactive([tab('t1', 'working')])
+    mountRestart()
+    chat.tabs[0]!.status = 'idle'
+
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    await flushPromises()
+
+    expect(restartLocalAgentd).not.toHaveBeenCalled()
   })
 
   it('should leave everything alone while a chat works', async () => {

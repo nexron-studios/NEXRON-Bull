@@ -64,7 +64,8 @@ every chat here was quiet for a minute (no turn, question, background task, move
 prompt) and no other app has a chat on the server, it stops the idle chats' Claude, puts the new
 agentd in place (Windows: the running exe moves aside to `agentd.old.exe`, since a running exe can
 be renamed but not replaced), then kills the process on the server port. Whatever connects next
-starts the new server; each chat resumes its session with its next prompt.
+starts the new server; each chat resumes its session with its next prompt. A start counts as a
+quiet minute already, so right after an update the swap comes with the first check (about 15 s).
 
 Claude itself runs from a copy as well (`agentd/src/claude_copy.rs`, Windows only): one per
 version in `%USERPROFILE%\.nexron-chat\claude\<version>\`, so tabs never lock the installed

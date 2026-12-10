@@ -37,6 +37,7 @@ import { useChatSearch } from '@/composables/useChatSearch'
 import { useDoubleEscape } from '@/composables/useDoubleEscape'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { provideImageNameScope } from '@/composables/useImageNameScope'
+import { provideChatFolder } from '@/composables/useChatFolder'
 import { provideCalloutTarget } from '@/composables/useCalloutTarget'
 import { provideMarkupTarget } from '@/composables/useMarkupTarget'
 import { useOlderHistory } from '@/composables/useOlderHistory'
@@ -204,6 +205,7 @@ provideCalloutTarget({
   isLatestAnswer: (messageId) => latestAnswerId.value === messageId
 })
 provideImageNameScope(() => ({ tabId: tab.id, machine: tab.machine, sessionId: tab.sessionId }))
+provideChatFolder(() => tab.cwd)
 // "Bearbeiten" under a sent prompt goes back to before it through the rewind dialog.
 providePromptEdit(usePromptEditOf(() => tab))
 

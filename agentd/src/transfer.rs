@@ -6,6 +6,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Whether two paths name the same folder, also through a symlink or another spelling.
+pub fn is_same_folder(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
 /// Copies everything of `session_id` from one profile folder into another, keeping the
 /// project folder name (`projects/<cwd-slug>/`), so `claude --resume` finds it there.
 pub fn copy_session(from: &Path, to: &Path, session_id: &str) -> io::Result<()> {
@@ -25,7 +33,7 @@ pub fn copy_session(from: &Path, to: &Path, session_id: &str) -> io::Result<()> 
 
 /// The app takes a transcript's last change as the time its chat finished, so the copy keeps it.
 fn copy_keeping_time(from: &Path, to: &Path) -> io::Result<()> {
-    fs::copy(from, to)?;
+    copy_file(from, to)?;
     let modified = fs::metadata(from)?.modified()?;
     fs::File::options().write(true).open(to)?.set_modified(modified)
 }
@@ -41,10 +49,18 @@ fn copy_dir_if_present(from: &Path, to: &Path) -> io::Result<()> {
         if entry.file_type()?.is_dir() {
             copy_dir_if_present(&entry.path(), &target)?;
         } else {
-            fs::copy(entry.path(), target)?;
+            copy_file(&entry.path(), &target)?;
         }
     }
     Ok(())
+}
+
+/// `fs::copy` onto the source itself empties it before reading.
+fn copy_file(from: &Path, to: &Path) -> io::Result<u64> {
+    if to.exists() && fs::canonicalize(from)? == fs::canonicalize(to)? {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is the file it would be copied from", to.display())));
+    }
+    fs::copy(from, to)
 }
 
 #[cfg(test)]
@@ -90,6 +106,26 @@ mod tests {
 
         let copied = fs::metadata(to.join("projects").join("C--work").join("s2.jsonl")).unwrap();
         assert_eq!(copied.modified().unwrap(), yesterday);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_copy_a_session_onto_itself_through_an_alias() {
+        let from = temp("same");
+        let project = from.join("projects").join("C--work");
+        fs::create_dir_all(project.join("s3").join("subagents")).unwrap();
+        fs::write(project.join("s3.jsonl"), "line").unwrap();
+        fs::write(project.join("s3").join("subagents").join("a.jsonl"), "sub").unwrap();
+        let alias = from.with_file_name(format!("{}-alias", from.file_name().unwrap().to_string_lossy()));
+        let _ = fs::remove_file(&alias); // leftover of an earlier run
+        std::os::unix::fs::symlink(&from, &alias).unwrap();
+
+        assert!(is_same_folder(&from, &alias) && !is_same_folder(&from, &temp("other")));
+        assert_eq!(copy_session(&alias, &from, "s3").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(copy_session(&from, &from, "s3").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(fs::read_to_string(project.join("s3.jsonl")).unwrap(), "line");
+        assert_eq!(fs::read_to_string(project.join("s3").join("subagents").join("a.jsonl")).unwrap(), "sub");
+        fs::remove_file(alias).unwrap();
     }
 
     #[test]

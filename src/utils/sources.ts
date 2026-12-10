@@ -33,10 +33,15 @@ const WWW_PREFIX = /^www\./
 // WebSearch lists its hits as JSON objects: `{"title":"…","url":"…"}`.
 const TITLED_LINK = /"title":"((?:[^"\\]|\\.)*)","url":"((?:[^"\\]|\\.)*)"/g
 
+const SOURCE_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:'])
+
+// Only web pages: a chip opens its url, and a `javascript:` url must never become one.
 const sourceOf = (raw: string): Source | null => {
   const url = raw.replace(TRAILING_PUNCTUATION, '')
   if (!URL.canParse(url)) return null
-  return { url, domain: new URL(url).hostname.replace(WWW_PREFIX, '') }
+  const { protocol, hostname } = new URL(url)
+  if (!SOURCE_PROTOCOLS.has(protocol)) return null
+  return { url, domain: hostname.replace(WWW_PREFIX, '') }
 }
 
 /**

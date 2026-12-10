@@ -15,7 +15,7 @@ vi.mock('@/lib/terminalSession', () => ({
 }))
 // The machines' systems come from agentd queries, which need a running app.
 vi.mock('@/composables/useMachineOs', () => ({
-  useMachineOs: () => ({ osOf: () => 'windows' })
+  useMachineOs: () => ({ fetchOsOf: () => Promise.resolve('windows') })
 }))
 // No chat open; the real store would reach for agentd.
 vi.mock('@/stores/chat', async () => {

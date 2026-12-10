@@ -135,16 +135,17 @@ const remoteSetupLinesOf = (request: TerminalRequest, os: MachineOs): string[] =
 /**
  * What is typed into a fresh shell once it is ready, as one string with a carriage return per line;
  * a draft comes last without one, so it waits on the prompt for the user to finish.
- * On another machine the terminal is `ssh -t` into the login shell of `os`, so its environment and
- * folder are set by typing; here the shell got both at the start and is `shell`.
+ * On another machine (`remoteOs` is its system) the terminal is `ssh -t` into the login shell, so
+ * its environment and folder are set by typing; on this one (`remoteOs` is `null`) the shell got
+ * both at the start and is `shell`.
  */
 export const startupInputOf = (
   request: TerminalRequest,
   shell: TerminalShell,
-  os: MachineOs
+  remoteOs: MachineOs | null
 ): string => {
-  const lines = request.machine ? remoteSetupLinesOf(request, os) : []
-  const isPowerShell = request.machine ? os === 'windows' : POWERSHELL_LIST.includes(shell)
+  const lines = remoteOs ? remoteSetupLinesOf(request, remoteOs) : []
+  const isPowerShell = remoteOs ? remoteOs === 'windows' : POWERSHELL_LIST.includes(shell)
   if (request.draft && isPowerShell) lines.push(NO_PREDICTION_LINE)
   if (request.command) lines.push(request.command)
   return lines.map((line) => `${line}\r`).join('') + (request.draft ?? '')

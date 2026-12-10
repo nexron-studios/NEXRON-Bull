@@ -51,8 +51,8 @@ export interface TerminalSessionOptions extends TerminalRequest {
   fontSize: number
   /** Told which shell actually started, for the bar */
   onShell: (shell: TerminalShell) => void
-  /** The system of `machine`, read when the shell is ready: it decides the syntax typed there */
-  machineOs: () => MachineOs
+  /** The system of another machine: it decides the syntax typed there */
+  fetchMachineOs: (machine: string) => Promise<MachineOs>
 }
 
 export interface TerminalSession {
@@ -247,8 +247,12 @@ export const createTerminalSession = (options: TerminalSessionOptions): Terminal
     const mine = generation
     isExited = false
     try {
+      const [installed, remoteOs] = await Promise.all([
+        prepareTerminals(),
+        options.machine === null ? null : options.fetchMachineOs(options.machine)
+      ])
       // A shell picked earlier that is gone now falls back like a missing pick in the settings.
-      const resolved = resolveShell(shell ?? options.shellChoice(), await prepareTerminals())
+      const resolved = resolveShell(shell ?? options.shellChoice(), installed)
       if (mine !== generation || isDisposed) return
       shell = resolved
       options.onShell(resolved)
@@ -263,10 +267,8 @@ export const createTerminalSession = (options: TerminalSessionOptions): Terminal
       if (mine !== generation || isDisposed) return forget(id)
       ptyId = id
       startStatus.spawned()
-      const ready = createReadyGate(() => {
-        const typed = startupInputOf(options, resolved, options.machineOs())
-        if (typed) send(typed)
-      })
+      const typed = startupInputOf(options, resolved, remoteOs)
+      const ready = createReadyGate(() => typed && send(typed))
       gate = ready
       listen(id, (event) => {
         if (event.type === 'output') ready.output()

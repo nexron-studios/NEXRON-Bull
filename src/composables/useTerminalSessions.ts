@@ -13,7 +13,7 @@ const sessions = new Map<string, TerminalSession>()
 export const useTerminalSessions = () => {
   const store = useTerminalStore()
   const settings = useTerminalPreferences()
-  const { osOf } = useMachineOs()
+  const { fetchOsOf } = useMachineOs()
   /** The settings' font size as xterm can draw it */
   const fontSize = computed(() => fontSizeOf(settings.fontSize.value))
 
@@ -26,7 +26,7 @@ export const useTerminalSessions = () => {
       shellChoice: () => settings.shell.value,
       fontSize: fontSize.value,
       onShell: (shell) => store.setShell(entry.id, shell),
-      machineOs: () => osOf(entry.machine)
+      fetchMachineOs: fetchOsOf
     })
     sessions.set(entry.id, session)
     return session

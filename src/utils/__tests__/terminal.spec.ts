@@ -113,7 +113,7 @@ describe('startupInputOf', () => {
           env: { CLAUDE_CONFIG_DIR: 'C:\\a' }
         },
         'pwsh',
-        'windows'
+        null
       )
     ).toBe('claude /login\r')
   })
@@ -158,16 +158,16 @@ describe('startupInputOf', () => {
   it('should turn off the history guess for a draft in PowerShell on this machine', () => {
     const request = { machine: null, cwd: 'C:\\work', draft: 'claude mcp add ' }
 
-    expect(startupInputOf(request, 'pwsh', 'macos')).toBe(NO_PREDICTION + 'claude mcp add ')
-    expect(startupInputOf(request, 'powershell', 'macos')).toBe(NO_PREDICTION + 'claude mcp add ')
+    expect(startupInputOf(request, 'pwsh', null)).toBe(NO_PREDICTION + 'claude mcp add ')
+    expect(startupInputOf(request, 'powershell', null)).toBe(NO_PREDICTION + 'claude mcp add ')
   })
 
   it('should leave other shells and terminals without a draft as they are', () => {
     const request = { machine: null, cwd: 'C:\\work', draft: 'claude mcp add ' }
 
-    expect(startupInputOf(request, 'cmd', 'windows')).toBe('claude mcp add ')
-    expect(startupInputOf(request, 'bash', 'linux')).toBe('claude mcp add ')
-    expect(startupInputOf({ machine: null, cwd: '', command: 'claude' }, 'pwsh', 'windows')).toBe(
+    expect(startupInputOf(request, 'cmd', null)).toBe('claude mcp add ')
+    expect(startupInputOf(request, 'bash', null)).toBe('claude mcp add ')
+    expect(startupInputOf({ machine: null, cwd: '', command: 'claude' }, 'pwsh', null)).toBe(
       'claude\r'
     )
   })

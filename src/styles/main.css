@@ -334,3 +334,16 @@ html.dark {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
+
+/* WebKit turns a spinning <svg> around the wrong point once the page is zoomed or the icon sits
+   on a fractional pixel (WebKit bugs 196220 and 263219), and Bull zooms its page. So the drawing
+   inside the icon turns instead, around the centre of its own viewBox, which no zoom shifts. */
+svg:is(.animate-spin, .motion-safe\:animate-spin) {
+  overflow: visible;
+  animation: none;
+}
+svg:is(.animate-spin, .motion-safe\:animate-spin) > * {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: var(--animate-spin);
+}

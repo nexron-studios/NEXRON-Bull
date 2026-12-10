@@ -232,6 +232,24 @@ fn moves_a_stopped_session_to_another_profile() {
     assert!(to.join("projects").join("C--work").join("s9.jsonl").is_file());
 }
 
+#[cfg(unix)]
+#[test]
+fn moving_a_session_onto_its_own_folder_keeps_the_transcript() {
+    let mut agentd = Agentd::spawn();
+    let from = temp_dir("move-self");
+    let alias = temp_dir("move-self-alias-parent").join("alias");
+    let _ = std::fs::remove_file(&alias); // leftover of an earlier run
+    std::os::unix::fs::symlink(&from, &alias).unwrap();
+    let project = from.join("projects").join("C--work");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("s12.jsonl"), "{}").unwrap();
+
+    agentd.send(json!({ "id": 8, "op": "move_session", "from": from, "to": alias, "session_id": "s12" }));
+    let moved = agentd.expect(|e| e["id"] == 8);
+    assert_eq!((moved["type"].as_str(), moved["session_id"].as_str()), (Some("moved"), Some("s12")));
+    assert_eq!(std::fs::read_to_string(project.join("s12.jsonl")).unwrap(), "{}");
+}
+
 #[test]
 fn moves_a_new_chat_before_its_first_message_without_copying() {
     let mut agentd = Agentd::spawn();

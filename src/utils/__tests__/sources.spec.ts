@@ -16,6 +16,11 @@ describe('sourcesOfCall', () => {
     ])
   })
 
+  it('should take only web pages from a WebFetch', () => {
+    expect(sourcesOfCall('WebFetch', { url: 'javascript:alert(1)' }, null)).toEqual([])
+    expect(sourcesOfCall('WebFetch', { url: 'file:///etc/passwd' }, null)).toEqual([])
+  })
+
   it('should read every link from a WebSearch result', () => {
     const text =
       'Links: [{"title":"Tool","url":"https://www.prompt-kit.com/docs/tool"},{"title":"GH","url":"https://github.com/ibelick/prompt-kit"}].'

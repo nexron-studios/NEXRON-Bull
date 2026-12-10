@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -60,6 +60,7 @@ struct Connection {
     /// To the connection's writer thread: a long write (a prompt with images over a slow link)
     /// holds up only the lines after it on this machine.
     lines: Sender<Outgoing>,
+    writer: JoinHandle<()>,
     /// Kills the process and waits for it; an already ended one is just as good.
     end_process: Box<dyn FnOnce() + Send>,
 }
@@ -133,7 +134,9 @@ impl Slots {
             lock(&self.installing).insert(machine.clone());
             current.take()
         };
-        end(connection);
+        // A line already on its way goes out whole: the window sent it before the pause, and a
+        // prompt cut off half-way would fail.
+        end_after_writes(connection);
         Paused {
             installing: Arc::clone(&self.installing),
             machine: machine.clone(),
@@ -226,9 +229,11 @@ impl Connections {
                 });
             });
         }
+        let (lines, writer) = spawn_writer(stdin);
         Ok(Connection {
             id,
-            lines: spawn_writer(stdin),
+            lines,
+            writer,
             end_process: Box::new(move || {
                 // Already ended is just as good.
                 let _ = child.kill();
@@ -240,9 +245,9 @@ impl Connections {
 
 /// Writes the connection's lines in order until one fails; what was queued behind that one
 /// goes unanswered, which its sender takes as closed.
-fn spawn_writer(mut stdin: impl Write + Send + 'static) -> Sender<Outgoing> {
+fn spawn_writer(mut stdin: impl Write + Send + 'static) -> (Sender<Outgoing>, JoinHandle<()>) {
     let (lines, queued) = mpsc::channel::<Outgoing>();
-    thread::spawn(move || {
+    let writer = thread::spawn(move || {
         for (line, answer) in queued {
             let is_written = writeln!(stdin, "{line}")
                 .and_then(|()| stdin.flush())
@@ -254,7 +259,7 @@ fn spawn_writer(mut stdin: impl Write + Send + 'static) -> Sender<Outgoing> {
             }
         }
     });
-    lines
+    (lines, writer)
 }
 
 fn ssh_command(entry: &MachineEntry) -> Command {
@@ -331,6 +336,16 @@ fn should_ask_system(entry: &MachineEntry, asked: &mut HashSet<String>) -> bool 
 
 fn end(connection: Option<Connection>) {
     if let Some(connection) = connection {
+        (connection.end_process)();
+    }
+}
+
+/// Lets the lines already queued go out, then ends the process.
+fn end_after_writes(connection: Option<Connection>) {
+    if let Some(connection) = connection {
+        drop(connection.lines);
+        // A writer that panicked has written all it will.
+        let _ = connection.writer.join();
         (connection.end_process)();
     }
 }
@@ -449,9 +464,11 @@ mod tests {
         writer: impl Write + Send + 'static,
         end_process: impl FnOnce() + Send + 'static,
     ) -> Connection {
+        let (lines, writer) = spawn_writer(writer);
         Connection {
             id,
-            lines: spawn_writer(writer),
+            lines,
+            writer,
             end_process: Box::new(end_process),
         }
     }
@@ -514,5 +531,38 @@ mod tests {
             Ok(connection(2, SharedWriter::default(), || {}))
         });
         assert_eq!(again.unwrap(), 2);
+    }
+
+    #[test]
+    fn a_pause_lets_a_line_on_its_way_finish_before_it_ends_the_process() {
+        let slots = Arc::new(Slots::default());
+        let machine = Some("box".to_string());
+        let (started, has_started) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let (ended, has_ended) = mpsc::channel();
+        let sending = {
+            let (slots, machine) = (Arc::clone(&slots), machine.clone());
+            thread::spawn(move || {
+                let writer = StuckWriter {
+                    started,
+                    release: released,
+                };
+                slots.send(&machine, "prompt".into(), || {
+                    Ok(connection(1, writer, move || ended.send(()).unwrap()))
+                })
+            })
+        };
+        has_started.recv_timeout(WAIT).expect("the write started");
+        let pausing = {
+            let (slots, machine) = (Arc::clone(&slots), machine.clone());
+            thread::spawn(move || drop(slots.pause(&machine)))
+        };
+
+        assert!(has_ended.recv_timeout(Duration::from_millis(200)).is_err());
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(sending.join().unwrap().unwrap(), 1);
+        pausing.join().unwrap();
+        has_ended.recv_timeout(WAIT).expect("the process was ended");
     }
 }

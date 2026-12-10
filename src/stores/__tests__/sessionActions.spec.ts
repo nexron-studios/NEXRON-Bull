@@ -4,6 +4,7 @@ import i18n from '@/i18n'
 import { newTab } from '@/utils/chatTab'
 import { targetOfTab } from '@/utils/sessionActions'
 import { useChatStore } from '../chat'
+import { disconnectedNoticeOf } from '../chatAttach'
 import { useHiddenSessionsStore } from '../hiddenSessions'
 import { useSessionActionsStore } from '../sessionActions'
 import { useWatchedTabsStore } from '../watchedTabs'
@@ -102,6 +103,18 @@ describe('useSessionActionsStore', () => {
     await actions.confirm()
 
     expect([kind, chat.tabs, send.mock.calls]).toEqual(['remove', [], []])
+  })
+
+  it('should ask to stop a chat whose machine dropped, and leave it out of remove all', () => {
+    i18n.global.locale.value = 'en'
+    const chat = useChatStore()
+    chat.tabs = [{ ...tab('a'), status: 'ended', notice: disconnectedNoticeOf(null) }]
+    const actions = useSessionActionsStore()
+
+    actions.removeAll([targetOfTab(chat.tabs[0])])
+    actions.requestRemove(targetOfTab(chat.tabs[0]))
+
+    expect([chat.tabs.length, actions.confirmation?.kind]).toEqual([1, 'stop_and_remove'])
   })
 
   it('should put removed tabs back where they were on undo', async () => {

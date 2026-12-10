@@ -417,11 +417,12 @@ export const useChatStore = defineStore(
       const notices = event.type === 'claude' ? agentNoticesOf(event.event, now) : []
       // Most events carry none; skip the second pass over all tabs for them.
       if (notices.length) update(id, (tab) => withAgentNotices(tab, notices))
-      // An exited Claude took its background agents and shells along; a restart lists none of them.
+      // An exited or vanished Claude took its background agents and shells along; a restart lists
+      // none of them.
       const tasks =
         event.type === 'claude'
           ? backgroundTasksOf(event.event)
-          : event.type === 'exited'
+          : event.type === 'exited' || isRefused
             ? { active: [] }
             : null
       if (tasks) update(id, (tab) => withBackgroundTasks(tab, tasks, now))
@@ -925,7 +926,8 @@ export const useChatStore = defineStore(
     const close = (id: string) => {
       const tab = tabOf(id)
       // A tab another app started is that app's chat: this one only stops watching it. One whose
-      // machine dropped still runs there; the stop goes out once the connection is back.
+      // machine dropped still runs there: the stop goes out on a new connection (lost if the
+      // machine is still unreachable).
       const isRunning = !!tab && (tab.status !== 'ended' || isDisconnected(tab))
       if (isRunning && !attach.isWatchedOnly(id))
         toTab(id, { op: 'stop', tab: id }).catch(handleError)

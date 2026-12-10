@@ -265,13 +265,21 @@ describe('useChatStore with the composer', () => {
 
   it('should put a message back into the composer and end the tab when agentd runs no Claude for it', () => {
     const chat = openTab('working')
+    chat.tabs[0].backgroundTasks = {
+      active: [{ id: 'b1', description: 'npm run dev', kind: 'shell' }],
+      at: 1,
+      agentsSince: null
+    }
     chat.send('t1', 'and check light mode', [], 'intoTurn')
 
     emit({ type: 'error', id: null, tab: 't1', message: 'no running tab t1' })
 
-    expect([chat.tabs[0].pending, chat.tabs[0].status, useDraftStore().draftOf('t1').text]).toEqual(
-      [[], 'ended', 'and check light mode']
-    )
+    expect([
+      chat.tabs[0].pending,
+      chat.tabs[0].status,
+      chat.tabs[0].backgroundTasks?.active,
+      useDraftStore().draftOf('t1').text
+    ]).toEqual([[], 'ended', [], 'and check light mode'])
   })
 
   it('should put a prompt back into the composer when Claude fails to start', () => {

@@ -8,6 +8,7 @@ import i18n from '@/i18n'
 import { copyText } from '@/lib/clipboard'
 import { handleError, reportAgentdFailure } from '@/lib/error'
 import { ClearRefusedError, useChatStore } from '@/stores/chat'
+import { isDisconnected } from '@/stores/chatAttach'
 import { useHiddenSessionsStore } from '@/stores/hiddenSessions'
 import { useRememberedSettingsStore } from '@/stores/rememberedSettings'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
@@ -108,12 +109,16 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     }
   }
 
+  /** Claude works there, or may: a dropped machine's tab still runs on it. */
+  const isRunning = (target: SessionTarget) =>
+    needsStop(target) || (!!target.tab && isDisconnected(target.tab))
+
   /**
-   * Claude works in one of this app's tabs: it is stopped before the tab goes. Another app's chat
+   * Claude runs in one of this app's tabs: it is stopped before the tab goes. Another app's chat
    * goes on there; closing it here only stops watching.
    */
   const stopsOnClose = (target: SessionTarget) =>
-    needsStop(target) && !!target.tab && !useWatchedTabsStore().isAdopted(target.tab.id)
+    isRunning(target) && !!target.tab && !useWatchedTabsStore().isAdopted(target.tab.id)
 
   /** Another app's chat goes on there, in its worktree; closing it here only stops watching. */
   const ownOf = <T extends { tab: { id: string } }>(closing: T[]) =>
@@ -183,7 +188,7 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
 
   /** "Remove all" over finished sessions: none of them has a Claude at work. */
   const removeAll = (targets: SessionTarget[]) => {
-    const finished = targets.filter((target) => !needsStop(target))
+    const finished = targets.filter((target) => !isRunning(target))
     if (finished.length) hideAll(finished).catch(handleError)
   }
 

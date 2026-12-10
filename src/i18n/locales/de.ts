@@ -1737,7 +1737,7 @@ export default {
     stale_agentd: {
       label: 'Hintergrund-Dienst',
       title: 'Hintergrund-Dienst wird aktualisiert',
-      sub: 'Bull startet ihn neu, sobald eine Minute lang kein Chat arbeitet. Deine Chats laufen danach normal weiter.'
+      sub: 'Bull startet ihn neu, sobald gerade kein Chat arbeitet. Deine Chats laufen danach normal weiter.'
     }
   },
   errors: {

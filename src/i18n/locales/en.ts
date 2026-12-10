@@ -1698,7 +1698,7 @@ export default {
     stale_agentd: {
       label: 'Background service',
       title: 'Background service gets updated',
-      sub: 'Bull restarts it once no chat has worked for a minute. Your chats carry on as before.'
+      sub: 'Bull restarts it as soon as no chat is working. Your chats carry on as before.'
     }
   },
   errors: {

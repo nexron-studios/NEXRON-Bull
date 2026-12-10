@@ -4,8 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { useStaleAgentd } from '@/composables/useStaleAgentd'
 
 // Beside the update card in the sidebar: the app is newer than the agentd server still running
-// this computer's chats. Nothing to press: `useAgentdRestart` swaps the server at the next quiet
-// minute, and the card goes with the server's next `hello`.
+// this computer's chats. Nothing to press: `useAgentdRestart` swaps the server once every chat here
+// is quiet (right after a start at once), and the card goes with the server's next `hello`.
 const { isStale } = useStaleAgentd()
 const { t } = useI18n()
 </script>

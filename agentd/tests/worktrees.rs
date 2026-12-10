@@ -66,9 +66,19 @@ fn commit(dir: &Path, file: &str, text: &str) {
     git(dir, &["commit", "--quiet", "-m", &format!("change {file}")]);
 }
 
+/// The temp folder as git names it: on macOS `/var` links to `/private/var`, and git reports a
+/// worktree under the resolved path. Windows stays as it is, its canonical form is a `\\?\` path.
+fn temp_root() -> PathBuf {
+    let dir = std::env::temp_dir();
+    if cfg!(windows) {
+        return dir;
+    }
+    dir.canonicalize().expect("temp folder exists")
+}
+
 /// `base/origin.git` with one commit on `main`, cloned to `base/projects/app`.
 fn repository(name: &str) -> (PathBuf, PathBuf) {
-    let base = std::env::temp_dir().join(format!("agentd-worktrees-{name}-{}", std::process::id()));
+    let base = temp_root().join(format!("agentd-worktrees-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let seed = base.join("seed");
     std::fs::create_dir_all(&seed).unwrap();

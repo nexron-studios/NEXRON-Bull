@@ -1,6 +1,7 @@
 import type { Block, ChatMessage, PromptBlock } from '@/types/agentd.type'
 import type { PendingImage } from '@/utils/content'
 import type { TabStatus } from '@/utils/chatTab'
+import { isHandoffNote } from '@/utils/handoff'
 import { remapImageRefs, type ImageRefFormat } from '@/utils/imageRefs'
 import { shellBlockOf } from '@/utils/shellBlocks'
 import { parseSlashInput } from '@/utils/slashCommands'
@@ -83,7 +84,9 @@ const isSameList = (a: string[], b: string[]): boolean =>
  * queued at that moment into one message, so the echo may cover several in a row.
  */
 const echoedRange = (pending: ChatMessage[], echo: ChatMessage): [number, number] | null => {
-  const texts = textsOf(echo)
+  // After an account move agentd puts its handoff note in front of the next prompt; never sent here.
+  const echoed = textsOf(echo)
+  const texts = echoed[0] !== undefined && isHandoffNote(echoed[0]) ? echoed.slice(1) : echoed
   const images = imageCountOf(echo)
   for (let start = 0; start < pending.length; start++) {
     const run: ChatMessage[] = []

@@ -88,7 +88,7 @@ describe('ChatThinkingBar', () => {
   it('should show no quip while Claude waits for an approval', () => {
     i18n.global.locale.value = 'de'
     const permission = { requestId: 'r1', toolName: 'Bash', input: {}, suggestions: [] }
-    const wrapper = mountBar(tab({ status: 'asking', permission }))
+    const wrapper = mountBar(tab({ status: 'asking', permissions: [permission] }))
     expect(wrapper.text()).not.toContain('…')
     expect(wrapper.text()).toContain('Claude wartet auf dich')
   })

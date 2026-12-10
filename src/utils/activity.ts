@@ -39,7 +39,7 @@ export const activityOf = (
   live: LiveBlockKind | null,
   results: Map<string, ToolResultBlock>
 ): TabActivity => {
-  if (tab.permission) return { kind: 'asking' }
+  if (tab.permissions.length) return { kind: 'asking' }
   if (live) return { kind: live }
   const call = runningCall(tab, results)
   if (!call) return { kind: 'working' }

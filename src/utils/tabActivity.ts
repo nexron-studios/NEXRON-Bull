@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@/types/agentd.type'
 import {
+  askOf,
   isOpeningPrompt,
   openingPromptsAfter,
   turnMessagesOf,
@@ -213,8 +214,9 @@ export const turnToolsOf = (tab: TurnSource): TurnTools => {
 
 /** The "now" card: cheap, so it may follow every streamed token. */
 export const activityStateOf = (tab: ChatTabState, turn: TurnTools): ActivityState => {
-  if (tab.permission) {
-    const { toolName, input } = tab.permission
+  const ask = askOf(tab)
+  if (ask) {
+    const { toolName, input } = ask
     return {
       kind: 'waiting',
       reason: askReasonOf(toolName),

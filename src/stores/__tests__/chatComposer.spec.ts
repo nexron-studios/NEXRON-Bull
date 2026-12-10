@@ -263,16 +263,38 @@ describe('useChatStore with the composer', () => {
     expect([chat.tabs[0].pending.length, useDraftStore().draftOf('t1').text]).toEqual([1, ''])
   })
 
-  it('should put a message back into the composer when Claude refuses its request', () => {
+  it('should put a message back into the composer and end the tab when agentd runs no Claude for it', () => {
     const chat = openTab('working')
     chat.send('t1', 'and check light mode', [], 'intoTurn')
 
-    emit({ type: 'error', id: 7, tab: 't1', message: 'tab t1 is not running' })
+    emit({ type: 'error', id: null, tab: 't1', message: 'no running tab t1' })
 
-    expect([chat.tabs[0].pending, useDraftStore().draftOf('t1').text]).toEqual([
-      [],
-      'and check light mode'
-    ])
+    expect([chat.tabs[0].pending, chat.tabs[0].status, useDraftStore().draftOf('t1').text]).toEqual(
+      [[], 'ended', 'and check light mode']
+    )
+  })
+
+  it('should put a prompt back into the composer when Claude fails to start', () => {
+    const chat = openTab('starting')
+    chat.send('t1', 'check the week view', [])
+
+    emit({ type: 'error', id: null, tab: 't1', message: 'claude not found on PATH' })
+
+    expect([
+      chat.tabs[0].pending,
+      chat.tabs[0].status,
+      chat.hasQueued('t1'),
+      useDraftStore().draftOf('t1').text
+    ]).toEqual([[], 'ended', false, 'check the week view'])
+  })
+
+  it('should keep a message sent into the turn when a /clear is refused', () => {
+    const chat = openTab('working')
+    chat.send('t1', 'and check light mode', [], 'intoTurn')
+
+    emit({ type: 'error', id: 7, tab: 't1', message: 'no running tab t1' })
+
+    expect([chat.tabs[0].pending.length, chat.tabs[0].status]).toEqual([1, 'working'])
   })
 
   it('should put held messages back into the composer when Claude is stopped', () => {

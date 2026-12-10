@@ -140,7 +140,11 @@ export interface ChatTabState {
   /** The user muted this chat: it never notifies */
   isMuted: boolean
   history: HistoryState
-  permission: PermissionAsk | null
+  /**
+   * Claude's open approvals, oldest first. It can ask again while one is open (parallel tool
+   * calls); the card shows the first (`askOf`), each answer takes only its own.
+   */
+  permissions: PermissionAsk[]
   /** Last error or limit message, shown above the composer */
   notice: string | null
   hasMore: boolean
@@ -277,7 +281,7 @@ export const newTab = (fields: SavedTab): ChatTabState => ({
   cutTurn: null,
   pending: [],
   history: fields.sessionId ? 'none' : 'loaded',
-  permission: null,
+  permissions: [],
   notice: null,
   hasMore: false,
   connectors: null,
@@ -384,7 +388,7 @@ const withEmptyChat = (tab: ChatTabState): ChatTabState => ({
   title: '',
   messages: [],
   live: NO_LIVE_BLOCK,
-  permission: null,
+  permissions: [],
   notice: null,
   hasMore: false,
   history: 'loaded',
@@ -439,13 +443,16 @@ const withClaude = (tab: ChatTabState, event: ClaudeEvent): ChatTabState => {
         permission_suggestions?: unknown
       }
       if (request.subtype !== 'can_use_tool') return tab
+      const requestId = String(event.request_id)
+      // agentd replays the open asks to an app that attaches again.
+      if (tab.permissions.some((ask) => ask.requestId === requestId)) return tab
       const permission = {
-        requestId: String(event.request_id),
+        requestId,
         toolName: request.tool_name ?? '',
         input: request.input ?? {},
         suggestions: suggestionsOf(request.permission_suggestions)
       }
-      return { ...tab, permission, status: 'asking' }
+      return { ...tab, permissions: [...tab.permissions, permission], status: 'asking' }
     }
     case 'result': {
       // An interrupted turn is an error result without text; only real messages become notices.
@@ -454,6 +461,8 @@ const withClaude = (tab: ChatTabState, event: ClaudeEvent): ChatTabState => {
         ...tab,
         status: 'idle',
         live: NO_LIVE_BLOCK,
+        // A turn that ended (a stop during an approval) leaves no ask open; agentd drops them too.
+        permissions: [],
         notice: event.is_error && text ? text : null,
         retry: null,
         contextWindow: contextWindowOf(event) ?? tab.contextWindow
@@ -498,6 +507,38 @@ export const backgroundAgentsOf = (
   tab: Pick<ChatTabState, 'status' | 'backgroundTasks'>
 ): BackgroundTask[] => backgroundWorkOf(tab).filter((task) => task.kind === 'agent')
 
+/** The approval the chat shows now: Claude's oldest open ask, `null` when it asks nothing. */
+export const askOf = (tab: Pick<ChatTabState, 'permissions'>): PermissionAsk | null =>
+  tab.permissions[0] ?? null
+
+/**
+ * The ask `requestId` was answered, here or in another app: the next one shows, or Claude goes
+ * on. A tab that no longer asks (its turn ended meanwhile) keeps its status.
+ */
+export const withoutAsk = (tab: ChatTabState, requestId: string): ChatTabState => {
+  const permissions = tab.permissions.filter((ask) => ask.requestId !== requestId)
+  if (permissions.length === tab.permissions.length) return tab
+  const isDone = tab.status === 'asking' && !permissions.length
+  return { ...tab, permissions, status: isDone ? 'working' : tab.status }
+}
+
+// agentd's `DaemonError::NoTab`: it runs no Claude for the tab.
+const NO_RUNNING_TAB = 'no running tab'
+
+/**
+ * agentd refused a request for the tab because Claude does not run there: its start failed (an
+ * error while starting is the start's), or agentd has no Claude for it (a send after the server
+ * was swapped). Only requests sent without an id count (start, send, stop, …): one with an id,
+ * like `clear`, answers its own caller and says nothing about what was sent.
+ */
+export const isRefusal = (
+  tab: Pick<ChatTabState, 'status'>,
+  event: Extract<AgentdEvent, { type: 'error' }>
+): boolean => {
+  if (event.id !== null) return false
+  return tab.status === 'starting' || event.message === `${NO_RUNNING_TAB} ${event.tab}`
+}
+
 /** The tab after one agentd event that belongs to it. */
 export const applyEvent = (tab: ChatTabState, event: AgentdEvent): ChatTabState => {
   switch (event.type) {
@@ -533,7 +574,7 @@ export const applyEvent = (tab: ChatTabState, event: AgentdEvent): ChatTabState 
         // The stop before a move ends the old Claude; the new one exiting before it started ends it.
         statusBeforeMove: tab.status === 'starting' ? null : tab.statusBeforeMove,
         live: NO_LIVE_BLOCK,
-        permission: null,
+        permissions: [],
         retry: null
       }
     // Not in a worktree then: the next start goes to the folder itself, the notice says so.
@@ -541,17 +582,17 @@ export const applyEvent = (tab: ChatTabState, event: AgentdEvent): ChatTabState 
       return { ...tab, status: 'ended', isWorktreePlanned: false, notice: event.message }
     case 'permission_resolved':
       // Decided in another app (the phone, the desktop): the card here goes, Claude goes on.
-      return tab.permission?.requestId === event.request_id
-        ? { ...tab, permission: null, status: tab.status === 'asking' ? 'working' : tab.status }
-        : tab
-    case 'error':
-      // While starting, the error is the start's: Claude never ran, the next prompt starts again.
+      return withoutAsk(tab, event.request_id)
+    case 'error': {
+      // Claude never ran (a failed start) or is gone: the next prompt starts it again.
+      const isEnded = isRefusal(tab, event)
       return {
-        ...tab,
+        ...(isEnded ? { ...tab, live: NO_LIVE_BLOCK, permissions: [], retry: null } : tab),
         notice: event.message,
-        status: tab.status === 'starting' ? 'ended' : tab.status,
-        statusBeforeMove: tab.status === 'starting' ? null : tab.statusBeforeMove
+        status: isEnded ? 'ended' : tab.status,
+        statusBeforeMove: isEnded ? null : tab.statusBeforeMove
       }
+    }
     default:
       return tab
   }

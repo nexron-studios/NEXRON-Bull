@@ -43,6 +43,10 @@ export const disconnectedNoticeOf = (machine: Machine) =>
     ? i18n.global.t('chat.disconnected', { machine })
     : i18n.global.t('chat.disconnected_local')
 
+/** Ended here only because its machine went away: Claude still runs there. */
+export const isDisconnected = (tab: Pick<ChatTabState, 'status' | 'notice' | 'machine'>) =>
+  tab.status === 'ended' && tab.notice === disconnectedNoticeOf(tab.machine)
+
 /**
  * Attaching to the tabs whose Claude runs on a machine: on start, after a lost connection, and
  * also to the tabs other apps started there (see `adoptsOn`). Claude outlives the app on every
@@ -167,7 +171,7 @@ export const useChatAttach = ({
             statusBeforeMove: null,
             live: NO_LIVE_BLOCK,
             turn: null,
-            permission: null,
+            permissions: [],
             notice
           }
         : tab

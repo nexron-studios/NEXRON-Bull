@@ -55,6 +55,7 @@ const QUEUED_LINES: usize = 256;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
+    /// The app takes this text for "no Claude runs there" (`isRefusal` in `src/utils/chatTab.ts`).
     #[error("no running tab {0}")]
     NoTab(String),
     #[error("session {0} is still running; stop it first")]

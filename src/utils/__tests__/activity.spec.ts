@@ -98,7 +98,10 @@ describe('activityOf', () => {
   it('should report a pending approval first', () => {
     const permission = { requestId: 'r1', toolName: 'Bash', input: {}, suggestions: [] }
     expect(
-      activityOfTab(tab({ permission, live: { kind: 'thinking', text: '' } }), noResults)
+      activityOfTab(
+        tab({ permissions: [permission], live: { kind: 'thinking', text: '' } }),
+        noResults
+      )
     ).toEqual({ kind: 'asking' })
   })
 })

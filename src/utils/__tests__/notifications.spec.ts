@@ -162,7 +162,7 @@ describe('snapshotOf', () => {
       isFresh: false
     }),
     status: 'asking' as const,
-    permission: { requestId: 'r1', toolName: 'Bash', input: {}, suggestions: [] }
+    permissions: [{ requestId: 'r1', toolName: 'Bash', input: {}, suggestions: [] }]
   })
 
   it('should keep only what a notification depends on', () => {
@@ -179,7 +179,7 @@ describe('snapshotOf', () => {
   })
 
   it('should keep an idle tab idle while its background agents still run', () => {
-    const idle = { ...tab(), status: 'idle' as const, permission: null }
+    const idle = { ...tab(), status: 'idle' as const, permissions: [] }
     const background = {
       ...idle,
       backgroundTasks: {

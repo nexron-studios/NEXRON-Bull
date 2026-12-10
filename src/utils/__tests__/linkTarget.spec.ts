@@ -51,6 +51,13 @@ describe('linkTargetOf', () => {
     })
   })
 
+  it('should read a line number after a file in the chat folder as a line, not a scheme', () => {
+    expect(linkTargetOf('package.json:12', 'macOS', '/Volumes/Work/bull')).toEqual({
+      kind: 'path',
+      path: '/Volumes/Work/bull/package.json'
+    })
+  })
+
   it('should do nothing for a relative path without a chat folder', () => {
     expect(linkTargetOf('src/a.ts', 'macOS')).toEqual({ kind: 'none' })
   })

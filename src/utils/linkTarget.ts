@@ -1,4 +1,4 @@
-import { localPathOf } from '@/utils/localPath'
+import { localPathOf, withoutLineSuffix } from '@/utils/localPath'
 import type { SystemName } from '@/utils/platform'
 
 /** What a click on a link in Claude's answer does. */
@@ -56,8 +56,10 @@ export const linkTargetOf = (
   if (!path) return NONE
   const absolute = localPathOf(path, system)
   if (absolute) return { kind: 'path', path: absolute }
-  if (!folder || SCHEME.test(path) || ROOTED.test(path)) return NONE
-  const joined = joinedPath(folder, path, system)
-  const local = joined && localPathOf(joined, system)
-  return local ? { kind: 'path', path: local } : NONE
+  // `package.json:12` names a line, not a scheme.
+  const file = withoutLineSuffix(path)
+  if (!folder || SCHEME.test(file) || ROOTED.test(file)) return NONE
+  // The chat's folder is a real folder on this disk, wherever it is (`/Volumes/…` too).
+  const joined = joinedPath(folder, file, system)
+  return joined ? { kind: 'path', path: joined } : NONE
 }

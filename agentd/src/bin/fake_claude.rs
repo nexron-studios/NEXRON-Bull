@@ -2,7 +2,8 @@
 //! tests: acknowledges control requests (with the request as response), echoes user text as an assistant
 //! reply and asks for a permission when the text says "write". "args" answers with its
 //! own command line; "/clear" starts a new session like the real one; "limit" fails the turn
-//! like a full account, "login" like a login that cannot be renewed. A profile whose
+//! like a full account, "login" like a login that cannot be renewed; "fallback" is refused for
+//! Opus but still answered (a model fallback), "fail" fails the turn for another reason. A profile whose
 //! `.credentials.json` says "expired" when Claude starts fails every prompt the same way: like the
 //! real one, it keeps the login it read at its start. `get_context_usage` answers with a token count, a control request of
 //! subtype "refuse" with an error. "stream" starts a streamed reply and leaves it unfinished
@@ -132,6 +133,16 @@ fn main() {
                         say(json!({ "type": "result", "subtype": "success", "is_error": true,
                             "result": "You've hit your session limit · resets 3am" }));
                     }
+                    continue;
+                }
+                if text == "fallback" {
+                    say(json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected",
+                        "resetsAt": 4_102_444_800_u64, "rateLimitType": "seven_day_opus" } }));
+                    say(json!({ "type": "result", "subtype": "success", "result": "answered by the fallback model" }));
+                    continue;
+                }
+                if text == "fail" {
+                    say(json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "API Error: 500" }));
                     continue;
                 }
                 if text == "stream" {

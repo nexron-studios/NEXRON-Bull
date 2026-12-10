@@ -1,8 +1,10 @@
 //! What a full account means for a tab: Claude's rate-limit events say when a turn hit the
 //! limit, the policy and the other accounts' quota say whether the chat moves or waits.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
 
@@ -84,15 +86,17 @@ pub fn allowed_labels<'a>(policy: &'a LimitPolicy, project: &str) -> Option<&'a 
     policy.rules.iter().find(|rule| rule.folder.eq_ignore_ascii_case(project)).map(|rule| rule.accounts.as_slice())
 }
 
-/// Accounts with room in both windows a chat could move to, best first. With `respect_rule`
-/// off, the folder's rule is ignored: an offer the user may take once against it. A profile on
-/// the current one's login is never offered: it shares the full quota.
+/// Accounts with room in both windows, and in `refused_window` (the one that refused the chat),
+/// a chat could move to, best first. With `respect_rule` off, the folder's rule is ignored: an
+/// offer the user may take once against it. A profile on the current one's login is never
+/// offered: it shares the full quota.
 pub fn candidates(
     policy: &LimitPolicy,
     project: &str,
     current: &Path,
     profiles: &[Profile],
     quotas: &[AccountQuota],
+    refused_window: Option<&str>,
     respect_rule: bool,
 ) -> Vec<AccountRef> {
     let allowed = if respect_rule { allowed_labels(policy, project) } else { None };
@@ -104,18 +108,22 @@ pub fn candidates(
         .filter(|profile| allowed.is_none_or(|labels| labels.contains(&profile.label)))
         .filter_map(|profile| {
             let quota = quotas.iter().find(|quota| quota.profile == profile.dir)?;
-            has_room(quota).then(|| account_ref(profile, Some(quota), FIVE_HOUR))
+            has_room(quota, refused_window).then(|| account_ref(profile, Some(quota), FIVE_HOUR))
         })
         .collect()
 }
 
-fn has_room(quota: &AccountQuota) -> bool {
+fn has_room(quota: &AccountQuota, refused_window: Option<&str>) -> bool {
     if quota.problem.is_some_and(|problem| problem.is_lasting()) {
         return false;
     }
-    [FIVE_HOUR, SEVEN_DAY]
+    let has_main_room = [FIVE_HOUR, SEVEN_DAY]
         .iter()
-        .all(|key| percent_of(quota, deciding_window(quota, key)).is_some_and(|percent| percent < FULL_PERCENT))
+        .all(|key| percent_of(quota, deciding_window(quota, key)).is_some_and(|percent| percent < FULL_PERCENT));
+    // An Opus chat refused for `seven_day_opus` is refused there too, however much room the main
+    // windows have. A plan without that window (no number) has no such limit.
+    let has_refused_room = refused_window.is_none_or(|key| percent_of(quota, key).is_none_or(|percent| percent < FULL_PERCENT));
+    has_main_room && has_refused_room
 }
 
 /// `window`, or the week for a plan without a 5-hour limit (Ultra): the week is what decides there.
@@ -168,6 +176,41 @@ pub fn full_account(profile: &Profile, quota: Option<&AccountQuota>, rate: Optio
         resets_at_ms: rate.and_then(|rate| rate.resets_at_ms).or(from_quota.resets_at_ms),
         ..from_quota
     }
+}
+
+/// Profiles that refused a chat for a full window, each until its reset (ms since epoch). Their
+/// numbers may still show room (a stale or rate-limited quota cache): without this, two such
+/// accounts would hand a chat back and forth, restarting Claude each time.
+#[derive(Default)]
+pub struct Refusals(Mutex<HashMap<(PathBuf, Option<String>), u64>>);
+
+impl Refusals {
+    /// `window` is the one that refused; `None` when nobody said which.
+    pub fn note(&self, profile: &Path, window: Option<&str>, until_ms: u64) {
+        self.until().insert((profile.to_path_buf(), window.map(str::to_string)), until_ms);
+    }
+
+    /// Whether `profile` would refuse a chat refused for `window` too: a full main (or unknown)
+    /// window refuses every chat, a model's week only the chats refused there.
+    pub fn has(&self, profile: &Path, window: Option<&str>, now_ms: u64) -> bool {
+        self.until().iter().any(|((dir, refused), until)| {
+            dir == profile && *until > now_ms && (refused.as_deref().is_none_or(is_main_window) || refused.as_deref() == window)
+        })
+    }
+
+    /// A turn went through on `profile`, so its main windows have room again; a model's week may
+    /// still be full (the turn may have run on a fallback model).
+    pub fn forget_main(&self, profile: &Path) {
+        self.until().retain(|(dir, refused), _| dir != profile || refused.as_deref().is_some_and(|key| !is_main_window(key)));
+    }
+
+    fn until(&self) -> MutexGuard<'_, HashMap<(PathBuf, Option<String>), u64>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn is_main_window(key: &str) -> bool {
+    key == FIVE_HOUR || key == SEVEN_DAY
 }
 
 /// How a waiting message shows on the card: its text and how many images it carries.
@@ -290,7 +333,7 @@ mod tests {
     fn offers_accounts_with_room_in_the_policy_order_without_the_current() {
         let profiles = [profile("default"), profile("office"), profile("privat")];
         let quotas = [quota("default", 10.0, 10.0), quota("office", 42.0, 63.0), quota("privat", 100.0, 71.0)];
-        let found = candidates(&policy(&["office"], &[]), "bull", &profile("privat").dir, &profiles, &quotas, true);
+        let found = candidates(&policy(&["office"], &[]), "bull", &profile("privat").dir, &profiles, &quotas, None, true);
         assert_eq!(labels(&found), vec!["office", "default"]);
         assert_eq!(found[0].used_percent, Some(42.0));
     }
@@ -301,7 +344,7 @@ mod tests {
         let mut ultra = quota("ultra", 0.0, 13.0);
         ultra.windows.retain(|window| window.key == SEVEN_DAY);
         let quotas = [quota("privat", 100.0, 40.0), ultra];
-        let found = candidates(&LimitPolicy::default(), "bull", &profile("privat").dir, &profiles, &quotas, true);
+        let found = candidates(&LimitPolicy::default(), "bull", &profile("privat").dir, &profiles, &quotas, None, true);
         assert_eq!((labels(&found), found[0].used_percent), (vec!["ultra"], Some(13.0)));
     }
 
@@ -310,7 +353,7 @@ mod tests {
         let on_login = |label: &str, email: &str| Profile { email: Some(email.into()), ..profile(label) };
         let profiles = [on_login("default", "me@example.com"), on_login("gmail", "me@example.com"), on_login("office", "work@example.com")];
         let quotas = [quota("default", 100.0, 40.0), quota("gmail", 10.0, 40.0), quota("office", 10.0, 10.0)];
-        let found = candidates(&LimitPolicy::default(), "bull", &profile("default").dir, &profiles, &quotas, true);
+        let found = candidates(&LimitPolicy::default(), "bull", &profile("default").dir, &profiles, &quotas, None, true);
         assert_eq!(labels(&found), vec!["office"]);
     }
 
@@ -319,9 +362,9 @@ mod tests {
         let profiles = [profile("office"), profile("privat"), profile("spare")];
         let quotas = [quota("office", 10.0, 10.0), quota("privat", 100.0, 10.0), quota("spare", 10.0, 10.0)];
         let rules = policy(&[], &[("Kramlos", &["privat", "spare"])]);
-        let found = candidates(&rules, "kramlos", &profile("privat").dir, &profiles, &quotas, true);
+        let found = candidates(&rules, "kramlos", &profile("privat").dir, &profiles, &quotas, None, true);
         assert_eq!(labels(&found), vec!["spare"]);
-        let ignored = candidates(&rules, "kramlos", &profile("privat").dir, &profiles, &quotas, false);
+        let ignored = candidates(&rules, "kramlos", &profile("privat").dir, &profiles, &quotas, None, false);
         assert_eq!(labels(&ignored), vec!["office", "spare"]);
     }
 
@@ -331,8 +374,50 @@ mod tests {
         let mut logged_out = quota("b", 10.0, 10.0);
         logged_out.problem = Some(QuotaProblem::LoggedOut);
         let quotas = [quota("a", 10.0, 100.0), logged_out];
-        let found = candidates(&LimitPolicy::default(), "x", &profile("d").dir, &profiles, &quotas, true);
+        let found = candidates(&LimitPolicy::default(), "x", &profile("d").dir, &profiles, &quotas, None, true);
         assert_eq!(labels(&found), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn skips_an_account_whose_refused_window_is_full_too() {
+        let profiles = [profile("a"), profile("b"), profile("c")];
+        let with_opus = |label: &str, opus: f64| {
+            let mut quota = quota(label, 40.0, 60.0);
+            quota.windows.push(QuotaWindow { key: "seven_day_opus".into(), used_percent: opus, resets_at: None });
+            quota
+        };
+        // `c` has no Opus window: its plan has no such limit.
+        let quotas = [with_opus("a", 100.0), with_opus("b", 100.0), quota("c", 40.0, 60.0)];
+        let found = candidates(&LimitPolicy::default(), "x", &profile("a").dir, &profiles, &quotas, Some("seven_day_opus"), true);
+        assert_eq!(labels(&found), vec!["c"]);
+        let any_model = candidates(&LimitPolicy::default(), "x", &profile("a").dir, &profiles, &quotas, None, true);
+        assert_eq!(labels(&any_model), vec!["b", "c"]);
+    }
+
+    #[test]
+    fn remembers_a_refusal_until_its_reset() {
+        let refusals = Refusals::default();
+        let dir = profile("a").dir;
+        refusals.note(&dir, Some(FIVE_HOUR), 1_000);
+        assert_eq!((refusals.has(&dir, None, 999), refusals.has(&dir, None, 1_000), refusals.has(&profile("b").dir, None, 0)), (true, false, false));
+    }
+
+    #[test]
+    fn a_full_model_week_refuses_only_chats_refused_for_it() {
+        let refusals = Refusals::default();
+        let dir = profile("a").dir;
+        refusals.note(&dir, Some("seven_day_opus"), 1_000);
+        assert_eq!((refusals.has(&dir, Some("seven_day_opus"), 0), refusals.has(&dir, Some(FIVE_HOUR), 0), refusals.has(&dir, None, 0)), (true, false, false));
+    }
+
+    #[test]
+    fn a_turn_that_went_through_clears_only_the_main_windows() {
+        let refusals = Refusals::default();
+        let dir = profile("a").dir;
+        refusals.note(&dir, Some(SEVEN_DAY), 1_000);
+        refusals.note(&dir, Some("seven_day_opus"), 1_000);
+        refusals.forget_main(&dir);
+        assert_eq!((refusals.has(&dir, None, 0), refusals.has(&dir, Some("seven_day_opus"), 0)), (false, true));
     }
 
     #[test]

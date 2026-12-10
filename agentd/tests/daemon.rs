@@ -232,6 +232,24 @@ fn moves_a_stopped_session_to_another_profile() {
     assert!(to.join("projects").join("C--work").join("s9.jsonl").is_file());
 }
 
+#[cfg(unix)]
+#[test]
+fn moving_a_session_onto_its_own_folder_keeps_the_transcript() {
+    let mut agentd = Agentd::spawn();
+    let from = temp_dir("move-self");
+    let alias = temp_dir("move-self-alias-parent").join("alias");
+    let _ = std::fs::remove_file(&alias); // leftover of an earlier run
+    std::os::unix::fs::symlink(&from, &alias).unwrap();
+    let project = from.join("projects").join("C--work");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("s12.jsonl"), "{}").unwrap();
+
+    agentd.send(json!({ "id": 8, "op": "move_session", "from": from, "to": alias, "session_id": "s12" }));
+    let moved = agentd.expect(|e| e["id"] == 8);
+    assert_eq!((moved["type"].as_str(), moved["session_id"].as_str()), (Some("moved"), Some("s12")));
+    assert_eq!(std::fs::read_to_string(project.join("s12.jsonl")).unwrap(), "{}");
+}
+
 #[test]
 fn moves_a_new_chat_before_its_first_message_without_copying() {
     let mut agentd = Agentd::spawn();
@@ -620,6 +638,46 @@ fn a_waiting_message_refused_again_at_the_reset_waits_again() {
     agentd.expect(|e| limit_state(e, "none"));
     let waiting_again = agentd.expect(|e| limit_state(e, "waiting"));
     assert_eq!(waiting_again["state"]["queue"][0]["text"], "limit");
+}
+
+#[test]
+fn a_refusal_the_turn_got_past_does_not_make_a_later_failure_a_limit() {
+    let home = temp_dir("limit-stale-home");
+    let cwd = temp_dir("limit-stale-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 58, "op": "start", "tab": "t58", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+    agentd.send(json!({ "op": "send", "tab": "t58", "content": [{ "type": "text", "text": "fallback" }] }));
+    agentd.expect(|e| claude_event(e, "result").is_some());
+
+    agentd.send(json!({ "op": "send", "tab": "t58", "content": [{ "type": "text", "text": "fail" }] }));
+    agentd.expect(|e| claude_event(e, "result").is_some());
+    let later = quiet_for(&agentd, Duration::from_millis(1500));
+    assert!(!later.iter().any(|e| e["type"] == "limit"), "{later:?}");
+}
+
+#[test]
+fn a_move_whose_fallback_start_fails_names_the_waiting_messages() {
+    let home = temp_dir("limit-lost-home");
+    let target = home.join(".claude-spare");
+    std::fs::create_dir_all(&target).unwrap();
+    let cwd = temp_dir("limit-lost-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    let policy = json!({ "mode": "wait", "suggest_early": true, "order": [], "rules": [], "queue": true });
+    agentd.send(json!({ "id": 59, "op": "set_limits", "policy": policy }));
+    agentd.expect(|e| e["id"] == 59);
+    agentd.send(json!({ "id": 60, "op": "start", "tab": "t59", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null, "is_fresh": true }));
+    agentd.expect(|e| e["type"] == "started");
+    agentd.send(json!({ "op": "send", "tab": "t59", "content": [{ "type": "text", "text": "limit" }] }));
+    agentd.expect(|e| limit_state(e, "waiting"));
+    agentd.send(json!({ "op": "send", "tab": "t59", "content": [{ "type": "text", "text": "bitte nicht verlieren" }] }));
+    agentd.expect(|e| limit_state(e, "waiting") && e["state"]["queue"].as_array().is_some_and(|q| q.len() == 1));
+
+    // Without its folder no Claude starts, neither on the target nor back on the old account.
+    std::fs::remove_dir_all(&cwd).unwrap();
+    agentd.send(json!({ "op": "limit_move", "tab": "t59", "profile": target, "then": "continue" }));
+    let error = agentd.expect(|e| e["type"] == "error" && e["tab"] == "t59");
+    assert!(error["message"].as_str().is_some_and(|m| m.contains("\"bitte nicht verlieren\"")), "{error}");
 }
 
 #[test]

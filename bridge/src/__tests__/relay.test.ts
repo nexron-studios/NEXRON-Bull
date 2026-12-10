@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import type { AddressInfo } from 'node:net'
+import type { IncomingMessage } from 'node:http'
+import { connect, type AddressInfo } from 'node:net'
+import { Duplex } from 'node:stream'
 import { after, before, describe, it } from 'node:test'
 import { WebSocket } from 'ws'
 import { createBridge, parseClientMessage, type AgentdProcess, type Machine } from '../relay.ts'
@@ -79,6 +81,42 @@ const refusalOf = (path: string, origin: string) =>
     const socket = new WebSocket(`${url}${path}`, { origin })
     socket.on('unexpected-response', (_request, response) => resolve(response.statusCode ?? 0))
     socket.on('error', () => undefined)
+  })
+
+/** A client-to-server frame must be masked; the key is zeros, so the payload stays readable. */
+const ZERO_MASK = [0, 0, 0, 0]
+const BROKEN_FRAMES = {
+  'an unmasked frame': Buffer.from([0x81, 0x01, 0x61]),
+  'text that is not UTF-8': Buffer.from([0x81, 0x81, ...ZERO_MASK, 0xff]),
+  'a message over the size limit': Buffer.from([
+    0x82,
+    0xff,
+    ...[0, 0, 0, 0, 0x04, 0x10, 0, 0], // 65 MiB, announced only
+    ...ZERO_MASK
+  ])
+}
+
+/** Opens the socket by hand and sends a frame no `ws` client would; resolves once it is gone. */
+const sendRawFrame = (frame: Buffer) =>
+  new Promise<void>((resolve) => {
+    const socket = connect(Number(new URL(url).port), '127.0.0.1', () =>
+      socket.write(
+        [
+          'GET /ws HTTP/1.1',
+          'Host: 127.0.0.1',
+          'Upgrade: websocket',
+          'Connection: Upgrade',
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+          'Sec-WebSocket-Version: 13',
+          `Origin: ${ORIGIN}`,
+          '',
+          ''
+        ].join('\r\n')
+      )
+    )
+    socket.once('data', () => socket.write(frame))
+    socket.on('error', () => undefined)
+    socket.on('close', () => resolve())
   })
 
 const isRunning = (pid: number) => {
@@ -164,6 +202,46 @@ describe('who gets in', () => {
     const device = await signedIn()
     assert.deepEqual(device.ready, { type: 'ready', machines: ['other-box'] })
     device.socket.close()
+  })
+})
+
+describe('a device that breaks the protocol', () => {
+  for (const [name, frame] of Object.entries(BROKEN_FRAMES))
+    it(`should drop the device and keep serving the next after ${name}`, async () => {
+      await sendRawFrame(frame)
+
+      const next = await signedIn()
+
+      assert.deepEqual(next.ready, { type: 'ready', machines: ['other-box'] })
+      next.socket.close()
+    })
+
+  it('should end the agentd of a device that sent a broken frame', async () => {
+    const device = await signedIn()
+    device.send({ type: 'request', seq: 1, machine: null, line: '{"id":1,"op":"hello"}' })
+    const { pid } = JSON.parse((await device.next('event')).line as string)
+    const child = children.find((known) => known.pid === pid)
+    assert.ok(child, `no agentd with pid ${pid}`)
+    const ended = new Promise((resolve) => child.once('close', resolve))
+
+    // Text that is not UTF-8; `ws` sends a Buffer as it is when told it is text.
+    device.socket.send(Buffer.from([0xff]), { binary: false })
+    await ended
+
+    assert.equal(isRunning(pid), false)
+  })
+
+  it('should close a refused socket that fails while it is refused', async () => {
+    const failing = new Duplex({
+      read: () => undefined,
+      write: (_chunk, _encoding, callback) => callback(new Error('read ECONNRESET'))
+    })
+    const request = { url: '/other', headers: {} } as IncomingMessage
+
+    server.emit('upgrade', request, failing, Buffer.alloc(0))
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.equal(failing.destroyed, true)
   })
 })
 

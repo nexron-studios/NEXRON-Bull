@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { handleError } from '@/lib/error'
 import { openLink } from '@/lib/links'
 import { renderInline } from '@/lib/markdown'
+import { isWebLink } from '@/utils/linkTarget'
 
 // One line of Claude's markdown outside the chat (Jonas, 27.11.2026: the panel showed `**` and
 // backticks as they were). Links open in the system browser, as in the chat.
@@ -15,7 +16,9 @@ const handleClick = (event: MouseEvent) => {
   const link = event.target.closest('a')
   if (!link) return
   event.preventDefault()
-  openLink(link.href).catch(handleError)
+  // As Claude wrote it: `link.href` would resolve a relative path or an anchor against Bull itself.
+  const href = link.getAttribute('href') ?? ''
+  if (isWebLink(href)) openLink(href).catch(handleError)
 }
 </script>
 

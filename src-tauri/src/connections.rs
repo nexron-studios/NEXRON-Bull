@@ -7,8 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,19 +51,100 @@ fn name_of(machine: &Machine) -> &str {
     machine.as_deref().unwrap_or("this machine")
 }
 
+/// A line for agentd and where its writer answers whether it went out.
+type Outgoing = (String, Sender<bool>);
+
 struct Connection {
     /// Tells a pump whose connection ended from the one that replaced it.
     id: u64,
-    child: Child,
-    stdin: ChildStdin,
+    /// To the connection's writer thread: a long write (a prompt with images over a slow link)
+    /// holds up only the lines after it on this machine.
+    lines: Sender<Outgoing>,
+    /// Kills the process and waits for it; an already ended one is just as good.
+    end_process: Box<dyn FnOnce() + Send>,
+}
+
+type Slot = Arc<Mutex<Option<Connection>>>;
+
+/// Each machine's connection behind a lock of its own, so connecting to or writing to one
+/// machine never waits for another. Whoever takes a connection out ends it.
+#[derive(Default)]
+struct Slots {
+    /// Held only to find a machine's slot.
+    slots: Mutex<HashMap<Machine, Slot>>,
+    /// Machines agentd is being installed on; nothing connects there meanwhile.
+    installing: Arc<Mutex<HashSet<Machine>>>,
+}
+
+impl Slots {
+    fn slot(&self, machine: &Machine) -> Slot {
+        Arc::clone(lock(&self.slots).entry(machine.clone()).or_default())
+    }
+
+    /// Sends one line after the machine's earlier ones, connecting first if needed, and returns
+    /// the connection's id once the line went out.
+    fn send(
+        &self,
+        machine: &Machine,
+        line: String,
+        connect: impl FnOnce() -> Result<Connection, ConnectionError>,
+    ) -> Result<u64, ConnectionError> {
+        let slot = self.slot(machine);
+        let mut current = lock(&slot);
+        if lock(&self.installing).contains(machine) {
+            return Err(ConnectionError::Installing(machine.clone()));
+        }
+        let connection = match current.take() {
+            Some(connection) => connection,
+            None => connect()?,
+        };
+        let (answer, is_written) = mpsc::channel();
+        if connection.lines.send((line, answer)).is_err() {
+            drop(current);
+            end(Some(connection));
+            return Err(ConnectionError::Closed(machine.clone()));
+        }
+        let id = connection.id;
+        *current = Some(connection);
+        drop(current);
+        // A writer that stopped at an earlier line drops this one unanswered.
+        if is_written.recv().unwrap_or(false) {
+            return Ok(id);
+        }
+        end(self.take_if(machine, id));
+        Err(ConnectionError::Closed(machine.clone()))
+    }
+
+    fn take(&self, machine: &Machine) -> Option<Connection> {
+        lock(&self.slot(machine)).take()
+    }
+
+    /// Takes the machine's connection only while it is still the one with this id.
+    fn take_if(&self, machine: &Machine, id: u64) -> Option<Connection> {
+        lock(&self.slot(machine)).take_if(|connection| connection.id == id)
+    }
+
+    fn pause(&self, machine: &Machine) -> Paused {
+        let connection = {
+            // Under the machine's lock, the one `send` holds while it checks and connects: no
+            // connection can open between marking the machine and closing what it has.
+            let slot = self.slot(machine);
+            let mut current = lock(&slot);
+            lock(&self.installing).insert(machine.clone());
+            current.take()
+        };
+        end(connection);
+        Paused {
+            installing: Arc::clone(&self.installing),
+            machine: machine.clone(),
+        }
+    }
 }
 
 pub struct Connections {
     app: AppHandle,
-    connections: Arc<Mutex<HashMap<Machine, Connection>>>,
+    slots: Arc<Slots>,
     next_id: AtomicU64,
-    /// Machines agentd is being installed on; nothing connects there meanwhile.
-    installing: Arc<Mutex<HashSet<Machine>>>,
     /// Machines of unknown system already asked for it this run, see `learn_system`.
     systems_asked: Arc<Mutex<HashSet<String>>>,
 }
@@ -83,9 +165,8 @@ impl Connections {
     pub fn new(app: AppHandle) -> Self {
         Self {
             app,
-            connections: Arc::new(Mutex::new(HashMap::new())),
+            slots: Arc::new(Slots::default()),
             next_id: AtomicU64::new(0),
-            installing: Arc::new(Mutex::new(HashSet::new())),
             systems_asked: Arc::new(Mutex::new(HashSet::new())),
         }
     }
@@ -93,57 +174,28 @@ impl Connections {
     /// Closes the machine's connection and refuses new ones until the guard is dropped: its
     /// `agentd connect` would lock the exe being replaced.
     pub fn pause(&self, machine: &Machine) -> Paused {
-        let connection = {
-            // Under the connections lock, the one `send` holds while it checks and connects: no
-            // connection can open between marking the machine and closing what it has.
-            let mut connections = lock(&self.connections);
-            lock(&self.installing).insert(machine.clone());
-            connections.remove(machine)
-        };
-        end(connection);
-        Paused {
-            installing: Arc::clone(&self.installing),
-            machine: machine.clone(),
-        }
+        self.slots.pause(machine)
     }
 
     /// Ends the connection to a machine; its pump tells the window, as for any lost connection.
     pub fn disconnect(&self, name: &str) {
-        let connection = lock(&self.connections).remove(&Some(name.to_string()));
-        end(connection);
+        end(self.slots.take(&Some(name.to_string())));
     }
 
     /// Sends one protocol line, connecting first if needed, and returns the connection's id.
-    pub fn send(&self, machine: &Machine, line: &str) -> Result<u64, ConnectionError> {
+    /// Blocks until the line is written, so it belongs off the async runtime.
+    pub fn send(&self, machine: &Machine, line: String) -> Result<u64, ConnectionError> {
         if machine.is_none() {
             self.wait_out_local_restart();
         }
-        let mut connections = lock(&self.connections);
-        if lock(&self.installing).contains(machine) {
-            return Err(ConnectionError::Installing(machine.clone()));
-        }
-        if !connections.contains_key(machine) {
-            let connection = self.connect(machine)?;
-            connections.insert(machine.clone(), connection);
-        }
-        let connection = connections
-            .get_mut(machine)
-            .ok_or_else(|| ConnectionError::Closed(machine.clone()))?;
-        if writeln!(connection.stdin, "{line}")
-            .and_then(|()| connection.stdin.flush())
-            .is_err()
-        {
-            connections.remove(machine);
-            return Err(ConnectionError::Closed(machine.clone()));
-        }
-        Ok(connection.id)
+        self.slots.send(machine, line, || self.connect(machine))
     }
 
     /// This machine's server is swapped in under a second (`local_restart`); a request meanwhile
     /// waits for the new one instead of failing.
     fn wait_out_local_restart(&self) {
         let deadline = Instant::now() + LOCAL_RESTART_WAIT;
-        while lock(&self.installing).contains(&None) && Instant::now() < deadline {
+        while lock(&self.slots.installing).contains(&None) && Instant::now() < deadline {
             thread::sleep(LOCAL_RESTART_POLL);
         }
     }
@@ -158,26 +210,51 @@ impl Connections {
         let mut child = command
             .spawn()
             .map_err(|err| ConnectionError::Spawn(machine.clone(), err))?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| ConnectionError::Closed(machine.clone()))?;
+        let Some(stdin) = child.stdin.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ConnectionError::Closed(machine.clone()));
+        };
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         if let Some(stdout) = child.stdout.take() {
-            let (app, connections, machine) = (
-                self.app.clone(),
-                Arc::clone(&self.connections),
-                machine.clone(),
-            );
+            let (app, slots, machine) =
+                (self.app.clone(), Arc::clone(&self.slots), machine.clone());
             let systems_asked = Arc::clone(&self.systems_asked);
             thread::spawn(move || {
-                pump(&app, &connections, &machine, id, stdout, || {
+                pump(&app, &slots, &machine, id, stdout, || {
                     learn_system(&app, &systems_asked, &machine)
                 });
             });
         }
-        Ok(Connection { id, child, stdin })
+        Ok(Connection {
+            id,
+            lines: spawn_writer(stdin),
+            end_process: Box::new(move || {
+                // Already ended is just as good.
+                let _ = child.kill();
+                let _ = child.wait();
+            }),
+        })
     }
+}
+
+/// Writes the connection's lines in order until one fails; what was queued behind that one
+/// goes unanswered, which its sender takes as closed.
+fn spawn_writer(mut stdin: impl Write + Send + 'static) -> Sender<Outgoing> {
+    let (lines, queued) = mpsc::channel::<Outgoing>();
+    thread::spawn(move || {
+        for (line, answer) in queued {
+            let is_written = writeln!(stdin, "{line}")
+                .and_then(|()| stdin.flush())
+                .is_ok();
+            // A sender that is gone needs no answer.
+            let _ = answer.send(is_written);
+            if !is_written {
+                return;
+            }
+        }
+    });
+    lines
 }
 
 fn ssh_command(entry: &MachineEntry) -> Command {
@@ -211,7 +288,7 @@ fn local_command() -> Result<Command, ConnectionError> {
 /// `before_telling` runs once the connection is gone, before the window hears of it and connects again.
 fn pump(
     app: &AppHandle,
-    connections: &Mutex<HashMap<Machine, Connection>>,
+    slots: &Slots,
     machine: &Machine,
     id: u64,
     stdout: impl io::Read,
@@ -221,16 +298,7 @@ fn pump(
         // A closed window has nobody left to tell.
         let _ = app.emit(AGENTD_EVENT, line);
     }
-    let mut connections = lock(connections);
-    if connections
-        .get(machine)
-        .is_some_and(|connection| connection.id == id)
-        && let Some(mut connection) = connections.remove(machine)
-    {
-        // Already ended; the status is not needed.
-        let _ = connection.child.wait();
-    }
-    drop(connections);
+    end(slots.take_if(machine, id));
     before_telling();
     // The id tells the window which requests died with this connection: one sent meanwhile may
     // already be on its replacement.
@@ -262,10 +330,8 @@ fn should_ask_system(entry: &MachineEntry, asked: &mut HashSet<String>) -> bool 
 }
 
 fn end(connection: Option<Connection>) {
-    if let Some(mut connection) = connection {
-        // Already ended is just as good.
-        let _ = connection.child.kill();
-        let _ = connection.child.wait();
+    if let Some(connection) = connection {
+        (connection.end_process)();
     }
 }
 
@@ -330,5 +396,123 @@ mod tests {
             &mut asked
         ));
         assert_eq!(asked, HashSet::from(["box".to_string()]));
+    }
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    /// Says when a write started, then blocks until released, like a pipe to a slow machine.
+    struct StuckWriter {
+        started: Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+
+    impl Write for StuckWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let _ = self.started.send(());
+            let _ = self.release.recv();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct SharedWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SharedWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            lock(&self.0).extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct BrokenPipe;
+
+    impl Write for BrokenPipe {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn connection(
+        id: u64,
+        writer: impl Write + Send + 'static,
+        end_process: impl FnOnce() + Send + 'static,
+    ) -> Connection {
+        Connection {
+            id,
+            lines: spawn_writer(writer),
+            end_process: Box::new(end_process),
+        }
+    }
+
+    #[test]
+    fn a_stuck_write_to_one_machine_does_not_hold_up_another() {
+        let slots = Arc::new(Slots::default());
+        let (started, has_started) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let stuck = {
+            let slots = Arc::clone(&slots);
+            thread::spawn(move || {
+                let writer = StuckWriter {
+                    started,
+                    release: released,
+                };
+                slots.send(&Some("a".into()), "big".into(), || {
+                    Ok(connection(1, writer, || {}))
+                })
+            })
+        };
+        has_started
+            .recv_timeout(WAIT)
+            .expect("the write to a started");
+
+        let written = SharedWriter::default();
+        let (sent, is_sent) = mpsc::channel();
+        {
+            let (slots, written) = (Arc::clone(&slots), written.clone());
+            thread::spawn(move || {
+                let _ = sent.send(slots.send(&Some("b".into()), "small".into(), || {
+                    Ok(connection(2, written, || {}))
+                }));
+            });
+        }
+        let id = is_sent
+            .recv_timeout(WAIT)
+            .expect("b waited for a")
+            .expect("b took the line");
+
+        assert_eq!(id, 2);
+        assert_eq!(*lock(&written.0), b"small\n");
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(stuck.join().unwrap().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_failed_write_ends_the_process_and_the_next_line_connects_again() {
+        let slots = Slots::default();
+        let machine = Some("box".to_string());
+        let (ended, has_ended) = mpsc::channel();
+        let sent = slots.send(&machine, "lost".into(), || {
+            Ok(connection(1, BrokenPipe, move || ended.send(()).unwrap()))
+        });
+
+        assert!(matches!(sent, Err(ConnectionError::Closed(_))));
+        has_ended.recv_timeout(WAIT).expect("the process was ended");
+        let again = slots.send(&machine, "next".into(), || {
+            Ok(connection(2, SharedWriter::default(), || {}))
+        });
+        assert_eq!(again.unwrap(), 2);
     }
 }

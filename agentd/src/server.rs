@@ -2,7 +2,7 @@
 //! `agentd connect`, started over SSH, relays one app to it. Claude keeps running when the SSH
 //! connection ends, because only the server, not the relay, is its parent.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -37,10 +37,11 @@ struct Clients(Arc<Mutex<Routes>>);
 #[derive(Default)]
 struct Routes {
     streams: Vec<(u64, TcpStream)>,
-    /// Server request id → the app that asked and its own id; gone once answered.
-    asked: BTreeMap<u64, (u64, u64)>,
-    /// Ids asked by an app that left before the answer: that answer goes to nobody.
-    orphaned: BTreeSet<u64>,
+    /// Server request id → the app that asked; gone once answered.
+    asked: BTreeMap<u64, Ask>,
+    /// Ids asked by an app that left before the answer, and whether it was a `start`. Only the
+    /// answer to a start goes on, to every app: it tells them all whether the tab runs.
+    orphaned: BTreeMap<u64, bool>,
     next_id: u64,
     /// `emit` may write one event in pieces; it is routed once its line is complete.
     line: Vec<u8>,
@@ -56,10 +57,11 @@ impl Clients {
     fn assign_id(&self, client: u64, line: &str) -> String {
         let Ok(mut request) = serde_json::from_str::<Value>(line) else { return line.to_string() };
         let Some(own) = request["id"].as_u64() else { return line.to_string() };
+        let is_start = request["op"] == "start";
         let mut routes = self.lock();
         routes.next_id += 1;
         let id = routes.next_id;
-        routes.asked.insert(id, (client, own));
+        routes.asked.insert(id, Ask { client, own, is_start });
         if routes.asked.len() > MAX_OPEN_ASKS {
             routes.asked.pop_first();
         }
@@ -70,15 +72,22 @@ impl Clients {
     fn leave(&self, client: u64) {
         let mut routes = self.lock();
         routes.streams.retain(|(known, _)| *known != client);
-        let gone: Vec<u64> = routes.asked.iter().filter(|(_, (asker, _))| *asker == client).map(|(id, _)| *id).collect();
-        for id in gone {
+        let gone: Vec<(u64, bool)> =
+            routes.asked.iter().filter(|(_, ask)| ask.client == client).map(|(id, ask)| (*id, ask.is_start)).collect();
+        for (id, is_start) in gone {
             routes.asked.remove(&id);
-            routes.orphaned.insert(id);
+            routes.orphaned.insert(id, is_start);
         }
         while routes.orphaned.len() > MAX_OPEN_ASKS {
             routes.orphaned.pop_first();
         }
     }
+}
+
+struct Ask {
+    client: u64,
+    own: u64,
+    is_start: bool,
 }
 
 #[derive(Deserialize)]
@@ -96,17 +105,31 @@ impl Routes {
             Ok(event) => event,
             Err(_) => return self.broadcast(line),
         };
-        if self.orphaned.remove(&id) {
+        let mut orphaned = self.orphaned.remove(&id);
+        if let Some(Ask { client, own, is_start }) = self.asked.remove(&id) {
+            event["id"] = Value::from(own);
+            let line = format!("{event}\n");
+            let mut is_delivered = false;
+            self.streams.retain_mut(|(known, stream)| {
+                *known != client || {
+                    is_delivered = stream.write_all(line.as_bytes()).is_ok();
+                    is_delivered
+                }
+            });
+            if is_delivered {
+                return;
+            }
+            orphaned = Some(is_start);
+        }
+        // The asker left. Whether a tab started (`started`, or the error or refusal that ends a
+        // start) concerns every app showing it, also the asker once it reattached; any other
+        // answer goes to nobody.
+        if orphaned == Some(false) {
             return;
         }
-        let Some((client, own)) = self.asked.remove(&id) else {
-            // A second event for an answered request: its id means nothing to any app.
-            event["id"] = Value::Null;
-            return self.broadcast(format!("{event}\n").as_bytes());
-        };
-        event["id"] = Value::from(own);
-        let line = format!("{event}\n");
-        self.streams.retain_mut(|(known, stream)| *known != client || stream.write_all(line.as_bytes()).is_ok());
+        // Also a second event for an answered request: its id means nothing to any app.
+        event["id"] = Value::Null;
+        self.broadcast(format!("{event}\n").as_bytes());
     }
 
     fn broadcast(&mut self, line: &[u8]) {
@@ -310,6 +333,23 @@ mod tests {
         clients.clone().write_all(format!("{}\n", json_line(&asked["id"])).as_bytes()).unwrap();
 
         assert_eq!(received(&mut stays_reader), "");
+    }
+
+    #[test]
+    fn gives_the_answer_to_a_start_to_every_app_once_its_asker_left() {
+        let clients = Clients::default();
+        let ((gone, _), (stays, mut stays_reader)) = (app(), app());
+        clients.lock().streams.extend([(1, gone), (2, stays)]);
+        let start: Value = serde_json::from_str(&clients.assign_id(1, r#"{"id":4,"op":"start","tab":"t1"}"#)).unwrap();
+        let send: Value = serde_json::from_str(&clients.assign_id(1, r#"{"id":5,"op":"send","tab":"t1"}"#)).unwrap();
+
+        clients.leave(1);
+        let refused = format!(r#"{{"type":"error","id":{},"tab":"t1","message":"no tab t1"}}"#, send["id"]);
+        let started = format!(r#"{{"type":"started","id":{},"tab":"t1","session_id":"s1"}}"#, start["id"]);
+        clients.clone().write_all(format!("{refused}\n{started}\n").as_bytes()).unwrap();
+
+        let delivered: Value = serde_json::from_str(&received(&mut stays_reader)).unwrap();
+        assert_eq!(delivered, serde_json::json!({ "type": "started", "id": null, "tab": "t1", "session_id": "s1" }));
     }
 
     #[test]

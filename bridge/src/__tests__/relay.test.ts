@@ -5,7 +5,13 @@ import { connect, type AddressInfo } from 'node:net'
 import { Duplex } from 'node:stream'
 import { after, before, describe, it } from 'node:test'
 import { WebSocket } from 'ws'
-import { createBridge, parseClientMessage, type AgentdProcess, type Machine } from '../relay.ts'
+import {
+  createBridge,
+  parseClientMessage,
+  type AgentdProcess,
+  type Machine,
+  type PushDesk
+} from '../relay.ts'
 
 const ORIGIN = 'https://bull.example.test'
 const TOKEN = 'right-token'
@@ -27,11 +33,25 @@ const spawnFake = (machine: Machine): AgentdProcess => {
   return child
 }
 
+const PUSH_KEY = 'public-vapid-key'
+const SUBSCRIPTION = {
+  endpoint: 'https://push.example.test/send/abc',
+  keys: { p256dh: 'BPublicKey_-', auth: 'secret-Auth' }
+}
+/** What the devices asked of push, with the token each asked with. */
+const pushCalls: unknown[][] = []
+const push: PushDesk = {
+  publicKey: PUSH_KEY,
+  subscribe: async (...args) => void pushCalls.push(['subscribe', ...args]),
+  unsubscribe: async (...args) => void pushCalls.push(['unsubscribe', ...args])
+}
+
 const server = createBridge({
   origins: new Set([ORIGIN]),
   isAuthorized: async (token) => token === TOKEN,
   machines: ['other-box'],
-  spawnAgentd: spawnFake
+  spawnAgentd: spawnFake,
+  push
 })
 let url = ''
 
@@ -200,7 +220,35 @@ describe('who gets in', () => {
 
   it('should tell a signed-in device the other machines', async () => {
     const device = await signedIn()
-    assert.deepEqual(device.ready, { type: 'ready', machines: ['other-box'] })
+    assert.deepEqual(device.ready, { type: 'ready', machines: ['other-box'], pushKey: PUSH_KEY })
+    device.socket.close()
+  })
+
+  it('should close with 4401 for a push subscription before the token', async () => {
+    const device = await open()
+    device.send({ type: 'push_unsubscribe', seq: 1, endpoint: SUBSCRIPTION.endpoint })
+    assert.equal(await device.closed, 4401)
+  })
+})
+
+describe('push subscriptions', () => {
+  it('should save a subscription under the device token and say so', async () => {
+    pushCalls.length = 0
+    const device = await signedIn()
+    device.send({ type: 'push_subscribe', seq: 4, subscription: SUBSCRIPTION, language: 'de' })
+
+    assert.deepEqual(await device.next('push_saved'), { type: 'push_saved', seq: 4 })
+    assert.deepEqual(pushCalls, [['subscribe', TOKEN, SUBSCRIPTION, 'de']])
+    device.socket.close()
+  })
+
+  it('should remove a subscription under the device token and say so', async () => {
+    pushCalls.length = 0
+    const device = await signedIn()
+    device.send({ type: 'push_unsubscribe', seq: 5, endpoint: SUBSCRIPTION.endpoint })
+
+    assert.deepEqual(await device.next('push_saved'), { type: 'push_saved', seq: 5 })
+    assert.deepEqual(pushCalls, [['unsubscribe', TOKEN, SUBSCRIPTION.endpoint]])
     device.socket.close()
   })
 })
@@ -212,7 +260,7 @@ describe('a device that breaks the protocol', () => {
 
       const next = await signedIn()
 
-      assert.deepEqual(next.ready, { type: 'ready', machines: ['other-box'] })
+      assert.deepEqual(next.ready, { type: 'ready', machines: ['other-box'], pushKey: PUSH_KEY })
       next.socket.close()
     })
 
@@ -262,6 +310,48 @@ describe('parseClientMessage', () => {
   it('should read a request', () => {
     const message = { type: 'request', seq: 3, machine: 'box', line: '{"op":"tabs"}' }
     assert.deepEqual(parseClientMessage(JSON.stringify(message)), message)
+  })
+
+  it('should read a push subscription and an unsubscription', () => {
+    const subscribe = { type: 'push_subscribe', seq: 1, subscription: SUBSCRIPTION, language: 'en' }
+    const unsubscribe = { type: 'push_unsubscribe', seq: 2, endpoint: SUBSCRIPTION.endpoint }
+
+    assert.deepEqual(parseClientMessage(JSON.stringify(subscribe)), subscribe)
+    assert.deepEqual(parseClientMessage(JSON.stringify(unsubscribe)), unsubscribe)
+  })
+
+  it('should keep only the fields of a subscription it uses', () => {
+    const subscription = { ...SUBSCRIPTION, expirationTime: null, extra: 'x' }
+    const message = { type: 'push_subscribe', seq: 1, subscription, language: 'de' }
+
+    assert.deepEqual(parseClientMessage(JSON.stringify(message)), {
+      type: 'push_subscribe',
+      seq: 1,
+      subscription: SUBSCRIPTION,
+      language: 'de'
+    })
+  })
+
+  const refusedSubscriptions = {
+    'an endpoint that is not https': { ...SUBSCRIPTION, endpoint: 'http://push.example.test/a' },
+    'an endpoint that is no URL': { ...SUBSCRIPTION, endpoint: 'push' },
+    'a key that is not base64url': { ...SUBSCRIPTION, keys: { p256dh: 'a b', auth: 'c' } },
+    'a missing key': { endpoint: SUBSCRIPTION.endpoint, keys: { p256dh: 'abc' } }
+  }
+  for (const [name, subscription] of Object.entries(refusedSubscriptions))
+    it(`should refuse a subscription with ${name}`, () => {
+      const message = { type: 'push_subscribe', seq: 1, subscription, language: 'de' }
+      assert.equal(parseClientMessage(JSON.stringify(message)), null)
+    })
+
+  it('should refuse a language it has no texts for', () => {
+    const message = { type: 'push_subscribe', seq: 1, subscription: SUBSCRIPTION, language: 'fr' }
+    assert.equal(parseClientMessage(JSON.stringify(message)), null)
+  })
+
+  it('should refuse a push message without a seq', () => {
+    const message = { type: 'push_unsubscribe', endpoint: SUBSCRIPTION.endpoint }
+    assert.equal(parseClientMessage(JSON.stringify(message)), null)
   })
 })
 

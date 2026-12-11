@@ -26,16 +26,47 @@ export const CLOSE_CODE: Record<CloseReason, number> = {
   auth_unavailable: 4503
 }
 
-/** From the device: its token first, then protocol lines for agentd on a machine. */
+/** The languages a push can come in; the device picks one when it subscribes. */
+export const pushLanguageList = ['de', 'en'] as const
+export type PushLanguage = (typeof pushLanguageList)[number]
+
+/** A browser's push subscription, as `PushSubscription.toJSON()` gives it. */
+export interface PushSubscriptionJson {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
+}
+
+/** What a push carries to the service worker; it shows exactly this. */
+export interface PushPayload {
+  /** The chat the notification is about; a tap opens it */
+  tab: string
+  title: string
+  body: string
+}
+
+/**
+ * From the device: its token first, then protocol lines for agentd on a machine, and whether it
+ * wants pushes. The bridge answers a push message with `push_saved` or `failed` under its `seq`.
+ */
 export type ClientMessage =
-  { type: 'auth'; token: string } | { type: 'request'; seq: number; machine: Machine; line: string }
+  | { type: 'auth'; token: string }
+  | { type: 'request'; seq: number; machine: Machine; line: string }
+  | {
+      type: 'push_subscribe'
+      seq: number
+      subscription: PushSubscriptionJson
+      language: PushLanguage
+    }
+  | { type: 'push_unsubscribe'; seq: number; endpoint: string }
 
 /**
  * From the bridge. Connection ids stay unique across bridge restarts, so the app may remember an
  * ended one by its id.
  */
 export type BridgeMessage =
-  | { type: 'ready'; machines: string[] }
+  /** `pushKey`: the bridge's public VAPID key a push subscription needs; `null` without push. */
+  | { type: 'ready'; machines: string[]; pushKey: string | null }
+  | { type: 'push_saved'; seq: number }
   | { type: 'sent'; seq: number; connection: number }
   | { type: 'failed'; seq: number; message: string }
   | { type: 'event'; line: string }

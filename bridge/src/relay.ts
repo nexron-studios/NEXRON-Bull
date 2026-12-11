@@ -6,14 +6,29 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import {
   CLOSE_CODE,
   SOCKET_PATH,
+  pushLanguageList,
   type BridgeMessage,
   type ClientMessage,
   type CloseReason,
-  type Machine
+  type Machine,
+  type PushLanguage,
+  type PushSubscriptionJson
 } from './protocol.ts'
 
 export type { Machine }
 export type AgentdProcess = ChildProcessByStdio<Writable, Readable, null>
+
+/** Where a device's wish for pushes goes; the device is named by the token it signed in with. */
+export interface PushDesk {
+  /** The VAPID public key a browser subscribes with */
+  publicKey: string
+  subscribe: (
+    token: string,
+    subscription: PushSubscriptionJson,
+    language: PushLanguage
+  ) => Promise<void>
+  unsubscribe: (token: string, endpoint: string) => Promise<void>
+}
 
 export interface BridgeOptions {
   /** Pages allowed to open the socket, as `https://host[:port]` */
@@ -23,6 +38,8 @@ export interface BridgeOptions {
   machines: readonly string[]
   /** Starts `agentd connect` for the machine; throws for one the bridge does not know. */
   spawnAgentd: (machine: Machine) => AgentdProcess
+  /** Without it the bridge offers no push (`pushKey: null`). */
+  push?: PushDesk
   heartbeatMs?: number
   authTimeoutMs?: number
 }
@@ -32,9 +49,45 @@ const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 const DEFAULT_AUTH_TIMEOUT_MS = 10_000
 /** A phone that went to sleep never closes its socket; this finds it and frees its agentd. */
 const DEFAULT_HEARTBEAT_MS = 30_000
+/** Far above any push service's endpoint or key; a longer one is no subscription. */
+const MAX_ENDPOINT_CHARS = 2048
+const MAX_KEY_CHARS = 256
+const BASE64URL = /^[\w-]+=*$/
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
+
+const isSeq = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value)
+
+/** The bridge posts to it, so only a push service's https address passes. */
+const isEndpoint = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length <= MAX_ENDPOINT_CHARS &&
+  URL.parse(value)?.protocol === 'https:'
+
+const isKey = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= MAX_KEY_CHARS && BASE64URL.test(value)
+
+const subscriptionOf = (value: unknown): PushSubscriptionJson | null => {
+  if (!isRecord(value) || !isEndpoint(value.endpoint) || !isRecord(value.keys)) return null
+  const { p256dh, auth } = value.keys
+  if (!isKey(p256dh) || !isKey(auth)) return null
+  return { endpoint: value.endpoint, keys: { p256dh, auth } }
+}
+
+const isLanguage = (value: unknown): value is PushLanguage =>
+  pushLanguageList.some((language) => language === value)
+
+const pushMessageOf = (value: Record<string, unknown>): ClientMessage | null => {
+  const { type, seq } = value
+  if (!isSeq(seq)) return null
+  if (type === 'push_unsubscribe')
+    return isEndpoint(value.endpoint) ? { type, seq, endpoint: value.endpoint } : null
+  if (type !== 'push_subscribe' || !isLanguage(value.language)) return null
+  const subscription = subscriptionOf(value.subscription)
+  return subscription ? { type, seq, subscription, language: value.language } : null
+}
 
 /** The one place a message from the browser is trusted; anything else closes the socket. */
 export const parseClientMessage = (data: string): ClientMessage | null => {
@@ -47,9 +100,9 @@ export const parseClientMessage = (data: string): ClientMessage | null => {
   if (!isRecord(value)) return null
   if (value.type === 'auth' && typeof value.token === 'string')
     return { type: 'auth', token: value.token }
-  if (value.type !== 'request') return null
+  if (value.type !== 'request') return pushMessageOf(value)
   const { seq, machine, line } = value
-  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || typeof line !== 'string') return null
+  if (!isSeq(seq) || typeof line !== 'string') return null
   if (machine !== null && typeof machine !== 'string') return null
   // One request per line: a line break would smuggle a second one past this check.
   if (/[\r\n]/.test(line)) return null
@@ -76,7 +129,8 @@ interface Device {
   /** Shared by all devices, so ids stay unique while the bridge runs. */
   nextConnection: () => number
   connections: Map<Machine, Connection>
-  isAuthed: boolean
+  /** The token it signed in with; `null` until the bridge knows it */
+  token: string | null
   authTimer?: ReturnType<typeof setTimeout>
 }
 
@@ -129,18 +183,41 @@ const signIn = async (device: Device, token: string) => {
   }
   if (!isKnown) return close(device, 'unauthorized')
   clearTimeout(device.authTimer)
-  device.isAuthed = true
-  send(device, { type: 'ready', machines: [...device.options.machines] })
+  device.token = token
+  const pushKey = device.options.push?.publicKey ?? null
+  send(device, { type: 'ready', machines: [...device.options.machines], pushKey })
+}
+
+/** A device turns its pushes on or off; the answer says whether that is saved. */
+const changePush = async (
+  device: Device,
+  token: string,
+  message: Extract<ClientMessage, { type: 'push_subscribe' | 'push_unsubscribe' }>
+) => {
+  const { push } = device.options
+  const { seq } = message
+  if (!push) return send(device, { type: 'failed', seq, message: 'this bridge sends no push' })
+  try {
+    if (message.type === 'push_subscribe')
+      await push.subscribe(token, message.subscription, message.language)
+    else await push.unsubscribe(token, message.endpoint)
+    send(device, { type: 'push_saved', seq })
+  } catch (error) {
+    console.error('bull-bridge: cannot save a push subscription:', error)
+    send(device, { type: 'failed', seq, message: 'push subscription not saved' })
+  }
 }
 
 const onMessage = (device: Device, data: RawData) => {
   const message = parseClientMessage(textOf(data))
   if (!message) return close(device, 'bad_message')
-  if (message.type === 'request') {
-    if (!device.isAuthed) return close(device, 'unauthorized')
-    return relay(device, message.seq, message.machine, message.line)
+  if (message.type === 'auth') {
+    if (device.token === null) void signIn(device, message.token)
+    return
   }
-  if (!device.isAuthed) void signIn(device, message.token)
+  if (device.token === null) return close(device, 'unauthorized')
+  if (message.type === 'request') return relay(device, message.seq, message.machine, message.line)
+  void changePush(device, device.token, message)
 }
 
 const serveDevice = (socket: WebSocket, options: BridgeOptions, nextConnection: () => number) => {
@@ -149,7 +226,7 @@ const serveDevice = (socket: WebSocket, options: BridgeOptions, nextConnection: 
     options,
     nextConnection,
     connections: new Map(),
-    isAuthed: false
+    token: null
   }
   device.authTimer = setTimeout(
     () => close(device, 'auth_timeout'),

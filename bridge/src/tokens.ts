@@ -10,6 +10,9 @@ const DEVICE_NAME = /^[\w.-]{1,40}$/
 
 const hashOf = (token: string): Buffer => createHash('sha256').update(token).digest()
 
+/** How a device is named where its token must not be: in the push subscriptions. */
+export const tokenHashOf = (token: string): string => hashOf(token).toString('hex')
+
 export const isDeviceName = (name: string): boolean => DEVICE_NAME.test(name)
 
 /**

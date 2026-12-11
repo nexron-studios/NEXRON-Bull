@@ -53,7 +53,8 @@ own exe; on Windows through WMI, because Windows' OpenSSH ends every process the
 started; on macOS and Linux in its own session (`setsid`). There the server first asks the
 user's login shell for its PATH (`agentd/src/login_path.rs`), since neither `ssh -T` nor an app
 opened from the Finder has it and `claude` would not be found. The server exits about 30 s after
-the last tab there stopped and no app is connected.
+the last tab there stopped and no app is connected; a bridge with push keeps one `connect` open on
+every machine it knows, so there it stays up.
 
 On this machine the app copies its sidecar to `%USERPROFILE%\.nexron-chat\agentd.exe`
 (Mac: `~/.nexron-chat/agentd`) when it differs and starts `connect` from there

@@ -14,6 +14,7 @@ import { useColorSchemeApply } from '@/composables/useColorScheme'
 import { useCopyOnSelect } from '@/composables/useCopyOnSelect'
 import { usePendingWorktreeTidies } from '@/composables/usePendingWorktreeTidies'
 import { usePushSync } from '@/composables/usePushSetting'
+import { usePushTap } from '@/composables/usePushTap'
 import { useUiZoomApply } from '@/composables/useUiZoom'
 
 useColorSchemeApply()
@@ -27,6 +28,7 @@ if (isDesktopApp()) {
 } else {
   // A phone gets pushes from the bridge instead of the app's system notifications.
   usePushSync()
+  usePushTap()
 }
 
 // A browser reaches agentd through the bridge, which first wants this device's token.

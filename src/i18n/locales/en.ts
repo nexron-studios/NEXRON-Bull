@@ -554,8 +554,8 @@ export default {
       title: 'Push on this device',
       denied: 'Notifications are not allowed for Bull.',
       hint: {
-        on: 'Tells you when a chat needs you, is done or fails, even with the app closed.',
-        off: 'Tells you when a chat needs you, is done or fails, even with the app closed.',
+        on: 'Tells you about the events switched on below, even with the app closed.',
+        off: 'Tells you about the events switched on below, even with the app closed.',
         blocked: 'Blocked. Allow it in the system settings under Notifications › Bull.',
         needs_install: 'First install it via Share › Add to Home Screen and open Bull from there.',
         unavailable: 'This browser cannot receive push notifications.',

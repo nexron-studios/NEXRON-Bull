@@ -32,8 +32,12 @@ export const readPushPermission = (): NotificationPermission =>
 export const requestPushPermission = (): Promise<NotificationPermission> =>
   Notification.requestPermission()
 
-const pushManager = async (): Promise<PushManager> =>
-  (await navigator.serviceWorker.ready).pushManager
+/** `getRegistration`, not `ready`: that one never settles when the worker failed to register. */
+const pushManager = async (): Promise<PushManager> => {
+  const registration = await navigator.serviceWorker.getRegistration()
+  if (!registration) throw new Error('Bull has no service worker on this device')
+  return registration.pushManager
+}
 
 /**
  * This device's subscription for the bridge's key: the one it has, or a new one. A subscription

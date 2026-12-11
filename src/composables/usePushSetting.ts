@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { createGlobalState, useStorage } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { bridgeService } from '@/api/services/bridge.service'
+import { useNotificationSetting } from '@/composables/useNotificationSetting'
 import { handleError } from '@/lib/error'
 import { toast } from '@/lib/toast'
 import {
@@ -11,7 +12,7 @@ import {
   subscribePush,
   unsubscribePush
 } from '@/lib/webPush'
-import { pushLanguageOf } from '@/utils/webPush'
+import { pushLanguageOf, pushReasonsOf } from '@/utils/webPush'
 
 /** Whether this device asked for pushes; the subscription itself lives in the browser. */
 const WANTED_KEY = 'bull.push.wanted'
@@ -29,10 +30,19 @@ export type PushState = (typeof pushStateList)[number]
 
 const usePushState = createGlobalState(() => {
   const { locale } = useI18n()
+  const { settings } = useNotificationSetting()
   const isWanted = useStorage(WANTED_KEY, false)
   const permission = ref(readPushPermission())
   const support = readPushSupport()
   const isBusy = ref(false)
+  // Switch taps and syncs run one after the other, so a sync never resubscribes a device the user
+  // just turned off.
+  let queue = Promise.resolve()
+  const enqueue = (task: () => Promise<void>): Promise<void> => {
+    const run = queue.then(task)
+    queue = run.catch(() => undefined)
+    return run
+  }
 
   const state = computed<PushState>(() => {
     if (support !== 'supported') return support
@@ -41,16 +51,23 @@ const usePushState = createGlobalState(() => {
     return isWanted.value ? 'on' : 'off'
   })
 
-  /** Hands this device's subscription to the bridge, in the language the app is in now. */
+  /**
+   * Hands this device's subscription to the bridge, in the language the app is in now and for the
+   * events the notification settings below the switch ask for.
+   */
   const register = async (key: string) => {
     const subscription = await subscribePush(key)
-    await bridgeService.changePush({ subscription, language: pushLanguageOf(locale.value) })
+    await bridgeService.changePush({
+      subscription,
+      language: pushLanguageOf(locale.value),
+      reasons: pushReasonsOf(settings.value.events)
+    })
   }
 
   /**
-   * Again at every sign-in and language change: the bridge may have lost it (a deleted token, a
-   * new key), and the pushes should speak the app's language. Without permission there is no
-   * push to keep, and the switch goes off.
+   * Again at every sign-in, language and event change: the bridge may have lost it (a deleted
+   * token, a new key), and the pushes should speak the app's language. Without permission there
+   * is no push to keep, and the switch goes off.
    */
   const sync = async () => {
     permission.value = readPushPermission()
@@ -60,17 +77,14 @@ const usePushState = createGlobalState(() => {
       isWanted.value = false
       return
     }
-    try {
-      await register(key)
-    } catch (error) {
-      handleError(error)
-    }
+    await register(key)
   }
+  const queueSync = () => void enqueue(sync).catch(handleError)
 
-  bridgeService.onReady(() => void sync())
-  watch(locale, () => void sync())
+  bridgeService.onReady(queueSync)
+  watch([locale, () => settings.value.events], queueSync, { deep: true })
 
-  return { isWanted, permission, isBusy, state, register }
+  return { isWanted, permission, isBusy, state, register, enqueue }
 })
 
 /** Keeps the bridge's copy of this device's subscription up to date; once, at app start. */
@@ -79,11 +93,11 @@ export const usePushSync = (): void => void usePushState()
 /** The push switch of this device (browser and PWA only; the app window has system toasts). */
 export const usePushSetting = () => {
   const { t } = useI18n()
-  const { isWanted, permission, isBusy, state, register } = usePushState()
+  const { isWanted, permission, isBusy, state, register, enqueue } = usePushState()
 
-  const turnOn = async () => {
-    // First thing in the tap: iOS asks only from a user gesture, not after another await.
-    permission.value = await requestPushPermission()
+  /** Asked before anything else in the tap: iOS asks only from a user gesture, not after an await. */
+  const turnOn = async (answer: Promise<NotificationPermission>) => {
+    permission.value = await answer
     if (permission.value !== 'granted') {
       toast.warning(t('notifications.push.denied'))
       return
@@ -104,7 +118,9 @@ export const usePushSetting = () => {
     if (isBusy.value) return
     isBusy.value = true
     try {
-      await (isOn ? turnOn() : turnOff())
+      // The permission prompt starts in the tap itself, before the queue may wait.
+      const answer = isOn ? requestPushPermission() : null
+      await enqueue(() => (answer ? turnOn(answer) : turnOff()))
     } catch (error) {
       handleError(error)
     } finally {

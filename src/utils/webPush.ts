@@ -1,4 +1,5 @@
-import type { PushLanguage, PushSubscriptionJson } from '@bridge/protocol'
+import type { NoticeReason, PushLanguage, PushSubscriptionJson } from '@bridge/protocol'
+import type { NotifyEvent } from '@/utils/notifications'
 
 /**
  * Whether this browser can get pushes. An iPhone gets them only in the app installed on its home
@@ -13,7 +14,11 @@ export interface PushEnvironment {
   isStandalone: boolean
 }
 
-export const pushSupportOf = ({ hasPushApi, isIos, isStandalone }: PushEnvironment): PushSupport => {
+export const pushSupportOf = ({
+  hasPushApi,
+  isIos,
+  isStandalone
+}: PushEnvironment): PushSupport => {
   if (hasPushApi) return 'supported'
   return isIos && !isStandalone ? 'needs_install' : 'unavailable'
 }
@@ -30,7 +35,9 @@ export const isSameKey = (key: ArrayBuffer | null, base64url: string): boolean =
   if (!key) return false
   const expected = applicationServerKeyOf(base64url)
   const actual = new Uint8Array(key)
-  return actual.length === expected.length && actual.every((byte, index) => byte === expected[index])
+  return (
+    actual.length === expected.length && actual.every((byte, index) => byte === expected[index])
+  )
 }
 
 /** What `PushSubscription.toJSON()` gives, as the bridge takes it; `null` without its keys. */
@@ -43,3 +50,20 @@ export const subscriptionJsonOf = (json: PushSubscriptionJSON): PushSubscription
 /** The bridge writes German or English; every other locale gets English. */
 export const pushLanguageOf = (locale: string): PushLanguage =>
   locale.startsWith('de') ? 'de' : 'en'
+
+/**
+ * The bridge's push reasons this device's notification events ask for. The app's "fails" covers
+ * an empty quota too, so it also brings the bridge's `limit`; `quota_low` has no push.
+ */
+export const pushReasonsOf = (events: Record<NotifyEvent, boolean>): NoticeReason[] => {
+  const { approval, question, plan, finished, failed } = events
+  const wanted: [NoticeReason, boolean][] = [
+    ['approval', approval],
+    ['question', question],
+    ['plan', plan],
+    ['finished', finished],
+    ['failed', failed],
+    ['limit', failed]
+  ]
+  return wanted.filter(([, isWanted]) => isWanted).map(([reason]) => reason)
+}

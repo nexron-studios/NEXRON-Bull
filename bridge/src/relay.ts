@@ -6,11 +6,13 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws'
 import {
   CLOSE_CODE,
   SOCKET_PATH,
+  noticeReasonList,
   pushLanguageList,
   type BridgeMessage,
   type ClientMessage,
   type CloseReason,
   type Machine,
+  type NoticeReason,
   type PushLanguage,
   type PushSubscriptionJson
 } from './protocol.ts'
@@ -25,7 +27,8 @@ export interface PushDesk {
   subscribe: (
     token: string,
     subscription: PushSubscriptionJson,
-    language: PushLanguage
+    language: PushLanguage,
+    reasons: NoticeReason[]
   ) => Promise<void>
   unsubscribe: (token: string, endpoint: string) => Promise<void>
 }
@@ -79,14 +82,19 @@ const subscriptionOf = (value: unknown): PushSubscriptionJson | null => {
 const isLanguage = (value: unknown): value is PushLanguage =>
   pushLanguageList.some((language) => language === value)
 
+const isReasonList = (value: unknown): value is NoticeReason[] =>
+  Array.isArray(value) &&
+  value.every((reason) => noticeReasonList.some((known) => known === reason))
+
 const pushMessageOf = (value: Record<string, unknown>): ClientMessage | null => {
   const { type, seq } = value
   if (!isSeq(seq)) return null
   if (type === 'push_unsubscribe')
     return isEndpoint(value.endpoint) ? { type, seq, endpoint: value.endpoint } : null
-  if (type !== 'push_subscribe' || !isLanguage(value.language)) return null
+  const { language, reasons } = value
+  if (type !== 'push_subscribe' || !isLanguage(language) || !isReasonList(reasons)) return null
   const subscription = subscriptionOf(value.subscription)
-  return subscription ? { type, seq, subscription, language: value.language } : null
+  return subscription ? { type, seq, subscription, language, reasons } : null
 }
 
 /** The one place a message from the browser is trusted; anything else closes the socket. */
@@ -199,7 +207,7 @@ const changePush = async (
   if (!push) return send(device, { type: 'failed', seq, message: 'this bridge sends no push' })
   try {
     if (message.type === 'push_subscribe')
-      await push.subscribe(token, message.subscription, message.language)
+      await push.subscribe(token, message.subscription, message.language, message.reasons)
     else await push.unsubscribe(token, message.endpoint)
     send(device, { type: 'push_saved', seq })
   } catch (error) {

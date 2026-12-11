@@ -235,10 +235,16 @@ describe('push subscriptions', () => {
   it('should save a subscription under the device token and say so', async () => {
     pushCalls.length = 0
     const device = await signedIn()
-    device.send({ type: 'push_subscribe', seq: 4, subscription: SUBSCRIPTION, language: 'de' })
+    device.send({
+      type: 'push_subscribe',
+      seq: 4,
+      subscription: SUBSCRIPTION,
+      language: 'de',
+      reasons: ['finished']
+    })
 
     assert.deepEqual(await device.next('push_saved'), { type: 'push_saved', seq: 4 })
-    assert.deepEqual(pushCalls, [['subscribe', TOKEN, SUBSCRIPTION, 'de']])
+    assert.deepEqual(pushCalls, [['subscribe', TOKEN, SUBSCRIPTION, 'de', ['finished']]])
     device.socket.close()
   })
 
@@ -313,7 +319,13 @@ describe('parseClientMessage', () => {
   })
 
   it('should read a push subscription and an unsubscription', () => {
-    const subscribe = { type: 'push_subscribe', seq: 1, subscription: SUBSCRIPTION, language: 'en' }
+    const subscribe = {
+      type: 'push_subscribe',
+      seq: 1,
+      subscription: SUBSCRIPTION,
+      language: 'en',
+      reasons: ['approval', 'limit']
+    }
     const unsubscribe = { type: 'push_unsubscribe', seq: 2, endpoint: SUBSCRIPTION.endpoint }
 
     assert.deepEqual(parseClientMessage(JSON.stringify(subscribe)), subscribe)
@@ -322,13 +334,14 @@ describe('parseClientMessage', () => {
 
   it('should keep only the fields of a subscription it uses', () => {
     const subscription = { ...SUBSCRIPTION, expirationTime: null, extra: 'x' }
-    const message = { type: 'push_subscribe', seq: 1, subscription, language: 'de' }
+    const message = { type: 'push_subscribe', seq: 1, subscription, language: 'de', reasons: [] }
 
     assert.deepEqual(parseClientMessage(JSON.stringify(message)), {
       type: 'push_subscribe',
       seq: 1,
       subscription: SUBSCRIPTION,
-      language: 'de'
+      language: 'de',
+      reasons: []
     })
   })
 
@@ -340,12 +353,29 @@ describe('parseClientMessage', () => {
   }
   for (const [name, subscription] of Object.entries(refusedSubscriptions))
     it(`should refuse a subscription with ${name}`, () => {
-      const message = { type: 'push_subscribe', seq: 1, subscription, language: 'de' }
+      const message = { type: 'push_subscribe', seq: 1, subscription, language: 'de', reasons: [] }
       assert.equal(parseClientMessage(JSON.stringify(message)), null)
     })
 
   it('should refuse a language it has no texts for', () => {
-    const message = { type: 'push_subscribe', seq: 1, subscription: SUBSCRIPTION, language: 'fr' }
+    const message = {
+      type: 'push_subscribe',
+      seq: 1,
+      subscription: SUBSCRIPTION,
+      language: 'fr',
+      reasons: []
+    }
+    assert.equal(parseClientMessage(JSON.stringify(message)), null)
+  })
+
+  it('should refuse a reason it does not know', () => {
+    const message = {
+      type: 'push_subscribe',
+      seq: 1,
+      subscription: SUBSCRIPTION,
+      language: 'de',
+      reasons: ['spam']
+    }
     assert.equal(parseClientMessage(JSON.stringify(message)), null)
   })
 

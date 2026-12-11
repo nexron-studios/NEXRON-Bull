@@ -4,6 +4,7 @@ import {
   SOCKET_PATH,
   type BridgeMessage,
   type ClientMessage,
+  type NoticeReason,
   type PushLanguage,
   type PushSubscriptionJson
 } from '@bridge/protocol'
@@ -207,10 +208,11 @@ export const bridgeService = {
   /** Turns this device's pushes on (`language` is what they are written in) or off. */
   changePush: async (
     change:
-      | { subscription: PushSubscriptionJson; language: PushLanguage }
+      | { subscription: PushSubscriptionJson; language: PushLanguage; reasons: NoticeReason[] }
       | { endpoint: string }
   ): Promise<void> => {
-    await whenReady()
+    // A tap waits for nothing: offline, the switch has to say so instead of spinning.
+    if (!isReady()) throw new Error('Bull is not connected to the bridge')
     const seq = nextSeq++
     const saved = new Promise<void>((resolve, reject) =>
       pendingPushes.set(seq, { resolve, reject })

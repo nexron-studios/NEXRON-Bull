@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { applicationServerKeyOf, isSameKey, pushSupportOf, subscriptionJsonOf } from '@/utils/webPush'
+import {
+  applicationServerKeyOf,
+  isSameKey,
+  pushReasonsOf,
+  pushSupportOf,
+  subscriptionJsonOf
+} from '@/utils/webPush'
 
 describe('pushSupportOf', () => {
   it('asks an iPhone in Safari to install the app first', () => {
-    expect(pushSupportOf({ hasPushApi: false, isIos: true, isStandalone: false })).toBe('needs_install')
+    expect(pushSupportOf({ hasPushApi: false, isIos: true, isStandalone: false })).toBe(
+      'needs_install'
+    )
   })
 
   it('offers push wherever the API exists', () => {
@@ -11,7 +19,9 @@ describe('pushSupportOf', () => {
   })
 
   it('has nothing to offer a browser without the API', () => {
-    expect(pushSupportOf({ hasPushApi: false, isIos: false, isStandalone: false })).toBe('unavailable')
+    expect(pushSupportOf({ hasPushApi: false, isIos: false, isStandalone: false })).toBe(
+      'unavailable'
+    )
   })
 })
 
@@ -38,5 +48,19 @@ describe('subscriptionJsonOf', () => {
   it('keeps endpoint and both keys', () => {
     const json = { endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } }
     expect(subscriptionJsonOf(json)).toEqual(json)
+  })
+})
+
+describe('pushReasonsOf', () => {
+  it('pushes the limit with failures and leaves out what is off', () => {
+    const events = {
+      approval: true,
+      question: false,
+      plan: false,
+      finished: false,
+      failed: true,
+      quota_low: true
+    }
+    expect(pushReasonsOf(events)).toEqual(['approval', 'failed', 'limit'])
   })
 })

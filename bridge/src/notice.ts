@@ -4,16 +4,7 @@
  * single lines and keeps no state.
  */
 
-/** Claude needs the user (the first three), a turn ended, or it went wrong. */
-export const noticeReasonList = [
-  'approval',
-  'question',
-  'plan',
-  'finished',
-  'failed',
-  'limit'
-] as const
-export type NoticeReason = (typeof noticeReasonList)[number]
+import type { NoticeReason } from './protocol.ts'
 
 export interface Notice {
   tab: string

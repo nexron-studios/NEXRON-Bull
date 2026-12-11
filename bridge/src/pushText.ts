@@ -1,5 +1,4 @@
-import type { NoticeReason } from './notice.ts'
-import type { PushLanguage, PushPayload } from './protocol.ts'
+import type { NoticeReason, PushLanguage, PushPayload } from './protocol.ts'
 
 /**
  * What a push says, in the language the device subscribed with. The app's own notification lines

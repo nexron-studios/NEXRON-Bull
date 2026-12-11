@@ -48,13 +48,16 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       body,
       tag: tab,
+      // A newer push of the same chat replaces the older one and still rings.
+      renotify: true,
       data: { tab },
       icon: '/icons/icon-192.png'
     })
   )
 })
 
-// A tap opens its chat: in the running app when there is one, else in a new window.
+// A tap opens its chat: the running app is told (a reload would lose its tabs until they are
+// adopted again), else a new window starts on `?tab=`. `usePushTap` handles both.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const url = `/?tab=${encodeURIComponent(event.notification.data.tab)}`
@@ -62,8 +65,8 @@ self.addEventListener('notificationclick', (event) => {
     (async () => {
       const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       if (!client) return self.clients.openWindow(url)
-      await client.focus()
-      return client.navigate(url)
+      client.postMessage({ type: 'open_tab', tab: event.notification.data.tab })
+      return client.focus()
     })()
   )
 })

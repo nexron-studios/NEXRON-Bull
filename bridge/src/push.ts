@@ -2,7 +2,9 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import webpush from 'web-push'
 import {
+  noticeReasonList,
   pushLanguageList,
+  type NoticeReason,
   type PushLanguage,
   type PushPayload,
   type PushSubscriptionJson
@@ -22,6 +24,7 @@ export interface VapidKeys {
 /** A subscription and whose it is: the hash of the device token it was made with. */
 export interface StoredSubscription extends PushSubscriptionJson {
   language: PushLanguage
+  reasons: NoticeReason[]
   tokenHash: string
 }
 
@@ -33,15 +36,17 @@ export interface PushStore {
   subscribe: (
     tokenHash: string,
     subscription: PushSubscriptionJson,
-    language: PushLanguage
+    language: PushLanguage,
+    reasons: NoticeReason[]
   ) => Promise<void>
   /** Removes it, only when it is the asking device's own. */
   unsubscribe: (tokenHash: string, endpoint: string) => Promise<void>
   /**
-   * Sends to every subscription of a device whose token is still in `knownHashes`; the others,
-   * and those the push service no longer knows, are dropped.
+   * Sends to every subscription that wants `reason`, of a device whose token is still in
+   * `knownHashes`; the others, and those the push service no longer knows, are dropped.
    */
   send: (
+    reason: NoticeReason,
     payloadOf: (language: PushLanguage) => PushPayload,
     knownHashes: ReadonlySet<string>
   ) => Promise<void>
@@ -68,6 +73,8 @@ const isStoredSubscription = (value: unknown): value is StoredSubscription =>
   typeof value.endpoint === 'string' &&
   typeof value.tokenHash === 'string' &&
   isLanguage(value.language) &&
+  Array.isArray(value.reasons) &&
+  value.reasons.every((reason) => noticeReasonList.some((known) => known === reason)) &&
   isRecord(value.keys) &&
   typeof value.keys.p256dh === 'string' &&
   typeof value.keys.auth === 'string'
@@ -146,13 +153,13 @@ export const openPushStore = async (file: string, sendPush: SendPush): Promise<P
     return save()
   }
 
-  const subscribe: PushStore['subscribe'] = (tokenHash, { endpoint, keys }, language) => {
+  const subscribe: PushStore['subscribe'] = (tokenHash, { endpoint, keys }, language, reasons) => {
     const others = subscriptions.filter((subscription) => subscription.endpoint !== endpoint)
     const own = others.filter((subscription) => subscription.tokenHash === tokenHash)
     const surplus = new Set(own.slice(0, Math.max(0, own.length - MAX_PER_DEVICE + 1)))
     subscriptions = [
       ...others.filter((subscription) => !surplus.has(subscription)),
-      { endpoint, keys, language, tokenHash }
+      { endpoint, keys, language, reasons, tokenHash }
     ]
     return save()
   }
@@ -177,9 +184,9 @@ export const openPushStore = async (file: string, sendPush: SendPush): Promise<P
     }
   }
 
-  const send: PushStore['send'] = async (payloadOf, knownHashes) => {
+  const send: PushStore['send'] = async (reason, payloadOf, knownHashes) => {
     await drop((subscription) => !knownHashes.has(subscription.tokenHash))
-    const targets = subscriptions
+    const targets = subscriptions.filter((subscription) => subscription.reasons.includes(reason))
     const results = await Promise.all(
       targets.map((subscription) => sendOne(subscription, payloadOf(subscription.language)))
     )

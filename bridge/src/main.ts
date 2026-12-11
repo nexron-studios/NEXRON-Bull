@@ -30,7 +30,11 @@ const knownHashesOf = async (tokenFile: string): Promise<Set<string>> =>
   new Set((await loadTokenHashes(tokenFile)).map((hash) => hash.toString('hex')))
 
 const pushNotice = async (store: PushStore, tokenFile: string, notice: TabNotice) =>
-  store.send((language) => payloadOf(notice, language), await knownHashesOf(tokenFile))
+  store.send(
+    notice.reason,
+    (language) => payloadOf(notice, language),
+    await knownHashesOf(tokenFile)
+  )
 
 /** Keys and subscriptions, and a watch on every machine that tells what to push. */
 const startPush = async (config: BridgeConfig): Promise<PushDesk> => {
@@ -48,8 +52,8 @@ const startPush = async (config: BridgeConfig): Promise<PushDesk> => {
     })
   return {
     publicKey: keys.publicKey,
-    subscribe: (token, subscription, language) =>
-      store.subscribe(tokenHashOf(token), subscription, language),
+    subscribe: (token, subscription, language, reasons) =>
+      store.subscribe(tokenHashOf(token), subscription, language, reasons),
     unsubscribe: (token, endpoint) => store.unsubscribe(tokenHashOf(token), endpoint)
   }
 }

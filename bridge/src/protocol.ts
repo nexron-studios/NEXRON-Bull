@@ -26,6 +26,17 @@ export const CLOSE_CODE: Record<CloseReason, number> = {
   auth_unavailable: 4503
 }
 
+/** Claude needs the user (the first three), a turn ended, or it went wrong. */
+export const noticeReasonList = [
+  'approval',
+  'question',
+  'plan',
+  'finished',
+  'failed',
+  'limit'
+] as const
+export type NoticeReason = (typeof noticeReasonList)[number]
+
 /** The languages a push can come in; the device picks one when it subscribes. */
 export const pushLanguageList = ['de', 'en'] as const
 export type PushLanguage = (typeof pushLanguageList)[number]
@@ -56,6 +67,8 @@ export type ClientMessage =
       seq: number
       subscription: PushSubscriptionJson
       language: PushLanguage
+      /** What this device wants a push for; the others it does not get */
+      reasons: NoticeReason[]
     }
   | { type: 'push_unsubscribe'; seq: number; endpoint: string }
 

@@ -12,7 +12,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $name = 'Bull Bridge'
 
+# Stopping the task ends only its PowerShell; node under cmd and npm keeps the port, and a new
+# start then fails on it while the old bridge keeps its old settings.
+$stopRunningBridge = {
+  Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+  $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+  if ($listener) { Stop-Process -Id $listener.OwningProcess -Force }
+}
+
 if ($Remove) {
+  & $stopRunningBridge
   Unregister-ScheduledTask -TaskName $name -Confirm:$false
   Write-Host "Task '$name' removed"
   return
@@ -33,6 +42,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel L
 $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
   -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 
+& $stopRunningBridge
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $name
 Write-Host "Task '$name' registered and started; log in $env:USERPROFILE\.nexron-chat\bridge.log"

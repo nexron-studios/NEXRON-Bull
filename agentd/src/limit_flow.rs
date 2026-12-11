@@ -20,6 +20,7 @@ use crate::paths::{home, profile_dir};
 use crate::protocol::{AccountRef, AfterMove, Event, LimitMode, LimitPolicy, LimitState, StartParams, WaitReason};
 use crate::quota::AccountQuota;
 use crate::session_move;
+use crate::shell;
 
 /// Said to Claude after a move or a reset, so the turn the limit cut off goes on. German, like
 /// the chats it lands in. It names both cases: a bare "go on" after a turn that never started
@@ -440,7 +441,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         while self.moving().contains(tab) {
             if started.elapsed() > STOP_TIMEOUT && !has_killed {
                 has_killed = true;
-                if let Some(Err(err)) = self.with_session(tab, |session| session.child.kill()) {
+                if let Some(Err(err)) = self.with_session(tab, |session| shell::kill_with_tree(&mut session.child)) {
                     eprintln!("agentd: could not end Claude of tab {tab} for a move: {err}");
                 }
             }

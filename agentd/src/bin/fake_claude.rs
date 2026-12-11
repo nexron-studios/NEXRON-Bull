@@ -11,7 +11,8 @@
 //! with "Welt", the complete message and the result. "burst" streams "Hal", "lo ", "Welt" at once
 //! with a subagent's piece in between, then the message and the result. "idle" ends its turn
 //! without a result: it only says so in its session file, like a result agentd missed. Called with `--no-session-persistence` it
-//! is the title call and names a request containing "name me".
+//! is the title call and names a request containing "name me". After "background" it outlives a
+//! closed stdin, like the real one while a background shell runs.
 
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -21,6 +22,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+/// How long a Claude with a background shell outlives its closed stdin: past agentd's grace.
+const BACKGROUND_LINGER: Duration = Duration::from_secs(30);
 /// Between the two parts of "stream": long enough for a test to close its app in between.
 const STREAM_PAUSE: Duration = Duration::from_millis(300);
 
@@ -79,6 +82,7 @@ fn main() {
     let mut say = |value: Value| {
         writeln!(out, "{value}").and_then(|()| out.flush()).expect("stdout closed");
     };
+    let mut has_background = false;
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         let message: Value = serde_json::from_str(&line).expect("agentd sent invalid JSON");
         match message["type"].as_str() {
@@ -179,6 +183,7 @@ fn main() {
                 }
                 // A shell left running in the background, as Claude Code lists it after the start.
                 if text == "background" {
+                    has_background = true;
                     say(json!({ "type": "system", "subtype": "background_tasks_changed",
                         "tasks": [{ "task_id": "b1", "task_type": "local_bash" }] }));
                     say(json!({ "type": "result", "subtype": "success", "result": "started" }));
@@ -199,5 +204,8 @@ fn main() {
             }
             _ => {}
         }
+    }
+    if has_background {
+        thread::sleep(BACKGROUND_LINGER);
     }
 }

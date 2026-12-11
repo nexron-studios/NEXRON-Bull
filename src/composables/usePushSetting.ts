@@ -30,7 +30,7 @@ export type PushState = (typeof pushStateList)[number]
 
 const usePushState = createGlobalState(() => {
   const { locale } = useI18n()
-  const { settings } = useNotificationSetting()
+  const { settings, update } = useNotificationSetting()
   const isWanted = useStorage(WANTED_KEY, false)
   const permission = ref(readPushPermission())
   const support = readPushSupport()
@@ -53,14 +53,14 @@ const usePushState = createGlobalState(() => {
 
   /**
    * Hands this device's subscription to the bridge, in the language the app is in now and for the
-   * events the notification settings below the switch ask for.
+   * events the notification settings below the switch ask for (none while they are all off).
    */
   const register = async (key: string) => {
     const subscription = await subscribePush(key)
     await bridgeService.changePush({
       subscription,
       language: pushLanguageOf(locale.value),
-      reasons: pushReasonsOf(settings.value.events)
+      reasons: pushReasonsOf(settings.value)
     })
   }
 
@@ -72,6 +72,8 @@ const usePushState = createGlobalState(() => {
   const sync = async () => {
     permission.value = readPushPermission()
     const key = bridgeService.state.pushKey
+    // Offline the next sign-in syncs anyway.
+    if (bridgeService.state.status !== 'ready') return
     if (!isWanted.value || support !== 'supported' || !key) return
     if (permission.value !== 'granted') {
       isWanted.value = false
@@ -82,9 +84,11 @@ const usePushState = createGlobalState(() => {
   const queueSync = () => void enqueue(sync).catch(handleError)
 
   bridgeService.onReady(queueSync)
-  watch([locale, () => settings.value.events], queueSync, { deep: true })
+  watch([locale, () => settings.value.isOn, () => settings.value.events], queueSync, {
+    deep: true
+  })
 
-  return { isWanted, permission, isBusy, state, register, enqueue }
+  return { isWanted, permission, isBusy, state, register, enqueue, update }
 })
 
 /** Keeps the bridge's copy of this device's subscription up to date; once, at app start. */
@@ -93,7 +97,7 @@ export const usePushSync = (): void => void usePushState()
 /** The push switch of this device (browser and PWA only; the app window has system toasts). */
 export const usePushSetting = () => {
   const { t } = useI18n()
-  const { isWanted, permission, isBusy, state, register, enqueue } = usePushState()
+  const { isWanted, permission, isBusy, state, register, enqueue, update } = usePushState()
 
   /** Asked before anything else in the tap: iOS asks only from a user gesture, not after an await. */
   const turnOn = async (answer: Promise<NotificationPermission>) => {
@@ -104,6 +108,8 @@ export const usePushSetting = () => {
     }
     const key = bridgeService.state.pushKey
     if (!key) return
+    // Push follows "all notifications" and its events, so asking for push turns them on.
+    update({ isOn: true })
     await register(key)
     isWanted.value = true
   }

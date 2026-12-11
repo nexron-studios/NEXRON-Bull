@@ -6,6 +6,7 @@ import {
   pushSupportOf,
   subscriptionJsonOf
 } from '@/utils/webPush'
+import { DEFAULT_NOTIFICATION_SETTINGS } from '@/utils/notifications'
 
 describe('pushSupportOf', () => {
   it('asks an iPhone in Safari to install the app first', () => {
@@ -61,6 +62,11 @@ describe('pushReasonsOf', () => {
       failed: true,
       quota_low: true
     }
-    expect(pushReasonsOf(events)).toEqual(['approval', 'failed', 'limit'])
+    const settings = { ...DEFAULT_NOTIFICATION_SETTINGS, isOn: true, events }
+    expect(pushReasonsOf(settings)).toEqual(['approval', 'failed', 'limit'])
+  })
+
+  it('pushes nothing while all notifications are off', () => {
+    expect(pushReasonsOf({ ...DEFAULT_NOTIFICATION_SETTINGS, isOn: false })).toEqual([])
   })
 })

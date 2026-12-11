@@ -1,5 +1,5 @@
 import type { NoticeReason, PushLanguage, PushSubscriptionJson } from '@bridge/protocol'
-import type { NotifyEvent } from '@/utils/notifications'
+import type { NotificationSettings } from '@/utils/notifications'
 
 /**
  * Whether this browser can get pushes. An iPhone gets them only in the app installed on its home
@@ -52,10 +52,12 @@ export const pushLanguageOf = (locale: string): PushLanguage =>
   locale.startsWith('de') ? 'de' : 'en'
 
 /**
- * The bridge's push reasons this device's notification events ask for. The app's "fails" covers
- * an empty quota too, so it also brings the bridge's `limit`; `quota_low` has no push.
+ * The bridge's push reasons this device's notification settings ask for: none while "all
+ * notifications" is off. The app's "fails" covers an empty quota too, so it also brings the
+ * bridge's `limit`; `quota_low` has no push.
  */
-export const pushReasonsOf = (events: Record<NotifyEvent, boolean>): NoticeReason[] => {
+export const pushReasonsOf = ({ isOn, events }: NotificationSettings): NoticeReason[] => {
+  if (!isOn) return []
   const { approval, question, plan, finished, failed } = events
   const wanted: [NoticeReason, boolean][] = [
     ['approval', approval],

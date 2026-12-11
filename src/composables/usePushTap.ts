@@ -30,7 +30,7 @@ export const usePushTap = (): void => {
   }
 
   watch(
-    [pending, () => tabs.value.length],
+    [pending, () => tabs.value.map((tab) => tab.id).join()],
     ([id]) => {
       if (!id || !tabs.value.some((tab) => tab.id === id)) return
       pending.value = null

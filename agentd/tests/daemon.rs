@@ -869,6 +869,21 @@ fn tells_an_app_that_attaches_which_background_tasks_still_run() {
 }
 
 #[test]
+fn ends_a_stopped_claude_that_a_background_shell_keeps_alive() {
+    let cwd = temp_dir("linger-cwd");
+    let mut agentd = Agentd::spawn();
+    agentd.send(json!({ "op": "start", "tab": "t71", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started" && e["tab"] == "t71");
+    agentd.send(json!({ "op": "send", "tab": "t71", "content": [{ "type": "text", "text": "background" }] }));
+    agentd.expect(|e| claude_event(e, "result").is_some());
+
+    agentd.send(json!({ "op": "stop", "tab": "t71" }));
+    let exited = agentd.expect(|e| e["type"] == "exited");
+
+    assert_eq!(exited["tab"], "t71");
+}
+
+#[test]
 fn stamps_a_message_with_the_uuid_the_app_gave_it() {
     let cwd = temp_dir("stamp-cwd");
     let mut agentd = Agentd::spawn();

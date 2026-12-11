@@ -53,6 +53,11 @@ const CONTROL_WAIT: Duration = Duration::from_secs(60);
 /// queueing its output without end. A slow app does not hold up `emit`: the server gives each app
 /// a bounded backlog of its own (`server::APP_BACKLOG`).
 const QUEUED_LINES: usize = 256;
+/// Claude does not exit on a closed stdin while a background shell or agent of its own still runs
+/// (a polling script, a dev server), so the chat could neither close, move nor be deleted. One
+/// still there after this long without a turn is ended, with everything it started.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+const STOP_POLL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
@@ -262,7 +267,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 // Every app drops its card, also the ones that did not decide.
                 answered.map(|()| self.emit(&Event::PermissionResolved { tab, request_id }))
             }
-            Request::Stop { tab } => self.stop(&tab),
+            Request::Stop { tab } => self.stop(&tab).map(|()| self.end_if_lingering(&tab)),
             Request::Clear { tab, session_id } => self.clear(id, &tab, &session_id),
             Request::History(params) => self.history(id, params),
             Request::SubagentHistory { profile, session_id } => {
@@ -636,6 +641,30 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let session = sessions.get_mut(tab).ok_or_else(|| DaemonError::NoTab(tab.to_string()))?;
         session.stdin = None;
         Ok(())
+    }
+
+    /// Ends the stopped Claude of `tab` once it idled `STOP_GRACE` without exiting; a turn still
+    /// running finishes first, as a stop promises.
+    fn end_if_lingering(self: &Arc<Self>, tab: &str) {
+        let Some(pid) = self.with_session(tab, |session| session.child.id()) else { return };
+        let (daemon, tab) = (Arc::clone(self), tab.to_string());
+        thread::spawn(move || {
+            let mut idle_since = Instant::now();
+            loop {
+                thread::sleep(STOP_POLL);
+                // Gone, or another Claude runs in the tab by now: nothing left to end.
+                let Some(is_working) = daemon.with_session(&tab, |session| (session.child.id() == pid).then_some(session.is_working)).flatten() else { return };
+                if is_working {
+                    idle_since = Instant::now();
+                } else if idle_since.elapsed() > STOP_GRACE {
+                    shell::kill_tree_of(pid);
+                    if let Some(Err(err)) = daemon.with_session(&tab, |session| session.child.kill()) {
+                        eprintln!("agentd: could not end the stopped Claude of tab {tab}: {err}");
+                    }
+                    return;
+                }
+            }
+        });
     }
 
     fn clear(&self, id: Option<u64>, tab: &str, session_id: &str) -> Result<(), DaemonError> {

@@ -88,6 +88,19 @@ fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
+/// Ends a process with everything it started, such as a Claude whose background shells keep it
+/// alive. Elsewhere only the caller's `kill` of Claude itself runs.
+// shortcut: Unix leaves Claude's background shells running, add a tree kill if they pile up there.
+#[cfg(windows)]
+pub(crate) fn kill_tree_of(pid: u32) {
+    let mut kill = tree_killer(pid);
+    hide_console(&mut kill);
+    let _ = kill.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
+#[cfg(not(windows))]
+pub(crate) fn kill_tree_of(_pid: u32) {}
+
 #[cfg(windows)]
 fn tree_killer(pid: u32) -> Command {
     let mut kill = Command::new("taskkill");

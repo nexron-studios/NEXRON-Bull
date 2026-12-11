@@ -44,6 +44,8 @@ interface PendingPush {
 
 const status = ref<BridgeStatus>('connecting')
 const machines = ref<string[]>([])
+/** The bridge's own machine by name, the one without `machine`; empty while unknown */
+const host = ref('')
 /** The bridge's VAPID key; `null` while unknown or when the bridge sends no push */
 const pushKey = ref<string | null>(null)
 /** A token was just entered and the bridge has not said yet whether it knows it. */
@@ -75,6 +77,7 @@ const onMessage = (message: BridgeMessage) => {
   switch (message.type) {
     case 'ready':
       machines.value = message.machines
+      host.value = message.host
       pushKey.value = message.pushKey
       status.value = 'ready'
       isSigningIn.value = false
@@ -175,7 +178,7 @@ const reconnectNow = () => {
 }
 
 export const bridgeService = {
-  state: readonly({ status, machines, isSigningIn, pushKey }),
+  state: readonly({ status, host, machines, isSigningIn, pushKey }),
 
   /** Opens the socket with the stored token, or waits for one to be entered. */
   start: () => {

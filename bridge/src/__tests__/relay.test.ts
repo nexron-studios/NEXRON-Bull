@@ -49,6 +49,7 @@ const push: PushDesk = {
 const server = createBridge({
   origins: new Set([ORIGIN]),
   isAuthorized: async (token) => token === TOKEN,
+  host: 'server-box',
   machines: ['other-box'],
   spawnAgentd: spawnFake,
   push
@@ -178,6 +179,7 @@ describe('who gets in', () => {
     const broken = createBridge({
       origins: new Set([ORIGIN]),
       isAuthorized: () => Promise.reject(new Error('token file half written')),
+      host: 'server-box',
       machines: [],
       spawnAgentd: spawnFake
     })
@@ -197,6 +199,7 @@ describe('who gets in', () => {
     const waiting = createBridge({
       origins: new Set([ORIGIN]),
       isAuthorized: async () => true,
+      host: 'server-box',
       machines: [],
       spawnAgentd: spawnFake,
       authTimeoutMs: 50
@@ -220,7 +223,12 @@ describe('who gets in', () => {
 
   it('should tell a signed-in device the other machines', async () => {
     const device = await signedIn()
-    assert.deepEqual(device.ready, { type: 'ready', machines: ['other-box'], pushKey: PUSH_KEY })
+    assert.deepEqual(device.ready, {
+      type: 'ready',
+      host: 'server-box',
+      machines: ['other-box'],
+      pushKey: PUSH_KEY
+    })
     device.socket.close()
   })
 
@@ -266,7 +274,12 @@ describe('a device that breaks the protocol', () => {
 
       const next = await signedIn()
 
-      assert.deepEqual(next.ready, { type: 'ready', machines: ['other-box'], pushKey: PUSH_KEY })
+      assert.deepEqual(next.ready, {
+        type: 'ready',
+        host: 'server-box',
+        machines: ['other-box'],
+        pushKey: PUSH_KEY
+      })
       next.socket.close()
     })
 

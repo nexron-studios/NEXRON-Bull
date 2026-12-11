@@ -37,6 +37,8 @@ export interface BridgeOptions {
   /** Pages allowed to open the socket, as `https://host[:port]` */
   origins: ReadonlySet<string>
   isAuthorized: (token: string) => Promise<boolean>
+  /** The bridge's own machine by name; a device shows it for the machine without a name. */
+  host: string
   /** The other machines a device may reach, told to it once it is in. */
   machines: readonly string[]
   /** Starts `agentd connect` for the machine; throws for one the bridge does not know. */
@@ -193,7 +195,8 @@ const signIn = async (device: Device, token: string) => {
   clearTimeout(device.authTimer)
   device.token = token
   const pushKey = device.options.push?.publicKey ?? null
-  send(device, { type: 'ready', machines: [...device.options.machines], pushKey })
+  const { host, machines } = device.options
+  send(device, { type: 'ready', host, machines: [...machines], pushKey })
 }
 
 /** A device turns its pushes on or off; the answer says whether that is saved. */

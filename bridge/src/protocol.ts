@@ -77,8 +77,11 @@ export type ClientMessage =
  * ended one by its id.
  */
 export type BridgeMessage =
-  /** `pushKey`: the bridge's public VAPID key a push subscription needs; `null` without push. */
-  | { type: 'ready'; machines: string[]; pushKey: string | null }
+  /**
+   * `host`: the name of the bridge's own machine, the one a request without `machine` reaches.
+   * `pushKey`: the bridge's public VAPID key a push subscription needs; `null` without push.
+   */
+  | { type: 'ready'; host: string; machines: string[]; pushKey: string | null }
   | { type: 'push_saved'; seq: number }
   | { type: 'sent'; seq: number; connection: number }
   | { type: 'failed'; seq: number; message: string }

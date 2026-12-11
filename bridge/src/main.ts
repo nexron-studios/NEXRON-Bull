@@ -1,3 +1,4 @@
+import { hostname } from 'node:os'
 import { agentdSpawner, configOf, tokenFileOf, type BridgeConfig } from './config.ts'
 import { loadVapidKeys, openPushStore, webPushSender, type PushStore } from './push.ts'
 import { payloadOf } from './pushText.ts'
@@ -69,6 +70,7 @@ const serve = async () => {
     origins: config.origins,
     // Read again for every device, so a removed line locks it out without a restart.
     isAuthorized: async (token) => isKnownToken(await loadTokenHashes(config.tokenFile), token),
+    host: hostname(),
     machines: [...config.machines.keys()],
     spawnAgentd: agentdSpawner(config.agentd, config.machines, config.appMachinesFile),
     push: await startPush(config)

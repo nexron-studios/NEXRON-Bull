@@ -1,5 +1,6 @@
 import { createGlobalState, useStorage } from '@vueuse/core'
 import type { Machine } from '@/api/services/agentd.service'
+import { bridgeService } from '@/api/services/bridge.service'
 import i18n from '@/i18n'
 import {
   defaultMachineNameOf,
@@ -21,7 +22,8 @@ const useNameState = createGlobalState(() =>
  */
 export const useMachineNames = () => {
   const names = useNameState()
-  const thisMachineLabel = () => i18n.global.t('chat.this_machine')
+  // In a browser the machine without a name is the bridge's, not the device in hand.
+  const thisMachineLabel = () => bridgeService.state.host || i18n.global.t('chat.this_machine')
 
   const nameOf = (machine: Machine): string =>
     machineNameOf(machine, names.value, thisMachineLabel())

@@ -67,6 +67,14 @@ describe('noticeFilter', () => {
 
     assert.deepEqual([...results, isNews(notice({}))], [true, true, false, true])
   })
+
+  it('should tell two different asks of a tab right after each other', () => {
+    const isNews = noticeFilter(() => 0)
+    const first = notice({ reason: 'approval', key: 'a:ask:r1' })
+    const second = notice({ reason: 'approval', key: 'a:ask:r2' })
+
+    assert.deepEqual([isNews(first), isNews(second)], [true, true])
+  })
 })
 
 describe('watchMachine', () => {

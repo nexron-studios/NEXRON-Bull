@@ -46,8 +46,7 @@ export const noticeFilter = (now: () => number) => {
   const toldKeys = new Set<string>()
   const lastAt = new Map<string, number>()
 
-  const isRepeatKey = (key: string | null): boolean => {
-    if (key === null) return false
+  const isRepeatKey = (key: string): boolean => {
     if (toldKeys.has(key)) return true
     toldKeys.add(key)
     const [oldest] = toldKeys
@@ -64,7 +63,9 @@ export const noticeFilter = (now: () => number) => {
     return last !== undefined && at - last < NOTICE_REPEAT_MS
   }
 
-  return (notice: Notice): boolean => !isRepeatKey(notice.key) && !isBurst(notice, now())
+  // A keyed notice is one thing by its key; two different asks in a row are both news.
+  return (notice: Notice): boolean =>
+    notice.key === null ? !isBurst(notice, now()) : !isRepeatKey(notice.key)
 }
 
 const nameOf = (machine: Machine) => machine ?? 'this machine'

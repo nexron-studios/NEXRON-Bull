@@ -156,6 +156,9 @@ pub fn command(program: &Path, params: &StartParams, session_id: &str, generatio
     // shows as steps, like the interactive todo list.
     command.env(TODO_TOOLS_VAR, "1");
     command.env(CHECKPOINTING_VAR, "true");
+    // Its own group, so a stop can end its background shells with it (`shell::kill_with_tree`).
+    #[cfg(not(windows))]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
 }
 

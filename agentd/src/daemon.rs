@@ -57,7 +57,7 @@ const QUEUED_LINES: usize = 256;
 /// (a polling script, a dev server), so the chat could neither close, move nor be deleted. One
 /// still there after this long without a turn is ended, with everything it started.
 const STOP_GRACE: Duration = Duration::from_secs(5);
-const STOP_POLL: Duration = Duration::from_millis(200);
+const LINGER_POLL: Duration = Duration::from_millis(200);
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
@@ -651,18 +651,24 @@ impl<W: Write + Send + 'static> Daemon<W> {
         thread::spawn(move || {
             let mut idle_since = Instant::now();
             loop {
-                thread::sleep(STOP_POLL);
+                thread::sleep(LINGER_POLL);
+                // A result agentd missed would keep the chat working, and this watcher waiting, for good.
+                daemon.settle_missed_turn_end(&tab);
                 // Gone, or another Claude runs in the tab by now: nothing left to end.
                 let Some(is_working) = daemon.with_session(&tab, |session| (session.child.id() == pid).then_some(session.is_working)).flatten() else { return };
                 if is_working {
                     idle_since = Instant::now();
-                } else if idle_since.elapsed() > STOP_GRACE {
-                    shell::kill_tree_of(pid);
-                    if let Some(Err(err)) = daemon.with_session(&tab, |session| session.child.kill()) {
-                        eprintln!("agentd: could not end the stopped Claude of tab {tab}: {err}");
-                    }
-                    return;
+                    continue;
                 }
+                if idle_since.elapsed() <= STOP_GRACE {
+                    continue;
+                }
+                // Under the sessions lock, which holds the Child: its PID cannot be another process's yet.
+                let ended = daemon.with_session(&tab, |session| (session.child.id() == pid).then(|| shell::kill_with_tree(&mut session.child)));
+                if let Some(Some(Err(err))) = ended {
+                    eprintln!("agentd: could not end the stopped Claude of tab {tab}: {err}");
+                }
+                return;
             }
         });
     }

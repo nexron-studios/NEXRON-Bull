@@ -81,25 +81,18 @@ fn wait(child: &mut Child, started: Instant, timeout: Duration) -> (Option<i32>,
 /// The shell and everything it started: `npm run dev` would otherwise outlive the timeout and
 /// keep its port. Already gone means it ended between the check and the kill.
 fn kill_tree(child: &mut Child) {
-    let mut kill = tree_killer(child.id());
-    hide_console(&mut kill);
-    let _ = kill.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    let _ = child.kill();
+    let _ = kill_with_tree(child);
     let _ = child.wait();
 }
 
-/// Ends a process with everything it started, such as a Claude whose background shells keep it
-/// alive. Elsewhere only the caller's `kill` of Claude itself runs.
-// shortcut: Unix leaves Claude's background shells running, add a tree kill if they pile up there.
-#[cfg(windows)]
-pub(crate) fn kill_tree_of(pid: u32) {
-    let mut kill = tree_killer(pid);
+/// Ends `child` and everything it started, such as a Claude whose background shells keep it
+/// alive. The caller still holds `child`, so its PID cannot have gone to another process.
+pub(crate) fn kill_with_tree(child: &mut Child) -> std::io::Result<()> {
+    let mut kill = tree_killer(child.id());
     hide_console(&mut kill);
     let _ = kill.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    child.kill()
 }
-
-#[cfg(not(windows))]
-pub(crate) fn kill_tree_of(_pid: u32) {}
 
 #[cfg(windows)]
 fn tree_killer(pid: u32) -> Command {
@@ -108,7 +101,8 @@ fn tree_killer(pid: u32) -> Command {
     kill
 }
 
-/// The shell leads its own process group (see `shell_command`); the minus names the group.
+/// The shell and Claude lead their own process group (`shell_command`, `claude::command`); the
+/// minus names the group.
 #[cfg(not(windows))]
 fn tree_killer(pid: u32) -> Command {
     let mut kill = Command::new("kill");

@@ -560,6 +560,18 @@ export default {
     test: 'Testen',
     test_title: 'Bull',
     test_body: 'So sieht eine Benachrichtigung aus.',
+    push: {
+      title: 'Push auf diesem Gerät',
+      denied: 'Mitteilungen sind für Bull nicht erlaubt.',
+      hint: {
+        on: 'Meldet sich, wenn ein Chat dich braucht, fertig ist oder scheitert, auch bei geschlossener App.',
+        off: 'Meldet sich, wenn ein Chat dich braucht, fertig ist oder scheitert, auch bei geschlossener App.',
+        blocked: 'Blockiert. Erlauben in den Systemeinstellungen unter Mitteilungen › Bull.',
+        needs_install: 'Erst über Teilen › Zum Home-Bildschirm installieren und Bull von dort öffnen.',
+        unavailable: 'Dieser Browser kann keine Push-Mitteilungen empfangen.',
+        no_bridge_push: 'Die Brücke sendet noch keine Push-Mitteilungen.'
+      }
+    },
     events_label: 'Sag mir Bescheid, wenn …',
     event: {
       approval: {

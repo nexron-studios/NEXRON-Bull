@@ -38,3 +38,32 @@ self.addEventListener('fetch', (event) => {
     })()
   )
 })
+
+// Web Push from the bridge: `{ tab, title, body }`. Every push shows a notification, since iOS
+// withdraws the permission after silent ones; one per chat, so a newer one replaces the older.
+self.addEventListener('push', (event) => {
+  const { tab, title, body } = event.data?.json() ?? {}
+  if (!tab) return
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag: tab,
+      data: { tab },
+      icon: '/icons/icon-192.png'
+    })
+  )
+})
+
+// A tap opens its chat: in the running app when there is one, else in a new window.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url = `/?tab=${encodeURIComponent(event.notification.data.tab)}`
+  event.waitUntil(
+    (async () => {
+      const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      if (!client) return self.clients.openWindow(url)
+      await client.focus()
+      return client.navigate(url)
+    })()
+  )
+})

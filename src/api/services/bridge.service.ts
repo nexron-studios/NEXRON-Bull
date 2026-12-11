@@ -1,5 +1,12 @@
 import { readonly, ref } from 'vue'
-import { CLOSE_CODE, SOCKET_PATH, type BridgeMessage, type ClientMessage } from '@bridge/protocol'
+import {
+  CLOSE_CODE,
+  SOCKET_PATH,
+  type BridgeMessage,
+  type ClientMessage,
+  type PushLanguage,
+  type PushSubscriptionJson
+} from '@bridge/protocol'
 import { AgentdDisconnectedError, type Machine } from '@/api/agentdErrors'
 import type { AgentdTransport } from '@/api/agentdTransport'
 import { parseBridgeMessage } from '@/utils/bridgeMessage'
@@ -29,14 +36,22 @@ interface PendingSend {
   reject: (error: Error) => void
 }
 
+interface PendingPush {
+  resolve: () => void
+  reject: (error: Error) => void
+}
+
 const status = ref<BridgeStatus>('connecting')
 const machines = ref<string[]>([])
+/** The bridge's VAPID key; `null` while unknown or when the bridge sends no push */
+const pushKey = ref<string | null>(null)
 /** A token was just entered and the bridge has not said yet whether it knows it. */
 const isSigningIn = ref(false)
 
 let socket: WebSocket | null = null
 let nextSeq = 1
 const pendingSends = new Map<number, PendingSend>()
+const pendingPushes = new Map<number, PendingPush>()
 /** The open connections of this socket and their machine; all end with it. */
 const connections = new Map<number, Machine>()
 let readyWaiters: (() => void)[] = []
@@ -59,6 +74,7 @@ const onMessage = (message: BridgeMessage) => {
   switch (message.type) {
     case 'ready':
       machines.value = message.machines
+      pushKey.value = message.pushKey
       status.value = 'ready'
       isSigningIn.value = false
       retryDelay = RETRY_FIRST_MS
@@ -74,10 +90,17 @@ const onMessage = (message: BridgeMessage) => {
       return
     }
     case 'failed': {
-      pendingSends.get(message.seq)?.reject(new Error(message.message))
+      const error = new Error(message.message)
+      pendingSends.get(message.seq)?.reject(error)
+      pendingPushes.get(message.seq)?.reject(error)
       pendingSends.delete(message.seq)
+      pendingPushes.delete(message.seq)
       return
     }
+    case 'push_saved':
+      pendingPushes.get(message.seq)?.resolve()
+      pendingPushes.delete(message.seq)
+      return
     case 'event':
       return emitLine(message.line)
     case 'disconnected':
@@ -97,6 +120,9 @@ const onClose = (code: number) => {
   for (const waiter of pendingSends.values())
     waiter.reject(new AgentdDisconnectedError(waiter.machine))
   pendingSends.clear()
+  for (const waiter of pendingPushes.values())
+    waiter.reject(new Error('the bridge connection ended before the push setting was saved'))
+  pendingPushes.clear()
   const ended = [...connections]
   connections.clear()
   ended.forEach(([connection, machine]) => lost(machine, connection))
@@ -148,7 +174,7 @@ const reconnectNow = () => {
 }
 
 export const bridgeService = {
-  state: readonly({ status, machines, isSigningIn }),
+  state: readonly({ status, machines, isSigningIn, pushKey }),
 
   /** Opens the socket with the stored token, or waits for one to be entered. */
   start: () => {
@@ -176,6 +202,25 @@ export const bridgeService = {
     )
     sendToBridge({ type: 'request', seq, machine, line })
     return sent
+  },
+
+  /** Turns this device's pushes on (`language` is what they are written in) or off. */
+  changePush: async (
+    change:
+      | { subscription: PushSubscriptionJson; language: PushLanguage }
+      | { endpoint: string }
+  ): Promise<void> => {
+    await whenReady()
+    const seq = nextSeq++
+    const saved = new Promise<void>((resolve, reject) =>
+      pendingPushes.set(seq, { resolve, reject })
+    )
+    sendToBridge(
+      'endpoint' in change
+        ? { type: 'push_unsubscribe', seq, endpoint: change.endpoint }
+        : { type: 'push_subscribe', seq, ...change }
+    )
+    return saved
   },
 
   onLine: async (listener: (line: string) => void): Promise<() => void> => {

@@ -46,7 +46,7 @@ const signedIn = async () => {
   service.start()
   const socket = FakeSocket.last as FakeSocket
   socket.open()
-  socket.receive({ type: 'ready', machines: ['main-pc'] })
+  socket.receive({ type: 'ready', host: 'nexron-server', machines: ['main-pc'] })
   return { service, socket }
 }
 
@@ -62,6 +62,12 @@ describe('bridgeService', () => {
     vi.useRealTimers()
     localStorage.clear()
     FakeSocket.last = null
+  })
+
+  it('should name the bridge machine as the bridge tells it', async () => {
+    const { service } = await signedIn()
+
+    expect(service.state.host).toBe('nexron-server')
   })
 
   it('should wait for a token before it opens a socket', async () => {

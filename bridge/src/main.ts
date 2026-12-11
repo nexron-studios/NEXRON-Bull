@@ -70,7 +70,8 @@ const serve = async () => {
     origins: config.origins,
     // Read again for every device, so a removed line locks it out without a restart.
     isAuthorized: async (token) => isKnownToken(await loadTokenHashes(config.tokenFile), token),
-    host: hostname(),
+    // The short name, as the user calls the machine: no domain behind it.
+    host: hostname().split('.')[0],
     machines: [...config.machines.keys()],
     spawnAgentd: agentdSpawner(config.agentd, config.machines, config.appMachinesFile),
     push: await startPush(config)

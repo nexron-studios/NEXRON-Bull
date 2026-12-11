@@ -31,7 +31,7 @@ const { t } = useI18n()
   <AlertDialog v-model:open="open">
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle class="break-words">
+        <AlertDialogTitle>
           {{ t('settings.machines.remove_title', { machine }) }}
         </AlertDialogTitle>
         <AlertDialogDescription>

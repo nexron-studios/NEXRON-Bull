@@ -67,7 +67,7 @@ const text = computed(() => {
   <AlertDialog v-model:open="isOpen">
     <AlertDialogContent v-if="text">
       <AlertDialogHeader>
-        <AlertDialogTitle class="break-words">{{ text.title }}</AlertDialogTitle>
+        <AlertDialogTitle>{{ text.title }}</AlertDialogTitle>
         <AlertDialogDescription>{{ text.body }}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>

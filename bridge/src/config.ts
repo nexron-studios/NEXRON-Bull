@@ -13,6 +13,10 @@ const MACHINE_NAME = /^[A-Za-z0-9][\w.-]{0,62}$/
 
 /** The desktop app's own list of machines, with the system its last check found on each. */
 const APP_MACHINES_FILE = 'machines.json'
+const VAPID_FILE = 'bridge-vapid.json'
+const PUSH_FILE = 'bridge-push.json'
+/** The contact the push services see in the VAPID token: the project, no person's address. */
+const DEFAULT_PUSH_SUBJECT = 'https://github.com/nexron-studios/NEXRON-Bull'
 
 const machineOsList = ['windows', 'macos', 'linux'] as const
 export type MachineOs = (typeof machineOsList)[number]
@@ -43,6 +47,11 @@ export interface BridgeConfig {
   machines: ReadonlyMap<string, MachineOs | null>
   appMachinesFile: string
   tokenFile: string
+  /** The bridge's VAPID key pair, made on the first start */
+  vapidFile: string
+  /** The devices' push subscriptions */
+  pushFile: string
+  pushSubject: string
   agentd: string
 }
 
@@ -160,12 +169,24 @@ export const machinesOf = (value: string | undefined): Map<string, MachineOs | n
 export const tokenFileOf = (env: NodeJS.ProcessEnv): string =>
   env.BULL_BRIDGE_TOKENS ?? join(homedir(), APP_FOLDER, 'bridge-tokens')
 
+/** VAPID wants a way to reach whoever sends: a `mailto:` or `https:` address. */
+const pushSubjectOf = (value: string | undefined): string => {
+  if (value === undefined) return DEFAULT_PUSH_SUBJECT
+  const protocol = URL.parse(value)?.protocol
+  if (protocol !== 'mailto:' && protocol !== 'https:')
+    throw new Error(`BULL_BRIDGE_PUSH_SUBJECT "${value}" is no mailto: or https: address`)
+  return value
+}
+
 export const configOf = (env: NodeJS.ProcessEnv): BridgeConfig => ({
   port: portOf(env.BULL_BRIDGE_PORT),
   origins: originsOf(env.BULL_BRIDGE_ORIGINS),
   machines: machinesOf(env.BULL_BRIDGE_MACHINES),
   appMachinesFile: join(homedir(), APP_FOLDER, APP_MACHINES_FILE),
   tokenFile: tokenFileOf(env),
+  vapidFile: env.BULL_BRIDGE_VAPID ?? join(homedir(), APP_FOLDER, VAPID_FILE),
+  pushFile: env.BULL_BRIDGE_PUSH ?? join(homedir(), APP_FOLDER, PUSH_FILE),
+  pushSubject: pushSubjectOf(env.BULL_BRIDGE_PUSH_SUBJECT),
   // Where the desktop app and the setup assistant install it.
   agentd:
     env.BULL_AGENTD ??
@@ -194,13 +215,20 @@ export const agentdCommandOf = (
 
 /**
  * `agentd connect` for a machine, here or over `ssh -T`. It starts `agentd serve` when none runs
- * and ends once its stdin closes, so a crashed bridge leaves no relay behind.
+ * and ends once its stdin closes, so a crashed bridge leaves no relay behind. `isQuiet` drops its
+ * stderr: the push watch retries an unreachable machine for hours, ssh would say so every time.
  */
 export const agentdSpawner =
-  (agentd: string, machines: ReadonlyMap<string, MachineOs | null>, appMachinesFile: string) =>
+  (
+    agentd: string,
+    machines: ReadonlyMap<string, MachineOs | null>,
+    appMachinesFile: string,
+    isQuiet = false
+  ) =>
   (machine: Machine): AgentdProcess => {
     const [program, args] = agentdCommandOf(agentd, machines, machine, () =>
       appSystemsAt(appMachinesFile)
     )
-    return spawn(program, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+    const stderr = isQuiet ? 'ignore' : 'inherit'
+    return spawn(program, args, { stdio: ['pipe', 'pipe', stderr], windowsHide: true })
   }

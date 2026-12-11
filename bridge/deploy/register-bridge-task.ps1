@@ -17,7 +17,8 @@ $name = 'Bull Bridge'
 $stopRunningBridge = {
   Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
   $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-  if ($listener) { Stop-Process -Id $listener.OwningProcess -Force }
+  $listener.OwningProcess | Select-Object -Unique | Where-Object { $_ } |
+    ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
 }
 
 if ($Remove) {

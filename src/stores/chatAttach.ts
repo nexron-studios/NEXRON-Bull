@@ -36,6 +36,8 @@ export interface ChatAttachDeps {
   giveBack: (id: string) => void
   /** A prompt Claude took up while nobody listened. */
   forgetDraft: (id: string, uuid: string) => void
+  /** Drops a tab here only: another app removed it. */
+  drop: (id: string) => void
 }
 
 export const disconnectedNoticeOf = (machine: Machine) =>
@@ -59,7 +61,8 @@ export const useChatAttach = ({
   start,
   loadHistory,
   giveBack,
-  forgetDraft
+  forgetDraft,
+  drop
 }: ChatAttachDeps) => {
   const links = new Map<Machine, MachineLink>()
 
@@ -78,10 +81,14 @@ export const useChatAttach = ({
     return opened
   }
 
-  /** The tabs whose Claude still runs on the machine; where this app adopts, it opens new ones. */
+  /**
+   * The tabs whose Claude still runs on the machine; where this app adopts, it opens new ones and
+   * drops the ones another app removed while this one was away.
+   */
   const runningOn = async (machine: Machine): Promise<string[]> => {
     const known = new Set(tabs.value.map((tab) => tab.id))
-    const { running, adopted } = await runningTabsOn(machine, known)
+    const { running, adopted, closed } = await runningTabsOn(machine, known)
+    for (const id of closed) if (known.has(id) && !running.includes(id)) drop(id)
     openAdopted(adopted)
     return running
   }
@@ -208,7 +215,7 @@ export const useChatAttach = ({
     }
   }
 
-  /** This app only watches a tab another app started: closing it here leaves Claude running. */
+  /** Another app started this tab; this one only watches it and does not save it. */
   const isWatchedOnly = (id: string) => useWatchedTabsStore().isAdopted(id)
 
   /**

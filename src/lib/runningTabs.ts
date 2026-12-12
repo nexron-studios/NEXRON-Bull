@@ -9,6 +9,8 @@ export interface RunningTabs {
   running: string[]
   /** Tabs to open for the ones this app has none for yet */
   adopted: SavedTab[]
+  /** Ids of the tabs some app removed lately: no app shows them any more */
+  closed: string[]
 }
 
 /**
@@ -21,7 +23,7 @@ export const adoptsOn = (machine: Machine): boolean => !isDesktopApp() || machin
 /** The tabs still running on a machine, without adopting any. */
 const runningOnly = async (machine: Machine): Promise<RunningTabs> => {
   const { tabs } = await agentdService.ask<'running'>({ op: 'running' }, machine)
-  return { running: tabs, adopted: [] }
+  return { running: tabs, adopted: [], closed: [] }
 }
 
 /**
@@ -34,10 +36,11 @@ export const runningTabsOn = async (
 ): Promise<RunningTabs> => {
   if (!adoptsOn(machine)) return runningOnly(machine)
   try {
-    const { tabs: infos } = await agentdService.ask<'tabs'>({ op: 'tabs' }, machine)
+    const { tabs: infos, closed = [] } = await agentdService.ask<'tabs'>({ op: 'tabs' }, machine)
     return {
       running: infos.map((info) => info.tab),
-      adopted: adoptedTabsOf(infos, knownIds, machine)
+      adopted: adoptedTabsOf(infos, knownIds, machine),
+      closed
     }
   } catch (error) {
     // An agentd from before `tabs` still attaches the tabs this app has; it adopts none until

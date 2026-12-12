@@ -1,7 +1,7 @@
 //! Owns the Claude processes, one per tab, and turns requests into stdin
 //! writes and stdout lines into events.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin};
@@ -58,6 +58,8 @@ const QUEUED_LINES: usize = 256;
 /// still there after this long without a turn is ended, with everything it started.
 const STOP_GRACE: Duration = Duration::from_secs(5);
 const LINGER_POLL: Duration = Duration::from_millis(200);
+/// Removed tabs `tabs` still reports; more than ever ran at once, so none falls out in time.
+const MAX_CLOSED: usize = 200;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DaemonError {
@@ -175,6 +177,8 @@ pub struct Daemon<W: Write + Send + 'static> {
     /// with the old Claude's exit and `carried` is taken before the copy and the start, which can
     /// take a while (on Windows a copy of claude.exe).
     starting: AtomicUsize,
+    /// Tabs removed in some app, newest last, until they start again; see `Request::Close`.
+    closed: Mutex<VecDeque<String>>,
 }
 
 /// A start under way, see `Daemon::starting`; counts until dropped.
@@ -207,6 +211,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             title_waiting: Mutex::new(HashMap::new()),
             creating_worktrees: Mutex::new(HashMap::new()),
             starting: AtomicUsize::new(0),
+            closed: Mutex::new(VecDeque::new()),
         });
         daemon.start_limit_clock();
         daemon
@@ -268,6 +273,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 answered.map(|()| self.emit(&Event::PermissionResolved { tab, request_id }))
             }
             Request::Stop { tab } => self.stop(&tab).map(|()| self.end_if_lingering(&tab)),
+            Request::Close { tab } => self.close(id, tab),
             Request::Clear { tab, session_id } => self.clear(id, &tab, &session_id),
             Request::History(params) => self.history(id, params),
             Request::SubagentHistory { profile, session_id } => {
@@ -305,7 +311,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
             }
             Request::Tabs => {
                 let tabs = self.tab_infos();
-                self.emit(&Event::Tabs { id, tabs });
+                let closed = self.closed().iter().cloned().collect();
+                self.emit(&Event::Tabs { id, tabs, closed });
                 Ok(())
             }
             Request::Quota { force } => self.in_background(move |daemon, profiles| {
@@ -454,6 +461,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             handoff,
             is_login_retry: false,
         };
+        self.closed().retain(|closed| closed != &tab);
         self.sessions().insert(tab.clone(), session);
         // Lists the commands and skills and makes Claude ready for control requests.
         self.control(&tab, json!({ "subtype": "initialize" }))?;
@@ -641,6 +649,33 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let session = sessions.get_mut(tab).ok_or_else(|| DaemonError::NoTab(tab.to_string()))?;
         session.stdin = None;
         Ok(())
+    }
+
+    /// Stops the tab's Claude if it still runs and tells every app the tab is gone.
+    fn close(self: &Arc<Self>, id: Option<u64>, tab: String) -> Result<(), DaemonError> {
+        match self.stop(&tab) {
+            Ok(()) => self.end_if_lingering(&tab),
+            // Stopped already, or never ran here: the other apps still show it.
+            Err(DaemonError::NoTab(_)) => {}
+            Err(err) => return Err(err),
+        }
+        {
+            let mut closed = self.closed();
+            closed.retain(|known| known != &tab);
+            closed.push_back(tab.clone());
+            if closed.len() > MAX_CLOSED {
+                closed.pop_front();
+            }
+        }
+        self.emit(&Event::Closed { id, tab: tab.clone() });
+        if id.is_some() {
+            self.emit(&Event::Closed { id: None, tab });
+        }
+        Ok(())
+    }
+
+    fn closed(&self) -> MutexGuard<'_, VecDeque<String>> {
+        self.closed.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Ends the stopped Claude of `tab` once it idled `STOP_GRACE` without exiting; a turn still
@@ -898,6 +933,7 @@ fn tab_of(request: &Request) -> Option<String> {
         | Request::Interrupt { tab }
         | Request::Permission { tab, .. }
         | Request::Stop { tab }
+        | Request::Close { tab }
         | Request::Clear { tab, .. }
         | Request::LimitMove { tab, .. }
         | Request::QueueRemove { tab, .. }

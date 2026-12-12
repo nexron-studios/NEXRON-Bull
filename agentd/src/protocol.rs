@@ -45,6 +45,9 @@ pub enum Request {
     Permission { tab: String, request_id: String, decision: Value },
     /// Closes Claude's stdin: it finishes the current turn and exits.
     Stop { tab: String },
+    /// The tab was removed in one app: its Claude stops as with `stop`, and every app drops the
+    /// tab, also one that connects later (`tabs` lists it as `closed`).
+    Close { tab: String },
     /// Sends `/clear`, but only while the tab still runs `session_id`; an open ask is denied and
     /// the turn interrupted first, or Claude would finish the turn before clearing.
     Clear { tab: String, session_id: String },
@@ -347,7 +350,10 @@ pub enum Event {
     Cleared { id: Option<u64>, tab: String },
     Deleted { id: Option<u64>, session_id: String },
     Running { id: Option<u64>, tabs: Vec<String> },
-    Tabs { id: Option<u64>, tabs: Vec<TabInfo> },
+    /// `closed`: tabs some app removed lately, which no other app should show any more.
+    Tabs { id: Option<u64>, tabs: Vec<TabInfo>, closed: Vec<String> },
+    /// A tab was removed in some app; sent to the asker and, without id, to every app.
+    Closed { id: Option<u64>, tab: String },
     /// A `permission` answer went to Claude; every app drops its card for that ask.
     PermissionResolved { tab: String, request_id: String },
     Quota { id: Option<u64>, accounts: Vec<AccountQuota> },

@@ -142,15 +142,42 @@ describe('useChatStore: lost connection to this computer', () => {
     ])
   })
 
-  it('should still stop Claude of a tab closed while the connection is lost', () => {
+  it('should still close a tab on its machine while the connection is lost', () => {
     const chat = useChatStore()
     chat.tabs = [{ ...liveTab('t1', null), status: 'working' as const }]
     emit({ type: 'disconnected', machine: null, connection: 1 })
-    send.mockClear()
+    ask.mockClear()
 
     chat.close('t1')
 
-    expect(send.mock.calls).toEqual([[{ op: 'stop', tab: 't1' }, null]])
+    expect(ask.mock.calls).toEqual([[{ op: 'close', tab: 't1' }, null]])
+  })
+
+  it('should stop Claude where the agentd does not know close yet', async () => {
+    ask.mockRejectedValue(new Error('bad request: unknown variant `close`, expected one of …'))
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', 'old-box')]
+    send.mockClear()
+
+    chat.close('t1')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(send.mock.calls).toEqual([[{ op: 'stop', tab: 't1' }, 'old-box']])
+  })
+
+  it('should drop a tab another app removed without asking its machine', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null), liveTab('t2', null)]
+    ask.mockClear()
+    send.mockClear()
+
+    emit({ type: 'closed', id: null, tab: 't1' })
+
+    expect([chat.tabs.map((tab) => tab.id), ask.mock.calls, send.mock.calls]).toEqual([
+      ['t2'],
+      [],
+      []
+    ])
   })
 
   it('should ask this computer again which tabs run and clear the notice', async () => {
@@ -163,6 +190,17 @@ describe('useChatStore: lost connection to this computer', () => {
 
     expect(ask).toHaveBeenCalledWith({ op: 'tabs' }, null)
     expect(chat.tabs[0].notice).toBe(null)
+  })
+
+  it('should drop the tabs another app removed while the connection was lost', async () => {
+    ask.mockResolvedValue({ type: 'tabs', id: 1, tabs: [], closed: ['gone'] })
+    const chat = useChatStore()
+    chat.tabs = [liveTab('gone', null), liveTab('kept', null)]
+
+    emit({ type: 'disconnected', machine: null, connection: 1 })
+    await vi.advanceTimersByTimeAsync(250)
+
+    expect(chat.tabs.map((tab) => tab.id)).toEqual(['kept'])
   })
 
   // The service rejects the request and then reports the lost connection: one try, not two.

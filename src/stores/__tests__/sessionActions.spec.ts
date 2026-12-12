@@ -91,18 +91,15 @@ describe('useSessionActionsStore', () => {
     expect(actions.confirmation?.kind).toBe('stop_and_remove')
   })
 
-  it('should remove a working chat another app started without stopping it', async () => {
+  it('should ask to stop a working chat another app started before removing it', () => {
     const chat = useChatStore()
     chat.tabs = [{ ...tab('a'), status: 'working' }]
     useWatchedTabsStore().markAdopted(['a'])
     const actions = useSessionActionsStore()
-    send.mockClear()
 
     actions.requestRemove(targetOfTab(chat.tabs[0]))
-    const kind = actions.confirmation?.kind
-    await actions.confirm()
 
-    expect([kind, chat.tabs, send.mock.calls]).toEqual(['remove', [], []])
+    expect(actions.confirmation?.kind).toBe('stop_and_remove')
   })
 
   it('should ask to stop a chat whose machine dropped, and leave it out of remove all', () => {

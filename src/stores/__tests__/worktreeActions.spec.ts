@@ -108,7 +108,8 @@ describe('useWorktreeActionsStore', () => {
 
     expect(ask.mock.calls).toEqual([
       [{ op: 'remove_worktree', worktree: ROOT_OF_SUBFOLDER, dry_run: true }, null],
-      [{ op: 'remove_worktree', worktree: ROOT_OF_SUBFOLDER, dry_run: false }, null]
+      [{ op: 'remove_worktree', worktree: ROOT_OF_SUBFOLDER, dry_run: false }, null],
+      [{ op: 'close', tab: 't1' }, null]
     ])
     expect(chat.tabs).toEqual([])
     expect(toast.success).toHaveBeenCalledWith(

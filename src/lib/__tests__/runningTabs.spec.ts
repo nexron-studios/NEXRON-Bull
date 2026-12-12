@@ -32,8 +32,17 @@ describe('runningTabsOn in a browser', () => {
 
     await expect(runningTabsOn('old-box', new Set())).resolves.toEqual({
       running: ['t1'],
-      adopted: []
+      adopted: [],
+      closed: []
     })
+  })
+
+  it('should pass on the tabs another app removed', async () => {
+    ask.mockResolvedValue({ type: 'tabs', id: 1, tabs: [], closed: ['gone'] })
+
+    const { closed } = await runningTabsOn(null, new Set())
+
+    expect(closed).toEqual(['gone'])
   })
 
   it('should pass on any other failure', async () => {
@@ -65,7 +74,8 @@ describe('runningTabsOn in the app window', () => {
 
     await expect(runningTabsOn('nexron-server', new Set())).resolves.toEqual({
       running: ['t1'],
-      adopted: []
+      adopted: [],
+      closed: []
     })
     expect(ask).toHaveBeenCalledWith({ op: 'running' }, 'nexron-server')
   })

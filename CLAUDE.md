@@ -40,8 +40,9 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
   aliases, `alias:os` to name the system); without an os it takes the one in `machines.json`
   (by ssh host without a port, then by name; read at each connection), else Windows, and sends that system's line from `machine_os.rs`. The browser asks `tabs` instead of `running` and
   opens the tabs other apps started on every machine; the app window does so for its own machine
-  (`adoptsOn` in `src/lib/runningTabs.ts`, attaching in `src/stores/chatAttach.ts`). Closing an
-  adopted tab only stops watching it. Terminal, login and the machine
+  (`adoptsOn` in `src/lib/runningTabs.ts`, attaching in `src/stores/chatAttach.ts`). Removing a
+  tab in any app removes it everywhere: `close` stops its Claude and agentd sends `closed` to every
+  app; `tabs` lists the recently closed ones (in memory, 200) for an app that was away. Terminal, login and the machine
   settings are desktop only (`offeredSettingsSectionsOf`, `terminal.desktop_only`).
 
 ## This machine and other machines

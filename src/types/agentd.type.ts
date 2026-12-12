@@ -311,7 +311,10 @@ export type AgentdEvent =
   | { type: 'cleared'; id: number | null; tab: string }
   | { type: 'deleted'; id: number | null; session_id: string }
   | { type: 'running'; id: number | null; tabs: string[] }
-  | { type: 'tabs'; id: number | null; tabs: TabInfoProps[] }
+  /** `closed`: tabs some app removed lately; an agentd from before removal sync sends none */
+  | { type: 'tabs'; id: number | null; tabs: TabInfoProps[]; closed?: string[] }
+  /** A tab was removed in some app: every app drops it */
+  | { type: 'closed'; id: number | null; tab: string }
   /** An ask was answered, from this app or another one: every app drops its card */
   | { type: 'permission_resolved'; tab: string; request_id: string }
   | { type: 'quota'; id: number | null; accounts: AccountQuotaProps[] }
@@ -416,6 +419,8 @@ export type AgentdRequest =
   | { op: 'interrupt'; tab: string }
   | { op: 'permission'; tab: string; request_id: string; decision: Record<string, unknown> }
   | { op: 'stop'; tab: string }
+  /** Stops the tab's Claude if it runs and tells every app to drop the tab */
+  | { op: 'close'; tab: string }
   /** Sends `/clear`, only while the tab still runs `session_id` */
   | { op: 'clear'; tab: string; session_id: string }
   | {

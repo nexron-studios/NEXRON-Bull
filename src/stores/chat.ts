@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { agentdService, type Machine } from '@/api/services/agentd.service'
+import { useIsPhone } from '@/composables/useViewport'
 import i18n from '@/i18n'
 import { createFrameQueue } from '@/lib/frameQueue'
 import { handleError } from '@/lib/error'
@@ -73,6 +74,7 @@ import {
   type Delivery,
   type SentDraft
 } from '@/utils/pendingPrompts'
+import { isUnknownOpError } from '@/utils/sessionActions'
 import { shellPromptBlocks } from '@/utils/shellBlocks'
 import { parseSlashInput } from '@/utils/slashCommands'
 import {
@@ -155,6 +157,7 @@ export const useChatStore = defineStore(
     const saved = useSavedTabsStore()
     const tabs = ref<ChatTabState[]>(saved.tabs.filter((tab) => tab.sessionId).map(newTab))
     const activeId = ref<string | null>(saved.activeId)
+    const isPhone = useIsPhone()
     // Messages typed while Claude was still starting; sent once it reports `started`. Reactive, so
     // the pane can tell a chat with a prompt on the way from an empty one.
     const queued = ref(new Map<string, QueuedPrompt[]>())
@@ -390,6 +393,7 @@ export const useChatStore = defineStore(
       if (!('tab' in event) || !event.tab) return
       const id = event.tab
       if (event.type === 'started' && !tabOf(id)) return void attach.adoptStarted()
+      if (event.type === 'closed') return tabOf(id) ? drop(id) : undefined
       const now = Date.now()
       const wasBusy = !!tabOf(id)?.turn
       const before = tabOf(id)
@@ -492,7 +496,16 @@ export const useChatStore = defineStore(
       }
     }
 
-    const attach = useChatAttach({ tabs, tabOf, update, start, loadHistory, giveBack, forgetDraft })
+    const attach = useChatAttach({
+      tabs,
+      tabOf,
+      update,
+      start,
+      loadHistory,
+      giveBack,
+      forgetDraft,
+      drop: (id) => drop(id)
+    })
 
     const resume = (session: SessionSummaryProps, machine: Machine) => {
       // Continued on purpose: it belongs in the lists again once its tab closes.
@@ -923,15 +936,32 @@ export const useChatStore = defineStore(
       tabs.value = next
     }
 
+    /**
+     * Removed here, so removed everywhere: agentd stops its Claude and every other app drops the
+     * tab. One whose machine dropped still runs there: the close goes out on a new connection
+     * (lost if the machine is still unreachable).
+     */
     const close = (id: string) => {
       const tab = tabOf(id)
-      // A tab another app started is that app's chat: this one only stops watching it. One whose
-      // machine dropped still runs there: the stop goes out on a new connection (lost if the
-      // machine is still unreachable).
-      const isRunning = !!tab && (tab.status !== 'ended' || isDisconnected(tab))
-      if (isRunning && !attach.isWatchedOnly(id))
-        toTab(id, { op: 'stop', tab: id }).catch(handleError)
+      if (tab) closeOnMachine(tab).catch(handleError)
       attach.forgetClosed(id)
+      drop(id)
+    }
+
+    const closeOnMachine = async (tab: ChatTabState) => {
+      try {
+        await agentdService.ask<'closed'>({ op: 'close', tab: tab.id }, tab.machine)
+      } catch (error) {
+        if (!isUnknownOpError(error, 'close')) throw error
+        // An agentd from before removal sync: the other apps keep the tab, but Claude stops.
+        if (tab.status !== 'ended' || isDisconnected(tab))
+          await agentdService.send({ op: 'stop', tab: tab.id }, tab.machine)
+      }
+    }
+
+    /** The tab leaves this app only; Claude and the other apps are left alone. */
+    const drop = (id: string) => {
+      const tab = tabOf(id)
       queued.value.delete(id)
       tab?.pending.forEach((prompt) => sentDrafts.delete(prompt.uuid))
       tab?.pending.forEach((prompt) => steering.value.delete(prompt.uuid))
@@ -942,7 +972,9 @@ export const useChatStore = defineStore(
       useConnectorSetupStore().set(id, null)
       if (tab?.sessionId) useRememberedSettingsStore().remember(tab.sessionId, tab)
       tabs.value = tabs.value.filter((t) => t.id !== id)
-      if (activeId.value === id) activeId.value = tabs.value.at(-1)?.id ?? null
+      // On a phone no open chat is the list; another chat must not take the closed one's place.
+      if (activeId.value === id)
+        activeId.value = isPhone.value ? null : (tabs.value.at(-1)?.id ?? null)
       if (tab) refreshRecent(tab.machine)
     }
 

@@ -3,7 +3,6 @@ import { defineStore } from 'pinia'
 import { toast } from '@/lib/toast'
 import { agentdService } from '@/api/services/agentd.service'
 import { useChatTitle } from '@/composables/useChatTitle'
-import { useIsPhone } from '@/composables/useViewport'
 import i18n from '@/i18n'
 import { copyText } from '@/lib/clipboard'
 import { handleError, reportAgentdFailure } from '@/lib/error'
@@ -11,7 +10,6 @@ import { ClearRefusedError, useChatStore } from '@/stores/chat'
 import { isDisconnected } from '@/stores/chatAttach'
 import { useHiddenSessionsStore } from '@/stores/hiddenSessions'
 import { useRememberedSettingsStore } from '@/stores/rememberedSettings'
-import { useWatchedTabsStore } from '@/stores/watchedTabs'
 import { useWorktreeActionsStore, type PendingTidy } from '@/stores/worktreeActions'
 import { savedTabOf, type ChatTabState, type SavedTab } from '@/utils/chatTab'
 import { hiddenKeyOf } from '@/utils/hiddenSessions'
@@ -63,7 +61,6 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
 
   const chat = useChatStore()
   const hidden = useHiddenSessionsStore()
-  const isPhone = useIsPhone()
   const { t } = i18n.global
   const { plainOf: plainTitleOf } = useChatTitle()
 
@@ -84,13 +81,6 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     if (error instanceof ClearRefusedError)
       toast.error(t(`session_actions.refused.${error.reason}`, { machine: target.machine ?? '' }))
     else reportAgentdFailure(error, OP_OF[kind], target.machine)
-  }
-
-  /** On a phone no open chat is the list; closing the shown one must not push another. */
-  const closeTab = (id: string) => {
-    const wasShown = chat.activeId === id
-    chat.close(id)
-    if (isPhone.value && wasShown) chat.activeId = null
   }
 
   const ask = (kind: Exclude<ConfirmationKind, 'remove_worktree'>, target: SessionTarget) => {
@@ -114,15 +104,10 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     needsStop(target) || (!!target.tab && isDisconnected(target.tab))
 
   /**
-   * Claude runs in one of this app's tabs: it is stopped before the tab goes. Another app's chat
-   * goes on there; closing it here only stops watching.
+   * Claude runs in the tab: it is stopped before the tab goes, also when another app started it,
+   * since a removed chat leaves every app.
    */
-  const stopsOnClose = (target: SessionTarget) =>
-    isRunning(target) && !!target.tab && !useWatchedTabsStore().isAdopted(target.tab.id)
-
-  /** Another app's chat goes on there, in its worktree; closing it here only stops watching. */
-  const ownOf = <T extends { tab: { id: string } }>(closing: T[]) =>
-    closing.filter(({ tab }) => !useWatchedTabsStore().isAdopted(tab.id))
+  const stopsOnClose = (target: SessionTarget) => isRunning(target) && !!target.tab
 
   const pendingTidiesOf = (
     closed: { tab: SavedTab; target: SessionTarget }[],
@@ -146,10 +131,9 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
       const index = chat.tabs.findIndex((tab) => tab.id === target.tab?.id)
       return index < 0 ? [] : [{ tab: savedTabOf(chat.tabs[index]), index, target }]
     })
-    const own = ownOf(closed)
     for (const { tab, target } of closed) {
       if (stopsOnClose(liveTargetOf(target))) await chat.stopAndWait(tab.id)
-      closeTab(tab.id)
+      chat.close(tab.id)
     }
     const keys = targets.flatMap(hiddenKeysOf)
     hidden.hide(keys)
@@ -158,8 +142,8 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
         ? t('session_actions.removed_one', { title: titleOf(targets[0]) })
         : t('session_actions.removed_many', { n: targets.length })
     const worktrees = useWorktreeActionsStore()
-    worktrees.schedule(pendingTidiesOf(own, Date.now() + UNDO_TOAST_MS))
-    const ids = own.map(({ tab }) => tab.id)
+    worktrees.schedule(pendingTidiesOf(closed, Date.now() + UNDO_TOAST_MS))
+    const ids = closed.map(({ tab }) => tab.id)
     toast(message, {
       description: t('session_actions.removed_hint'),
       duration: UNDO_TOAST_MS,
@@ -229,11 +213,10 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
       target.machine
     )
     if (tab) {
-      const own = ownOf([{ tab: savedTabOf(tab), target }])
-      closeTab(tab.id)
+      chat.close(tab.id)
       // Deleted for good, nothing to undo.
       const worktrees = useWorktreeActionsStore()
-      worktrees.schedule(pendingTidiesOf(own, Date.now()))
+      worktrees.schedule(pendingTidiesOf([{ tab: savedTabOf(tab), target }], Date.now()))
       worktrees.run([tab.id])
     }
     useRememberedSettingsStore().forget(sessionId)
@@ -244,7 +227,7 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
 
   /** The tab goes once its folder is gone: Claude could not start there again. */
   const removeWorktree = async ({ tab, root }: { tab: ChatTabState; root: string }) => {
-    if (await useWorktreeActionsStore().remove(tab, root)) closeTab(tab.id)
+    if (await useWorktreeActionsStore().remove(tab, root)) chat.close(tab.id)
   }
 
   const run = async (current: SessionConfirmation) => {

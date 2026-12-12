@@ -36,8 +36,8 @@ export interface ChatAttachDeps {
   giveBack: (id: string) => void
   /** A prompt Claude took up while nobody listened. */
   forgetDraft: (id: string, uuid: string) => void
-  /** Drops a tab here only: another app removed it. */
-  drop: (id: string) => void
+  /** Another app removed the tab: it leaves this one too. */
+  dropRemoved: (id: string) => void
 }
 
 export const disconnectedNoticeOf = (machine: Machine) =>
@@ -62,7 +62,7 @@ export const useChatAttach = ({
   loadHistory,
   giveBack,
   forgetDraft,
-  drop
+  dropRemoved
 }: ChatAttachDeps) => {
   const links = new Map<Machine, MachineLink>()
 
@@ -88,7 +88,7 @@ export const useChatAttach = ({
   const runningOn = async (machine: Machine): Promise<string[]> => {
     const known = new Set(tabs.value.map((tab) => tab.id))
     const { running, adopted, closed } = await runningTabsOn(machine, known)
-    for (const id of closed) if (known.has(id) && !running.includes(id)) drop(id)
+    for (const id of closed) if (known.has(id)) dropRemoved(id)
     openAdopted(adopted)
     return running
   }

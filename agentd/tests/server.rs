@@ -313,6 +313,10 @@ fn lists_running_tabs_and_tells_every_app_when_an_ask_is_answered() {
     }
 }
 
+fn is_close_or_exit(event: &Value) -> bool {
+    event["tab"] == "t1" && (event["type"] == "closed" || event["type"] == "exited")
+}
+
 #[test]
 fn a_tab_removed_in_one_app_stops_and_leaves_every_app() {
     let setup = Setup::new();
@@ -325,9 +329,11 @@ fn a_tab_removed_in_one_app_stops_and_leaves_every_app() {
     // The phone removes the desktop's chat: Claude stops and both apps hear the tab is gone.
     phone.send(json!({ "id": 7, "op": "close", "tab": "t1" }));
     assert_eq!(phone.expect(|e| e["id"] == 7)["type"], "closed");
-    let closed = desktop.expect(|e| e["type"] == "closed");
-    assert_eq!((&closed["tab"], &closed["id"]), (&json!("t1"), &Value::Null));
-    desktop.expect(|e| e["type"] == "exited" && e["tab"] == "t1");
+    // Claude may exit before agentd announces the removal: either order.
+    let mut heard = [desktop.expect(is_close_or_exit), desktop.expect(is_close_or_exit)];
+    heard.sort_by_key(|e| e["type"].to_string());
+    assert_eq!((&heard[0]["type"], &heard[0]["id"]), (&json!("closed"), &Value::Null));
+    assert_eq!(heard[1]["type"], "exited");
 
     // An app that connects later learns it from `tabs`.
     let mut laptop = setup.connect();
@@ -335,13 +341,10 @@ fn a_tab_removed_in_one_app_stops_and_leaves_every_app() {
     let tabs = laptop.expect(|e| e["type"] == "tabs");
     assert_eq!((&tabs["tabs"], &tabs["closed"]), (&json!([]), &json!(["t1"])));
 
-    // Undone: the tab starts again and is no longer listed as removed.
-    desktop.send(start("t1", &setup.home));
-    desktop.expect(|e| e["type"] == "started" && e["tab"] == "t1");
-    laptop.send(json!({ "id": 2, "op": "tabs" }));
-    assert_eq!(laptop.expect(|e| e["id"] == 2)["closed"], json!([]));
-    desktop.send(json!({ "op": "stop", "tab": "t1" }));
-    desktop.expect(|e| e["type"] == "exited");
+    // An app that missed the removal cannot bring the tab back with a prompt.
+    laptop.send(json!({ "id": 2, "op": "start", "tab": "t1", "cwd": setup.home, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    laptop.expect(|e| e["type"] == "closed" && e["tab"] == "t1");
+    assert_eq!(laptop.expect(|e| e["id"] == 2)["type"], "error");
 
     server.kill().unwrap();
     for relay in [&mut desktop, &mut phone, &mut laptop] {

@@ -68,6 +68,9 @@ pub enum DaemonError {
     NoTab(String),
     #[error("session {0} is still running; stop it first")]
     SessionRunning(String),
+    /// Every app dropped the tab (`Event::Closed` went out again with this error).
+    #[error("tab {0} was removed")]
+    Closed(String),
     #[error("transcript of session {0} not found")]
     NoTranscript(String),
     #[error("tab {tab} now runs another session than {expected}; nothing cleared")]
@@ -177,7 +180,7 @@ pub struct Daemon<W: Write + Send + 'static> {
     /// with the old Claude's exit and `carried` is taken before the copy and the start, which can
     /// take a while (on Windows a copy of claude.exe).
     starting: AtomicUsize,
-    /// Tabs removed in some app, newest last, until they start again; see `Request::Close`.
+    /// Tabs removed in some app, newest last; none of them starts again. See `Request::Close`.
     closed: Mutex<VecDeque<String>>,
 }
 
@@ -305,13 +308,15 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 Ok(())
             }),
             Request::Running => {
-                let tabs = self.sessions().keys().cloned().collect();
+                let closed = self.closed().clone();
+                let tabs = self.sessions().keys().filter(|tab| !closed.contains(tab)).cloned().collect();
                 self.emit(&Event::Running { id, tabs });
                 Ok(())
             }
             Request::Tabs => {
-                let tabs = self.tab_infos();
-                let closed = self.closed().iter().cloned().collect();
+                // A removed tab whose Claude still finishes its turn is no tab to open any more.
+                let closed: Vec<String> = self.closed().iter().cloned().collect();
+                let tabs = self.tab_infos().into_iter().filter(|info| !closed.contains(&info.tab)).collect();
                 self.emit(&Event::Tabs { id, tabs, closed });
                 Ok(())
             }
@@ -421,6 +426,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     pub(crate) fn start(self: &Arc<Self>, id: Option<u64>, mut params: StartParams) -> Result<(), DaemonError> {
         let _starting = self.starting();
+        // A device that was away may still send a prompt to a tab removed elsewhere.
+        self.refuse_if_closed(&params.tab)?;
         // A reloaded window or a reconnected app asks again for a tab that never stopped: report
         // the running session with its state instead of failing.
         if let Some(attached) = self.attach_running(id, &params) {
@@ -461,7 +468,12 @@ impl<W: Write + Send + 'static> Daemon<W> {
             handoff,
             is_login_retry: false,
         };
-        self.closed().retain(|closed| closed != &tab);
+        // A removal that came while this start was under way still wins.
+        if let Err(err) = self.refuse_if_closed(&tab) {
+            let mut session = session;
+            let _ = shell::kill_with_tree(&mut session.child);
+            return Err(err);
+        }
         self.sessions().insert(tab.clone(), session);
         // Lists the commands and skills and makes Claude ready for control requests.
         self.control(&tab, json!({ "subtype": "initialize" }))?;
@@ -672,6 +684,14 @@ impl<W: Write + Send + 'static> Daemon<W> {
             self.emit(&Event::Closed { id: None, tab });
         }
         Ok(())
+    }
+
+    fn refuse_if_closed(&self, tab: &str) -> Result<(), DaemonError> {
+        if !self.closed().iter().any(|closed| closed == tab) {
+            return Ok(());
+        }
+        self.emit(&Event::Closed { id: None, tab: tab.to_string() });
+        Err(DaemonError::Closed(tab.to_string()))
     }
 
     fn closed(&self) -> MutexGuard<'_, VecDeque<String>> {

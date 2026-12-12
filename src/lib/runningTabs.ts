@@ -27,19 +27,19 @@ const runningOnly = async (machine: Machine): Promise<RunningTabs> => {
 }
 
 /**
- * The tabs still running on a machine, and where this app adopts, the ones it has none for yet:
- * it learns of those only here (`tabs`, which an older agentd elsewhere does not know).
+ * The tabs still running on a machine, the ones some app removed there, and where this app adopts,
+ * the ones it has none for yet: it learns of those only here (`tabs`, which an older agentd
+ * elsewhere does not know).
  */
 export const runningTabsOn = async (
   machine: Machine,
   knownIds: ReadonlySet<string>
 ): Promise<RunningTabs> => {
-  if (!adoptsOn(machine)) return runningOnly(machine)
   try {
     const { tabs: infos, closed = [] } = await agentdService.ask<'tabs'>({ op: 'tabs' }, machine)
     return {
       running: infos.map((info) => info.tab),
-      adopted: adoptedTabsOf(infos, knownIds, machine),
+      adopted: adoptsOn(machine) ? adoptedTabsOf(infos, knownIds, machine) : [],
       closed
     }
   } catch (error) {

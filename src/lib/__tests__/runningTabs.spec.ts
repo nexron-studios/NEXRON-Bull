@@ -69,14 +69,13 @@ describe('runningTabsOn in the app window', () => {
     ])
   })
 
-  it('should only ask which run on another machine', async () => {
-    ask.mockResolvedValue({ type: 'running', id: 3, tabs: ['t1'] })
+  it('should adopt nothing on another machine but learn what was removed there', async () => {
+    ask.mockResolvedValue({ type: 'tabs', id: 3, tabs: [TAB_INFO], closed: ['gone'] })
 
     await expect(runningTabsOn('nexron-server', new Set())).resolves.toEqual({
       running: ['t1'],
       adopted: [],
-      closed: []
+      closed: ['gone']
     })
-    expect(ask).toHaveBeenCalledWith({ op: 'running' }, 'nexron-server')
   })
 })

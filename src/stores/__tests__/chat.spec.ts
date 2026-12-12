@@ -746,7 +746,7 @@ describe('useChatStore: in a browser through the bridge', () => {
     ready.forEach((attach) => attach([null, 'main-pc']))
     await vi.waitFor(() => expect(send).toHaveBeenCalled())
 
-    expect(ask).toHaveBeenCalledWith({ op: 'running' }, 'main-pc')
+    expect(ask).toHaveBeenCalledWith({ op: 'tabs' }, 'main-pc')
     expect(chat.tabs.map((tab) => [tab.id, tab.machine])).toEqual([['t9', null]])
   })
 
@@ -760,16 +760,16 @@ describe('useChatStore: in a browser through the bridge', () => {
     expect(useSavedTabsStore().tabs).toEqual([])
   })
 
-  it('should only stop watching in the app window a tab another window started', async () => {
+  it('should close everywhere in the app window a tab another window started', async () => {
     runtime.isDesktopApp = true
     const chat = useChatStore()
     ready.forEach((attach) => attach([null]))
     await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9']))
-    send.mockClear()
+    ask.mockClear()
 
     chat.close('t9')
 
-    expect([chat.tabs, send.mock.calls]).toEqual([[], []])
+    expect([chat.tabs, ask.mock.calls]).toEqual([[], [[{ op: 'close', tab: 't9' }, null]]])
   })
 
   it('should ask once while an attach to the machine is still under way', async () => {

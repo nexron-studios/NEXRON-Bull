@@ -74,7 +74,7 @@ import {
   type Delivery,
   type SentDraft
 } from '@/utils/pendingPrompts'
-import { isUnknownOpError } from '@/utils/sessionActions'
+import { hiddenKeysOf, isUnknownOpError, targetOfTab } from '@/utils/sessionActions'
 import { shellPromptBlocks } from '@/utils/shellBlocks'
 import { parseSlashInput } from '@/utils/slashCommands'
 import {
@@ -393,7 +393,7 @@ export const useChatStore = defineStore(
       if (!('tab' in event) || !event.tab) return
       const id = event.tab
       if (event.type === 'started' && !tabOf(id)) return void attach.adoptStarted()
-      if (event.type === 'closed') return tabOf(id) ? drop(id) : undefined
+      if (event.type === 'closed') return dropRemoved(id)
       const now = Date.now()
       const wasBusy = !!tabOf(id)?.turn
       const before = tabOf(id)
@@ -504,7 +504,7 @@ export const useChatStore = defineStore(
       loadHistory,
       giveBack,
       forgetDraft,
-      drop: (id) => drop(id)
+      dropRemoved: (id) => dropRemoved(id)
     })
 
     const resume = (session: SessionSummaryProps, machine: Machine) => {
@@ -937,13 +937,14 @@ export const useChatStore = defineStore(
     }
 
     /**
-     * Removed here, so removed everywhere: agentd stops its Claude and every other app drops the
-     * tab. One whose machine dropped still runs there: the close goes out on a new connection
-     * (lost if the machine is still unreachable).
+     * Removed here, so removed everywhere: `closeOnMachine` has agentd stop its Claude and every
+     * other app drop the tab. A caller with an undo passes `isAnnounced: false` and announces it
+     * once the undo is gone. One whose machine dropped still runs there: the close goes out on a
+     * new connection (lost if the machine is still unreachable).
      */
-    const close = (id: string) => {
+    const close = (id: string, isAnnounced = true) => {
       const tab = tabOf(id)
-      if (tab) closeOnMachine(tab).catch(handleError)
+      if (tab && isAnnounced) closeOnMachine(tab).catch(handleError)
       attach.forgetClosed(id)
       drop(id)
     }
@@ -957,6 +958,14 @@ export const useChatStore = defineStore(
         if (tab.status !== 'ended' || isDisconnected(tab))
           await agentdService.send({ op: 'stop', tab: tab.id }, tab.machine)
       }
+    }
+
+    /** Another app removed the tab: it leaves this one too, and its session the lists here. */
+    const dropRemoved = (id: string) => {
+      const tab = tabOf(id)
+      if (!tab) return
+      useHiddenSessionsStore().hide(hiddenKeysOf(targetOfTab(tab)))
+      drop(id)
     }
 
     /** The tab leaves this app only; Claude and the other apps are left alone. */
@@ -1079,6 +1088,7 @@ export const useChatStore = defineStore(
       restoreTabs,
       refreshRecent,
       close,
+      closeOnMachine,
       reorder,
       moveTab,
       markUnseen,

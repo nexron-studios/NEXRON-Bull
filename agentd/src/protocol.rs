@@ -45,8 +45,8 @@ pub enum Request {
     Permission { tab: String, request_id: String, decision: Value },
     /// Closes Claude's stdin: it finishes the current turn and exits.
     Stop { tab: String },
-    /// The tab was removed in one app: its Claude stops as with `stop`, and every app drops the
-    /// tab, also one that connects later (`tabs` lists it as `closed`).
+    /// The tab was removed in one app: its Claude stops as with `stop`, every app drops the tab,
+    /// also one that connects later (`tabs` lists it as `closed`), and it never starts again.
     Close { tab: String },
     /// Sends `/clear`, but only while the tab still runs `session_id`; an open ask is denied and
     /// the turn interrupted first, or Claude would finish the turn before clearing.

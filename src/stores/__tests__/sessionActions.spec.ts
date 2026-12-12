@@ -127,6 +127,38 @@ describe('useSessionActionsStore', () => {
     expect(chat.tabs.map((open) => open.id)).toEqual(['a', 'b', 'c', 'd'])
   })
 
+  it('should tell the other apps of a removal only once the undo is gone', async () => {
+    const chat = useChatStore()
+    chat.tabs = [tab('a'), tab('b')]
+    const actions = useSessionActionsStore()
+    ask.mockClear()
+
+    actions.removeAll([targetOfTab(chat.tabs[0])])
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled())
+    const closesBefore = ask.mock.calls.filter(([request]) => request.op === 'close')
+    lastToastOptions().onAutoClose()
+    lastToastOptions().onDismiss()
+
+    expect([closesBefore, ask.mock.calls.filter(([request]) => request.op === 'close')]).toEqual([
+      [],
+      [[{ op: 'close', tab: 'a' }, null]]
+    ])
+  })
+
+  it('should not tell the other apps of a removal that was undone', async () => {
+    const chat = useChatStore()
+    chat.tabs = [tab('a')]
+    const actions = useSessionActionsStore()
+    ask.mockClear()
+
+    actions.removeAll([targetOfTab(chat.tabs[0])])
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled())
+    undoLastToast()
+    lastToastOptions().onDismiss()
+
+    expect(ask.mock.calls.filter(([request]) => request.op === 'close')).toEqual([])
+  })
+
   it('should list a removed session again on undo', async () => {
     const chat = useChatStore()
     chat.tabs = [tab('a')]

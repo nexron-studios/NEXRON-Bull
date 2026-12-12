@@ -131,9 +131,13 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
       const index = chat.tabs.findIndex((tab) => tab.id === target.tab?.id)
       return index < 0 ? [] : [{ tab: savedTabOf(chat.tabs[index]), index, target }]
     })
+    const removed: ChatTabState[] = []
     for (const { tab, target } of closed) {
       if (stopsOnClose(liveTargetOf(target))) await chat.stopAndWait(tab.id)
-      chat.close(tab.id)
+      const live = chat.tabs.find((open) => open.id === tab.id)
+      if (live) removed.push(live)
+      // The other apps drop it only once the undo is gone: undone, it never left them.
+      chat.close(tab.id, false)
     }
     const keys = targets.flatMap(hiddenKeysOf)
     hidden.hide(keys)
@@ -144,14 +148,22 @@ export const useSessionActionsStore = defineStore('sessionActions', () => {
     const worktrees = useWorktreeActionsStore()
     worktrees.schedule(pendingTidiesOf(closed, Date.now() + UNDO_TOAST_MS))
     const ids = closed.map(({ tab }) => tab.id)
+    let isSettled = false
+    const settle = () => {
+      if (isSettled) return
+      isSettled = true
+      worktrees.run(ids)
+      for (const tab of removed) chat.closeOnMachine(tab).catch(handleError)
+    }
     toast(message, {
       description: t('session_actions.removed_hint'),
       duration: UNDO_TOAST_MS,
-      onAutoClose: () => worktrees.run(ids),
-      onDismiss: () => worktrees.run(ids),
+      onAutoClose: settle,
+      onDismiss: settle,
       action: {
         label: t('session_actions.undo'),
         onClick: () => {
+          isSettled = true
           worktrees.cancel(ids)
           hidden.unhide(keys)
           chat.restoreTabs(closed.map(({ tab, index }) => ({ tab, index })))

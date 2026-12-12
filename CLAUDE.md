@@ -38,11 +38,12 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
   checks `Origin` and a device token (first message), runs one `agentd connect` per device and
   machine and kills it when the socket goes. Other machines are `BULL_BRIDGE_MACHINES` (ssh
   aliases, `alias:os` to name the system); without an os it takes the one in `machines.json`
-  (by ssh host without a port, then by name; read at each connection), else Windows, and sends that system's line from `machine_os.rs`. The browser asks `tabs` instead of `running` and
-  opens the tabs other apps started on every machine; the app window does so for its own machine
+  (by ssh host without a port, then by name; read at each connection), else Windows, and sends that system's line from `machine_os.rs`. Apps ask `tabs` (`running` only from an older agentd); the
+  browser opens the tabs other apps started on every machine; the app window does so for its own machine
   (`adoptsOn` in `src/lib/runningTabs.ts`, attaching in `src/stores/chatAttach.ts`). Removing a
-  tab in any app removes it everywhere: `close` stops its Claude and agentd sends `closed` to every
-  app; `tabs` lists the recently closed ones (in memory, 200) for an app that was away. Terminal, login and the machine
+  tab in any app removes it everywhere: `close` (sent once the undo toast is gone) stops its Claude,
+  agentd sends `closed` to every app, never starts that tab again and lists the last 200 removed in
+  `tabs` (in memory) for an app that was away. Terminal, login and the machine
   settings are desktop only (`offeredSettingsSectionsOf`, `terminal.desktop_only`).
 
 ## This machine and other machines

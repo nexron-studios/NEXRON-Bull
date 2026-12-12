@@ -152,7 +152,7 @@ defineExpose({ focus, isFocused, selection, setCaret, field })
       v-if="hasHighlight"
       ref="mirror"
       aria-hidden="true"
-      class="pointer-events-none col-start-1 row-start-1 max-h-60 overflow-x-hidden overflow-y-scroll px-4 pt-3 pb-1 text-body break-words whitespace-pre-wrap [&::-webkit-scrollbar-thumb]:bg-transparent"
+      class="pointer-events-none col-start-1 row-start-1 max-h-60 overflow-x-hidden overflow-y-scroll px-4 pt-3 pb-1 text-body break-words whitespace-pre-wrap pointer-coarse:text-[16px] [&::-webkit-scrollbar-thumb]:bg-transparent"
       :class="hasChip ? 'text-foreground' : 'text-transparent'"
     >
       <ChatTextPieces :pieces />

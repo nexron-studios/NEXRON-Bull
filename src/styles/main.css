@@ -71,7 +71,8 @@ html.dark {
 
 /* iOS zooms into every field under 16 px when it gets focus, and the page stays zoomed. Outside a
    layer, so it beats the fields' own text-small/text-body utilities; only on touch screens, the
-   desktop keeps its sizes. No field here is meant to be larger. */
+   desktop keeps its sizes. No field here is meant to be larger. A copy drawn behind a field (the
+   composer's mirror) takes `pointer-coarse:text-[16px]`, or it no longer lines up. */
 @media (pointer: coarse) {
   input,
   textarea,
@@ -346,8 +347,9 @@ html.dark {
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
 }
+/* `--safe-bottom`: 0 while the keyboard covers the home indicator (App.vue). */
 @utility pb-safe {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.75rem, var(--safe-bottom, env(safe-area-inset-bottom)));
 }
 @utility px-safe {
   padding-left: env(safe-area-inset-left);

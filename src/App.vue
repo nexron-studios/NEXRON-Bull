@@ -60,7 +60,10 @@ const needsToken = computed(() => {
          the rest onto it (0 where the browser resizes the page instead). -->
     <div
       class="relative flex h-dvh min-h-0 flex-col overflow-clip"
-      :style="{ paddingBottom: `${pageKeyboardOffset}px` }"
+      :style="{
+        paddingBottom: `${pageKeyboardOffset}px`,
+        '--safe-bottom': isPageKeyboardOpen ? '0px' : undefined
+      }"
     >
       <BridgeTokenScreen v-if="needsToken" />
       <RouterView v-else />

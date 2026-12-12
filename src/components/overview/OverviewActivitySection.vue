@@ -16,7 +16,7 @@ const { weeks, axis, days, streaks, activeDays, totals, projects, tools, isPendi
 
 <template>
   <div
-    class="grid gap-4 @3xl:grid-cols-2 @[104rem]:grid-cols-[auto_minmax(0,1fr)] @[130rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+    class="grid grid-cols-1 gap-4 @3xl:grid-cols-2 @[104rem]:grid-cols-[auto_minmax(0,1fr)] @[130rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
   >
     <OverviewActivityCard
       class="@3xl:col-span-2 @[104rem]:col-span-1 @[104rem]:[--activity-cell-max:16px]"

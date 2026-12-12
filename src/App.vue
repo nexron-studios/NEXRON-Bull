@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
+import { useCssVar } from '@vueuse/core'
 import 'vue-sonner/style.css'
 import { isDesktopApp } from '@/lib/platform'
 import { bridgeService } from '@/api/services/bridge.service'
@@ -16,6 +17,7 @@ import { usePendingWorktreeTidies } from '@/composables/usePendingWorktreeTidies
 import { usePushSync } from '@/composables/usePushSetting'
 import { usePushTap } from '@/composables/usePushTap'
 import { useUiZoomApply } from '@/composables/useUiZoom'
+import { useVirtualKeyboard } from '@/composables/useVirtualKeyboard'
 
 useColorSchemeApply()
 useUiZoomApply()
@@ -31,6 +33,15 @@ if (isDesktopApp()) {
   usePushTap()
 }
 
+// Fields of the page lift the shell onto the keyboard; a sheet's field lifts only the sheet, which
+// is teleported to <body> and reads --keyboard-offset (Kramlos, 20.11.2026).
+const { isPageKeyboardOpen, keyboardOffset } = useVirtualKeyboard()
+const pageKeyboardOffset = computed(() => (isPageKeyboardOpen.value ? keyboardOffset.value : 0))
+const rootKeyboardOffset = useCssVar('--keyboard-offset', document.documentElement)
+watchEffect(() => {
+  rootKeyboardOffset.value = `${keyboardOffset.value}px`
+})
+
 // A browser reaches agentd through the bridge, which first wants this device's token.
 const needsToken = computed(() => {
   if (isDesktopApp()) return false
@@ -45,7 +56,12 @@ const needsToken = computed(() => {
          makes the clip hold for absolutely positioned descendants too (`sr-only` labels). `clip`,
          not `hidden`: a hidden box can still be scrolled by focus, and a focused hidden input far
          down a chat once pushed the whole app out of the window, leaving it blank. -->
-    <div class="relative flex h-dvh min-h-0 flex-col overflow-clip">
+    <!-- On iOS the keyboard covers the bottom of the shell; the padding lifts the composer and
+         the rest onto it (0 where the browser resizes the page instead). -->
+    <div
+      class="relative flex h-dvh min-h-0 flex-col overflow-clip"
+      :style="{ paddingBottom: `${pageKeyboardOffset}px` }"
+    >
       <BridgeTokenScreen v-if="needsToken" />
       <RouterView v-else />
     </div>

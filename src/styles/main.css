@@ -59,6 +59,25 @@ html.dark {
   body {
     @apply bg-background text-body text-foreground antialiased;
   }
+  /* No double-tap zoom, so the app does not feel like a website (as in Kramlos). Every element,
+     because touch-action stops at the nearest scroll container. Pinch zoom stays: disabling it
+     would lock out people who need to enlarge text (WCAG 1.4.4). */
+  *,
+  ::before,
+  ::after {
+    touch-action: manipulation;
+  }
+}
+
+/* iOS zooms into every field under 16 px when it gets focus, and the page stays zoomed. Outside a
+   layer, so it beats the fields' own text-small/text-body utilities; only on touch screens, the
+   desktop keeps its sizes. No field here is meant to be larger. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 ::-webkit-scrollbar {

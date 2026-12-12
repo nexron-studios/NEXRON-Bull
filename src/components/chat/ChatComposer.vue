@@ -309,6 +309,12 @@ defineExpose({
   handOver,
   takeReview
 })
+// Tapping send, stop or a chip must not take focus from the text field: the keyboard would start
+// closing mid-tap and move the button away from under the finger (Kramlos). Tab still reaches
+// the buttons; that focus comes from the keyboard, not from mousedown.
+const keepFieldFocus = (event: MouseEvent) => {
+  if (event.target instanceof Element && event.target.closest('button')) event.preventDefault()
+}
 </script>
 
 <template>
@@ -341,6 +347,7 @@ defineExpose({
             : 'border-input focus-within:border-ring focus-within:ring-ring/50'
         "
         @submit.prevent="submit()"
+        @mousedown="keepFieldFocus"
       >
         <div
           v-if="images.length || isReading || pastes.length"

@@ -3,12 +3,15 @@ import { computed } from 'vue'
 import { Settings } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { useVirtualKeyboard } from '@/composables/useVirtualKeyboard'
 import { NAV_ICON, navItemList, navPageList } from '@/utils/navigation'
 
 // The phone's way between pages (Figma "M01", "M14", "M15", "M22"). It sits on the home
 // indicator's safe area; an open chat hides it, because the composer takes that place.
 const { t } = useI18n()
 const route = useRoute()
+// While typing the bar would only take room above the keyboard.
+const { isPageKeyboardOpen } = useVirtualKeyboard()
 
 // Icon in brand blue when current; the label stays in ink, brand text is under 4.5:1 on light.
 // The current icon lifts a little, on the marker's curve.
@@ -26,6 +29,7 @@ const markerStyle = computed(() => ({
 
 <template>
   <nav
+    v-show="!isPageKeyboardOpen"
     :aria-label="t('nav.label')"
     class="flex shrink-0 border-t border-border bg-background px-safe pb-[env(safe-area-inset-bottom)]"
   >

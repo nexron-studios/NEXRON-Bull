@@ -62,7 +62,7 @@ const skipFirstField = (event: Event) => {
     <SheetContent
       side="bottom"
       :show-close-button="false"
-      class="max-h-[85dvh] gap-3 rounded-t-2xl px-4 pt-2 pb-safe"
+      class="max-h-[calc(85dvh-var(--keyboard-offset,0px))] gap-3 rounded-t-2xl px-4 pt-2 pb-safe data-[side=bottom]:bottom-[var(--keyboard-offset,0px)]"
       @open-auto-focus="skipFirstField"
       @close-auto-focus="keepFocus"
     >

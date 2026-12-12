@@ -6,7 +6,12 @@
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- interactive-widget: Chrome on Android shrinks the page for the keyboard instead of
+         laying it over the bottom of the page. iOS ignores it, see useVirtualKeyboard. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <title>NEXRON-Bull</title>
     <script>
       // Pick the theme before first paint, so a dark choice never flashes light while the app

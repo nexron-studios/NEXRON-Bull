@@ -31,10 +31,11 @@ export default defineConfig({
     proxy: { '/ws': { target: bridgeUrl, ws: true } }
   },
   // The transitions spec reads that stylesheet as text; other CSS stays empty in tests.
-  // `bridge/` is a Node program with its own `node:test` suite (`npm run test:bridge`).
+  // `bridge/` is a Node program with its own `node:test` suite (`npm run test:bridge`); `e2e/` is
+  // Playwright's (`npm run test:e2e`).
   test: {
     environment: 'jsdom',
     css: { include: [/transitions\.css/] },
-    exclude: [...configDefaults.exclude, 'bridge/**']
+    exclude: [...configDefaults.exclude, 'bridge/**', 'e2e/**']
   }
 })

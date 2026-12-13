@@ -1,0 +1,51 @@
+import { test as plain, type Page } from '@playwright/test'
+import { ANSWER_TEXT, OPEN_CHAT_TITLE } from './fixtures/agentdAnswers'
+import { expect, test } from './fixtures/fakeBridge'
+
+/** Every screen of the app, each waited for by something only its data renders. */
+const SCREENS: { path: string; ready: (page: Page) => ReturnType<Page['getByText']> }[] = [
+  { path: '/', ready: (page) => page.getByText(OPEN_CHAT_TITLE).first() },
+  { path: '/?tab=t1', ready: (page) => page.getByText(ANSWER_TEXT) },
+  {
+    path: '/overview',
+    ready: (page) => page.getByText('demo-app').filter({ visible: true }).first()
+  },
+  { path: '/usage', ready: (page) => page.getByText('demo-app').filter({ visible: true }).first() },
+  { path: '/settings', ready: (page) => page.getByRole('heading', { level: 1 }) },
+  { path: '/settings/accounts', ready: (page) => page.getByText('work@example.com') },
+  { path: '/settings/limits', ready: (page) => page.getByRole('switch').first() },
+  { path: '/settings/notifications', ready: (page) => page.getByRole('switch').first() },
+  { path: '/settings/worktrees', ready: (page) => page.getByRole('textbox') },
+  { path: '/settings/appearance', ready: (page) => page.getByRole('heading', { level: 1 }) }
+]
+
+const expectLayoutHolds = async (page: Page, isMobile: boolean) => {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  )
+  expect(overflow, 'horizontal overflow in px').toBe(0)
+  if (!isMobile) return
+  const zooming = await page
+    .locator('input:visible, textarea:visible, select:visible')
+    .evaluateAll((fields) =>
+      fields
+        .filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16)
+        .map((field) => field.outerHTML.slice(0, 80))
+    )
+  expect(zooming, 'inputs that make iOS zoom').toEqual([])
+}
+
+for (const { path, ready } of SCREENS) {
+  test(`layout holds on ${path}`, async ({ page, isMobile }) => {
+    await page.goto(path)
+    await expect(ready(page)).toBeVisible()
+    await expectLayoutHolds(page, isMobile)
+  })
+}
+
+// Without a stored token Bull asks for one; this screen needs no bridge.
+plain('layout holds on the token screen', async ({ page, isMobile }) => {
+  await page.goto('/')
+  await expect(page.getByRole('textbox')).toBeVisible()
+  await expectLayoutHolds(page, isMobile)
+})

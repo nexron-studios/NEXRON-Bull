@@ -13,6 +13,14 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
 - `npm test` (Vitest), `npm run test:rust` (agentd with the fake Claude),
   `npm run test:bridge` (phone bridge, after `npm ci` in `bridge/`), `npm run build`,
   `npm run format:check`.
+- `npm run test:e2e`: the layout test (`e2e/layout.spec.ts`) at 360, 390, 768, 1280 and 1800 px,
+  Chromium and WebKit. It serves `dist/`, so run `npm run build` first (once per machine:
+  `npx playwright install chromium webkit`). A browser tab shows only the token screen without the
+  bridge, so `e2e/fixtures/fakeBridge.ts` stands in for it with the answers in
+  `agentdAnswers.ts`; a screen that needs a new agentd op gets its answer there.
+- Every change goes to `main` through a PR: `.github/workflows/ci.yml` runs the checks above, the
+  layout test and the design gate (`.github/design-gate.mjs`, ignores with their reason in
+  `.impeccable/config.json`). Merge only when it is green.
 - `npm run app:build`: on macOS it then unregisters every Bull copy outside an Applications
   folder from LaunchServices (`scripts/forget-stale-bundles.mjs`). The DMG step leaves its
   temporary mount registered, so macOS could resolve Bull's bundle id to a vanished copy.

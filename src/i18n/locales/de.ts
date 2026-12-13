@@ -19,6 +19,7 @@ export default {
     token_rejected:
       'Dieses Token kennt die Brücke nicht. Erzeuge auf dem Server ein neues und gib es hier ein.',
     unreachable: 'Die Brücke antwortet gerade nicht. Bull versucht es weiter.',
+    retry: 'Erneut versuchen',
     connect: 'Verbinden'
   },
   chat_search: {
@@ -260,8 +261,7 @@ export default {
       'Der Verlauf dieser Session kam nicht an. Die Session selbst ist nicht verloren.',
     history_retry: 'Erneut laden',
     clawd_title: 'Clawd wartet auf die erste Anfrage',
-    clawd_hint: '{machine} · {folder}. Tippen, senden, fertig.',
-    clawd_hint_here: '{folder}. Tippen, senden, fertig.',
+    clawd_hint: '{machine} · {folder}',
     suggestions: {
       label: 'Vorschläge für den Anfang',
       fix_tests: {
@@ -457,7 +457,7 @@ export default {
       running: {
         title: 'Gerade läuft nichts',
         hint: 'Mit {key} startest du eine neue Session.',
-        hint_phone: 'Mit + oben startest du eine neue Session.'
+        hint_phone: 'Mit + unten rechts startest du eine neue Session.'
       },
       done: {
         title: 'Noch nichts fertig',

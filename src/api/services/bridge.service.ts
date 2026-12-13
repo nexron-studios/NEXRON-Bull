@@ -30,6 +30,9 @@ export type BridgeStatus = (typeof bridgeStatusList)[number]
 const TOKEN_KEY = 'bull.bridge.token'
 const RETRY_FIRST_MS = 1000
 const RETRY_MAX_MS = 30_000
+// How long the app may wait for the bridge before it says so: a dropped socket on a woken phone is
+// back well within it, a bridge that is down never is.
+const UNREACHABLE_AFTER_MS = 5000
 
 interface PendingSend {
   machine: Machine
@@ -50,6 +53,8 @@ const host = ref('')
 const pushKey = ref<string | null>(null)
 /** A token was just entered and the bridge has not said yet whether it knows it. */
 const isSigningIn = ref(false)
+/** A stored token has waited too long for the bridge: requests hang until it answers. */
+const isUnreachable = ref(false)
 
 let socket: WebSocket | null = null
 let nextSeq = 1
@@ -62,6 +67,13 @@ const lineListeners = new Set<(line: string) => void>()
 const readyListeners = new Set<(machines: Machine[]) => void>()
 let retryDelay = RETRY_FIRST_MS
 let retryTimer: ReturnType<typeof setTimeout> | undefined
+let unreachableTimer: ReturnType<typeof setTimeout> | undefined
+
+const clearUnreachable = () => {
+  clearTimeout(unreachableTimer)
+  unreachableTimer = undefined
+  isUnreachable.value = false
+}
 
 const socketUrl = () =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${SOCKET_PATH}`
@@ -82,6 +94,7 @@ const onMessage = (message: BridgeMessage) => {
       status.value = 'ready'
       isSigningIn.value = false
       retryDelay = RETRY_FIRST_MS
+      clearUnreachable()
       readyWaiters.splice(0).forEach((wake) => wake())
       readyListeners.forEach((listener) => listener([null, ...message.machines]))
       return
@@ -133,6 +146,7 @@ const onClose = (code: number) => {
   // Only this code means the token is wrong; the others (no token in time, the bridge cannot
   // read its token file) say nothing about it, so the app keeps it and tries again.
   if (code === CLOSE_CODE.unauthorized) {
+    clearUnreachable()
     isSigningIn.value = false
     localStorage.removeItem(TOKEN_KEY)
     status.value = 'rejected'
@@ -154,6 +168,7 @@ const connect = () => {
     return
   }
   status.value = 'connecting'
+  unreachableTimer ??= setTimeout(() => (isUnreachable.value = true), UNREACHABLE_AFTER_MS)
   const opened = new WebSocket(socketUrl())
   socket = opened
   // The token goes in the first message, never in the URL or a cookie another page could use.
@@ -170,15 +185,19 @@ const isReady = () => status.value === 'ready' && socket?.readyState === WebSock
 const whenReady = (): Promise<void> =>
   isReady() ? Promise.resolve() : new Promise((resolve) => readyWaiters.push(resolve))
 
-// A phone suspends the page; once it is back the socket should not wait out the backoff.
-const reconnectNow = () => {
-  if (document.visibilityState !== 'visible' || status.value !== 'offline') return
+const retryNow = () => {
+  if (status.value !== 'offline') return
   retryDelay = RETRY_FIRST_MS
   connect()
 }
 
+// A phone suspends the page; once it is back the socket should not wait out the backoff.
+const reconnectNow = () => {
+  if (document.visibilityState === 'visible') retryNow()
+}
+
 export const bridgeService = {
-  state: readonly({ status, host, machines, isSigningIn, pushKey }),
+  state: readonly({ status, host, machines, isSigningIn, isUnreachable, pushKey }),
 
   /** Opens the socket with the stored token, or waits for one to be entered. */
   start: () => {
@@ -196,6 +215,9 @@ export const bridgeService = {
   },
 
   whenReady,
+
+  /** Tries the bridge again at once instead of waiting out the backoff. */
+  retry: retryNow,
 
   /** Sends one protocol line, once signed in, and resolves with the connection it went out on. */
   request: async (line: string, machine: Machine): Promise<number> => {

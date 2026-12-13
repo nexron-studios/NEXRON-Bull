@@ -5,6 +5,7 @@ import 'vue-sonner/style.css'
 import { isDesktopApp } from '@/lib/platform'
 import { bridgeService } from '@/api/services/bridge.service'
 import BridgeTokenScreen from '@/components/bridge/BridgeTokenScreen.vue'
+import BridgeUnreachableNotice from '@/components/bridge/BridgeUnreachableNotice.vue'
 import NchCopyHint from '@/components/common/NchCopyHint.vue'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -66,7 +67,17 @@ const needsToken = computed(() => {
       }"
     >
       <BridgeTokenScreen v-if="needsToken" />
-      <RouterView v-else />
+      <template v-else>
+        <RouterView />
+        <Transition
+          enter-active-class="transition-[transform,opacity] duration-200 ease-out-soft"
+          enter-from-class="-translate-y-2 opacity-0"
+          leave-active-class="transition-opacity duration-100 ease-out-soft"
+          leave-to-class="opacity-0"
+        >
+          <BridgeUnreachableNotice v-if="bridgeService.state.isUnreachable" />
+        </Transition>
+      </template>
     </div>
     <Toaster />
     <NchCopyHint />

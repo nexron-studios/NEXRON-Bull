@@ -657,6 +657,9 @@ fn a_refusal_the_turn_got_past_does_not_make_a_later_failure_a_limit() {
 }
 
 #[test]
+// Windows refuses to delete a folder a process still has as its working directory (os error 32),
+// and the fake Claude of the waiting chat still runs in it. The CI runs this test on Linux.
+#[cfg_attr(windows, ignore = "the folder of a running process cannot be removed on Windows")]
 fn a_move_whose_fallback_start_fails_names_the_waiting_messages() {
     let home = temp_dir("limit-lost-home");
     let target = home.join(".claude-spare");

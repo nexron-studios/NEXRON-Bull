@@ -1,0 +1,21 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "var(--ease-spring-smooth)",
+        "createdAt": "2026-12-13T14:24:52.442Z",
+        "reason": "House spring curve, motion.md 'Apple feel: springs, continuity, depth'"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": ["http://localhost:4173/"],
+        "createdAt": "2026-12-13T14:25:26.350Z",
+        "reason": "The token screen's only zero-offset shadow is the focus ring of its autofocused field (interaction-a11y.md: focus is always visible), not a decorative glow"
+      }
+    ]
+  }
+}

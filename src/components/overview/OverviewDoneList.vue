@@ -143,10 +143,10 @@ memory.onRestored(() => {
         :enter-active-class="
           isAppending
             ? 'transition-opacity duration-150 ease-out-soft'
-            : 'transition duration-320 ease-out-soft'
+            : 'transition-[opacity,transform,translate] duration-(--duration-spring-smooth) ease-(--ease-spring-smooth)'
         "
         :enter-from-class="isAppending ? 'opacity-0' : '-translate-x-4 opacity-0'"
-        move-class="transition-transform duration-320 ease-out-soft"
+        move-class="panel-row-move"
         leave-active-class="hidden"
       >
         <OverviewDoneRow

@@ -89,6 +89,9 @@ const transitionAllIssue = (offset) => ({
     'Transitions on `all` animate properties nobody chose. Name them (transform, opacity, or a colour list).'
 })
 
+// A duration is a literal time or a duration token; in a shorthand the time after it is the delay
+const isDuration = (token) => parseMs(token) !== null || token.startsWith('var(--duration-')
+
 // Returns issues with offsets relative to `value`
 const checkDeclaration = (property, suffix, value, isTokenFile) => {
   const issues = []
@@ -115,14 +118,15 @@ const checkDeclaration = (property, suffix, value, isTokenFile) => {
     const isLinear = tokens.some(
       (token) => token.text === 'linear' || token.text.startsWith('steps(')
     )
-    const isImplicitAll = property === 'transition' && parseMs(tokens[0].text) !== null
+    const isImplicitAll = property === 'transition' && isDuration(tokens[0].text)
     const allToken = tokens.find((token) => token.text === 'all')
     if (property === 'transition' && (allToken || isImplicitAll)) {
       issues.push(transitionAllIssue(at(allToken ?? tokens[0])))
     }
-    const durationToken = tokens.find((token) => parseMs(token.text) !== null)
-    if (!durationToken) continue
-    const issue = durationIssue(parseMs(durationToken.text), at(durationToken), {
+    const durationToken = tokens.find((token) => isDuration(token.text))
+    const ms = durationToken ? parseMs(durationToken.text) : null
+    if (!durationToken || ms === null) continue
+    const issue = durationIssue(ms, at(durationToken), {
       isTokenFile,
       isLinear
     })

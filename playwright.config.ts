@@ -22,6 +22,7 @@ export default defineConfig({
   webServer: {
     command: `npx vite preview --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
-    reuseExistingServer: !process.env.CI
+    // 4173 is every Vite project's preview port: never test whatever else runs there.
+    reuseExistingServer: false
   }
 })

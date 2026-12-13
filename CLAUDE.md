@@ -19,7 +19,8 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
   bridge, so `e2e/fixtures/fakeBridge.ts` stands in for it with the answers in
   `agentdAnswers.ts`; a screen that needs a new agentd op gets its answer there.
 - Every change goes to `main` through a PR: `.github/workflows/ci.yml` runs the checks above, the
-  layout test and the design gate (`.github/design-gate.mjs`, ignores with their reason in
+  layout test and the design gate (`.github/design-gate.mjs`; its page scan sees only the token
+  screen, the other screens it checks from source; ignores with their reason in
   `.impeccable/config.json`). Merge only when it is green.
 - `npm run app:build`: on macOS it then unregisters every Bull copy outside an Applications
   folder from LaunchServices (`scripts/forget-stale-bundles.mjs`). The DMG step leaves its

@@ -4,7 +4,7 @@ import { expect, test } from './fixtures/fakeBridge'
 
 /** Every screen of the app, each waited for by something only its data renders. */
 const SCREENS: { path: string; ready: (page: Page) => ReturnType<Page['getByText']> }[] = [
-  { path: '/', ready: (page) => page.getByText(OPEN_CHAT_TITLE).first() },
+  { path: '/', ready: (page) => page.getByText(OPEN_CHAT_TITLE).filter({ visible: true }).first() },
   { path: '/?tab=t1', ready: (page) => page.getByText(ANSWER_TEXT) },
   {
     path: '/overview',

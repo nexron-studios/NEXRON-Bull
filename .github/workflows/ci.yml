@@ -11,7 +11,7 @@ permissions:
 
 # Cancels outdated PR runs; runs on main never share a group, so none of them is cancelled.
 concurrency:
-  group: ci-${{ github.head_ref || github.run_id }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:

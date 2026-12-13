@@ -43,15 +43,20 @@ impl Setup {
             .arg(mode)
             .env("AGENTD_CLAUDE", env!("CARGO_BIN_EXE_fake-claude"))
             .env("AGENTD_PORT", self.port.to_string())
+            // An interactive bash without a terminal stalls the PATH lookup until its timeout.
+            .env("SHELL", "/bin/sh")
             .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &self.home);
         command
     }
 
-    /// Waits until the server accepts connections; a relay started earlier would launch its own.
+    /// Waits until the server accepts connections and has written its token; a relay started
+    /// earlier would launch its own. On macOS and Linux the server listens first and asks the
+    /// login shell for PATH before it writes the token, which can take seconds.
     fn serve(&self) -> Child {
         let server = self.agentd("serve").spawn().expect("server starts");
+        let token = self.home.join(".nexron-chat").join(format!("agentd-{}.token", self.port));
         let deadline = Instant::now() + WAIT;
-        while std::net::TcpStream::connect(("127.0.0.1", self.port)).is_err() {
+        while std::net::TcpStream::connect(("127.0.0.1", self.port)).is_err() || !token.exists() {
             assert!(Instant::now() < deadline, "server listens before timeout");
             thread::sleep(Duration::from_millis(50));
         }

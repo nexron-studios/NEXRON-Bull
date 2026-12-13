@@ -48,11 +48,6 @@ jobs:
     # Not Linux yet: there 7 tests in tests/server.rs get no event from `agentd connect` within
     # 10 s (13.12.2026, cause open). On Windows the whole suite passes.
     runs-on: windows-latest
-    # The runner's TEMP is the 8.3 name `RUNNER~1`, git answers with the long one, and the worktree
-    # tests compare both as paths.
-    env:
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -60,3 +55,8 @@ jobs:
         with:
           workspaces: agentd
       - run: npm run test:rust
+        # The runner's TEMP is the 8.3 name `RUNNER~1`, git answers with the long one, and the
+        # worktree tests compare both as paths.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

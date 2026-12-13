@@ -330,9 +330,10 @@ html.dark {
       min-height: --spacing(11);
       translate: -50% -50%;
     }
-    /* A later sibling paints over an earlier one, area and all. It grows only away from it, so a
-       tap on a control's own box always reaches that control and only the gap is shared. */
-    :where(.touch-hit) ~ &::before {
+    /* In a row the later control paints over the earlier one, area and all. It grows only away
+       from its direct neighbour, so a tap on a control's own box reaches that control and only the
+       gap is shared. A tight column still shares edges; none in Bull is that tight. */
+    :where(.touch-hit) + &::before {
       left: 0;
       translate: 0 -50%;
     }

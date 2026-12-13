@@ -31,7 +31,7 @@ class FakeSocket {
   }
 
   close() {
-    this.readyState = 3
+    this.drop(1006)
   }
 
   drop(code: number) {
@@ -220,18 +220,14 @@ describe('bridgeService', () => {
     expect(FakeSocket.last).not.toBe(socket)
   })
 
-  it('should give up an attempt that hangs and open a new one on retry', async () => {
+  it('should give up an attempt that hangs for 10 s and count it as offline', async () => {
     const service = await loadService()
     service.start()
     const hanging = FakeSocket.last as FakeSocket
 
-    service.retry()
+    await vi.advanceTimersByTimeAsync(10_000)
 
-    expect([hanging.readyState, FakeSocket.last === hanging, service.state.status]).toEqual([
-      3,
-      false,
-      'connecting'
-    ])
+    expect([hanging.readyState, service.state.status]).toEqual([3, 'offline'])
   })
 
   it('should leave out a message it does not know instead of failing', async () => {

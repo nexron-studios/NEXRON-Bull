@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RotateCw, Unplug } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/components/ui/button'
@@ -8,6 +9,9 @@ import { bridgeService } from '@/api/services/bridge.service'
 // the app says so on top of the shell, with a way to try again before the backoff does. The live
 // region around it is App.vue's, so it exists before the text arrives and gets announced.
 const { t } = useI18n()
+
+// An attempt ends within CONNECT_TIMEOUT_MS of the service, so the button is never stuck.
+const isConnecting = computed(() => bridgeService.state.status === 'connecting')
 </script>
 
 <template>
@@ -20,6 +24,8 @@ const { t } = useI18n()
       variant="outline"
       size="sm"
       class="motion-press shrink-0 touch-manipulation"
+      :disabled="isConnecting"
+      :aria-busy="isConnecting"
       @click="bridgeService.retry()"
     >
       <RotateCw class="size-3.5" aria-hidden="true" />

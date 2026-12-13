@@ -33,6 +33,8 @@ const RETRY_MAX_MS = 30_000
 // How long the app may wait for the bridge before it says so: a dropped socket on a woken phone is
 // back well within it, a bridge that is down never is.
 const UNREACHABLE_AFTER_MS = 5000
+// A host that drops packets leaves the socket connecting until the browser gives up, often a minute.
+const CONNECT_TIMEOUT_MS = 10_000
 
 interface PendingSend {
   machine: Machine
@@ -179,6 +181,10 @@ const connect = () => {
     if (message) onMessage(message)
   }
   opened.onclose = ({ code }) => onClose(code)
+  // Closing fails the attempt like a refused one: onClose, then the backoff.
+  setTimeout(() => {
+    if (socket === opened && status.value === 'connecting') opened.close()
+  }, CONNECT_TIMEOUT_MS)
 }
 
 const isReady = () => status.value === 'ready' && socket?.readyState === WebSocket.OPEN
@@ -187,20 +193,14 @@ const whenReady = (): Promise<void> =>
   isReady() ? Promise.resolve() : new Promise((resolve) => readyWaiters.push(resolve))
 
 const retryNow = () => {
+  if (status.value !== 'offline') return
   retryDelay = RETRY_FIRST_MS
-  // An attempt still connecting can hang until the browser gives up on a host that drops packets;
-  // nothing went out on it yet (requests wait for 'ready'), so it is dropped without a word.
-  if (socket && status.value === 'connecting') {
-    socket.onclose = null
-    socket.close()
-    socket = null
-  }
   connect()
 }
 
 // A phone suspends the page; once it is back the socket should not wait out the backoff.
 const reconnectNow = () => {
-  if (document.visibilityState === 'visible' && status.value === 'offline') retryNow()
+  if (document.visibilityState === 'visible') retryNow()
 }
 
 export const bridgeService = {

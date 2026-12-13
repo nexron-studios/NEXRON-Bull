@@ -476,7 +476,7 @@ fn is_injected(text: &str) -> bool {
     })
 }
 
-fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+pub(crate) fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
     let start = text.find(open)? + open.len();
     let end = start + text[start..].find(close)?;
     Some(&text[start..end])

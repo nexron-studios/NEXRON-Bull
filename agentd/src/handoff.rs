@@ -3,9 +3,10 @@
 //! a long chat starts over there with this note instead: what the old account summarised while
 //! its cache was still warm, what was said since, and where the work stands.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::chat::{Block, ChatMessage, Role};
+use crate::chat::{between, Block, ChatMessage, Role};
 use crate::git::run_git;
 
 /// Starts the note, so a later move finds an earlier note and the app can fold it away.
@@ -23,6 +24,15 @@ const MESSAGE_CHARS: usize = 2_000;
 const REPLY_CHARS: usize = 4_000;
 const RECENT_PROMPTS: usize = 3;
 const GIT_STATUS_LINES: usize = 30;
+/// Claude Code's tool for a subagent; older versions called it `Task`.
+const AGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
+/// Answers that are no report: the launch of a background agent, whose end comes later as a task
+/// notification, and a foreground agent the API stopped (the limit reads like this).
+const NO_REPORT: [&str; 2] = ["Async agent launched", "Agent terminated early"];
+/// Task notification states that need no restart: done, or stopped on purpose.
+const SETTLED_STATES: [&str; 2] = ["completed", "killed"];
+/// Its own section, so a later move can drop it from the earlier note: those agents ran again since.
+const OPEN_AGENTS_TITLE: &str = "Unterbrochene Agents";
 
 /// Where a chat stands with a move to another account.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -50,6 +60,8 @@ pub struct Facts {
     pub to: String,
     pub transcript: PathBuf,
     pub cwd: PathBuf,
+    /// Tool calls whose background task ended for good, from `settled_tasks`.
+    pub settled_tasks: HashSet<String>,
 }
 
 /// How much context the chat's last request carried: what a full move would write anew.
@@ -72,6 +84,7 @@ pub fn compose(messages: &[ChatMessage], facts: &Facts) -> String {
         summary.as_ref().map(|(_, text)| section("Übergabe aus dem alten Chat", &clip(text, REPLY_CHARS))),
         recent_prompts(&prompts, prepared),
         last_reply(messages, summary.as_ref().map(|(index, _)| *index)),
+        open_agents(messages, &facts.settled_tasks),
         Some(work_state(&facts.cwd)),
     ];
     let mut note = intro(facts);
@@ -86,6 +99,22 @@ pub fn last_cwd(transcript: &str) -> Option<PathBuf> {
         .rev()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find_map(|line| line["cwd"].as_str().map(PathBuf::from))
+}
+
+/// Tool calls whose background task ended for good. Claude Code reports a task's end as a
+/// `<task-notification>` in the transcript, which the parsed chat leaves out, so this reads the raw
+/// text: id and status inside each notification. The last one counts, since a finished agent can be
+/// resumed and then cut.
+pub fn settled_tasks(transcript: &str) -> HashSet<String> {
+    let last_status: HashMap<&str, &str> = transcript
+        .split("<task-notification>")
+        .skip(1)
+        .filter_map(|rest| {
+            let block = rest.split("</task-notification>").next()?;
+            Some((between(block, "<tool-use-id>", "</tool-use-id>")?, between(block, "<status>", "</status>")?))
+        })
+        .collect();
+    last_status.into_iter().filter(|(_, status)| SETTLED_STATES.contains(status)).map(|(id, _)| id.to_string()).collect()
 }
 
 /// The note first, then what was meant to go to Claude.
@@ -126,7 +155,17 @@ fn earlier_note(messages: &[ChatMessage]) -> Option<String> {
         Block::Text { text } => text.trim().strip_prefix(NOTE_MARKER),
         _ => None,
     })?;
-    Some(section("Frühere Übergabe", &clip(note.trim().trim_end_matches("---").trim(), REPLY_CHARS)))
+    let note = without_open_agents(note.trim().trim_end_matches("---").trim());
+    Some(section("Frühere Übergabe", &clip(&note, REPLY_CHARS)))
+}
+
+/// The chat after that move restarted them; its own transcript says which are open now.
+fn without_open_agents(note: &str) -> String {
+    let heading = format!("\n## {OPEN_AGENTS_TITLE}\n");
+    let Some(start) = note.find(&heading) else { return note.to_string() };
+    let after = &note[start + heading.len()..];
+    let rest = after.find("\n## ").map_or("", |end| &after[end..]);
+    format!("{}{rest}", &note[..start])
 }
 
 fn original_task(prompts: &[Prompt]) -> Option<String> {
@@ -162,10 +201,59 @@ fn last_reply(messages: &[ChatMessage], summary_at: Option<usize>) -> Option<Str
     Some(section("Deine letzte Antwort", &clip(&reply, REPLY_CHARS)))
 }
 
+/// Subagents the limit cut: started, but neither settled in the background nor answered in the
+/// foreground. Any other answer, an error or a stop by the user included, needs no restart. The
+/// new chat restarts them, so each keeps its full brief.
+fn open_agents(messages: &[ChatMessage], settled: &HashSet<String>) -> Option<String> {
+    let answered: HashSet<&str> = messages
+        .iter()
+        .flat_map(|message| &message.blocks)
+        .filter_map(|block| match block {
+            Block::ToolResult { tool_use_id, content, .. } if !is_report_missing(content) => Some(tool_use_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let briefs: Vec<String> = messages
+        .iter()
+        .flat_map(|message| &message.blocks)
+        .filter_map(|block| match block {
+            Block::ToolUse { id, name, input } if AGENT_TOOLS.contains(&name.as_str()) => Some((id, input)),
+            _ => None,
+        })
+        .filter(|(id, _)| !settled.contains(id.as_str()) && !answered.contains(id.as_str()))
+        .map(|(id, input)| agent_brief(id, input))
+        .collect();
+    if briefs.is_empty() {
+        return None;
+    }
+    let intro = "Diese Agents liefen noch oder sind am Limit gescheitert. Starte sie ohne Nachfrage neu, mit demselben Auftrag und Agent-Typ. \
+                 Prüf vorher kurz, was davon schon erledigt ist (Dateien, Branches, PRs), und schreib das in den neuen Auftrag. \
+                 Lass nur weg, was sich laut Verlauf erledigt hat, und sag dann, warum.";
+    Some(section(OPEN_AGENTS_TITLE, &format!("{intro}\n\n{}", briefs.join("\n\n"))))
+}
+
+/// Only the first line: a real report may quote the markers.
+fn is_report_missing(content: &[Block]) -> bool {
+    let first_line = content.iter().find_map(|block| match block {
+        Block::Text { text } => text.lines().next(),
+        _ => None,
+    });
+    first_line.is_some_and(|first| NO_REPORT.iter().any(|marker| first.contains(marker)))
+}
+
+fn agent_brief(id: &str, input: &serde_json::Value) -> String {
+    let field = |name: &str| input.get(name).and_then(serde_json::Value::as_str).unwrap_or_default();
+    let kind = Some(field("subagent_type")).filter(|kind| !kind.is_empty()).unwrap_or("general-purpose");
+    let prompt = field("prompt");
+    let clipped = clip(prompt, MESSAGE_CHARS);
+    let rest = if prompt.chars().count() > MESSAGE_CHARS { format!("\n(Voller Auftrag: im alten Verlauf nach `{id}` suchen.)") } else { String::new() };
+    format!("### {} ({kind})\n{clipped}{rest}", field("description"))
+}
+
 fn work_state(cwd: &Path) -> String {
     let status = git_status(cwd).map(|status| format!("```\n{status}\n```\n")).unwrap_or_default();
     format!(
-        "\n## Arbeitsstand\nOrdner: {}\n{status}Hintergrund-Agents und -Befehle des alten Chats laufen nicht mehr. Starte sie neu, falls sie noch gebraucht werden.\n",
+        "\n## Arbeitsstand\nOrdner: {}\n{status}Hintergrund-Befehle des alten Chats (Server, Builds) laufen nicht mehr. Starte sie neu, falls sie noch gebraucht werden.\n",
         cwd.display()
     )
 }
@@ -232,7 +320,13 @@ mod tests {
     }
 
     fn facts() -> Facts {
-        Facts { from: "mackone".into(), to: "default".into(), transcript: PathBuf::from("old.jsonl"), cwd: std::env::temp_dir() }
+        Facts {
+            from: "mackone".into(),
+            to: "default".into(),
+            transcript: PathBuf::from("old.jsonl"),
+            cwd: std::env::temp_dir(),
+            settled_tasks: HashSet::new(),
+        }
     }
 
     #[test]
@@ -308,6 +402,88 @@ mod tests {
             tokens: Tokens { input: 2, output: 300, cache_read: 540_000, cache_write: 10_000 },
         });
         assert_eq!(context_tokens(&[message(Role::User, "hi"), last]), 550_002);
+    }
+
+    fn agent_call(id: &str, description: &str, background: bool) -> ChatMessage {
+        let input = serde_json::json!({ "description": description, "prompt": format!("Auftrag {description}"),
+            "subagent_type": "general-purpose", "run_in_background": background });
+        let call = Block::ToolUse { id: id.into(), name: "Agent".into(), input };
+        ChatMessage { uuid: id.into(), role: Role::Assistant, at: None, blocks: vec![call], usage: None, is_mid_turn: false }
+    }
+
+    fn tool_result(id: &str, text: &str) -> ChatMessage {
+        let result = Block::ToolResult { tool_use_id: id.into(), is_error: false, content: vec![Block::Text { text: text.into() }], patch: None };
+        ChatMessage { uuid: format!("r{id}"), role: Role::User, at: None, blocks: vec![result], usage: None, is_mid_turn: false }
+    }
+
+    #[test]
+    fn hands_over_only_the_agents_the_limit_cut() {
+        // As in a real transcript: the notification's line breaks are JSON escapes.
+        let transcript = concat!(
+            r#"{"text":"<task-notification>\n<tool-use-id>done</tool-use-id>\n<status>completed</status>"}"#,
+            "\n",
+            r#"{"text":"<task-notification>\n<tool-use-id>failed</tool-use-id>\n<status>failed</status>"}"#,
+            "\n",
+            r#"{"text":"<task-notification>\n<tool-use-id>stopped</tool-use-id>\n<status>killed</status>"}"#,
+            "\n",
+            // Finished once, resumed, then cut: the last word counts.
+            r#"{"text":"<task-notification>\n<tool-use-id>resumed</tool-use-id>\n<status>completed</status>"}"#,
+            "\n",
+            r#"{"text":"<task-notification>\n<tool-use-id>resumed</tool-use-id>\n<status>failed</status>"}"#,
+        );
+        let launched = "Async agent launched successfully.";
+        let messages = vec![
+            message(Role::User, "Bau den Kalender"),
+            agent_call("done", "Fertig", true),
+            tool_result("done", launched),
+            agent_call("failed", "Am Limit gescheitert", true),
+            tool_result("failed", launched),
+            agent_call("stopped", "Gestoppt", true),
+            agent_call("running", "Lief noch", true),
+            tool_result("running", launched),
+            agent_call("inline", "Vordergrund fertig", false),
+            tool_result("inline", "Bericht"),
+            agent_call("cut", "Vordergrund am Limit", false),
+            tool_result("cut", "  Agent terminated early due to an API error: You've hit your limit"),
+            agent_call("rejected", "Vom Nutzer abgebrochen", false),
+            tool_result("rejected", "[Request interrupted by user for tool use]"),
+            agent_call("quoting", "Zitiert die Marke", false),
+            tool_result("quoting", "Review fertig.\nDer Text \"Agent terminated early\" kommt vom Limit."),
+            agent_call("resumed", "Fortgesetzt und abgebrochen", true),
+        ];
+        let note = compose(&messages, &Facts { settled_tasks: settled_tasks(transcript), ..facts() });
+        assert!(note.contains("## Unterbrochene Agents\n"), "{note}");
+        assert!(note.contains("### Am Limit gescheitert (general-purpose)\nAuftrag Am Limit gescheitert\n"), "{note}");
+        for open in ["### Lief noch", "### Vordergrund am Limit", "### Fortgesetzt und abgebrochen"] {
+            assert!(note.contains(open), "{open} missing in {note}");
+        }
+        for settled in ["### Fertig", "### Gestoppt", "### Vordergrund fertig", "### Vom Nutzer abgebrochen", "### Zitiert die Marke"] {
+            assert!(!note.contains(settled), "{settled} in {note}");
+        }
+    }
+
+    #[test]
+    fn leaves_the_agent_section_out_when_nothing_was_cut() {
+        let note = compose(&[message(Role::User, "Bau den Kalender")], &facts());
+        assert!(!note.contains("Unterbrochene Agents"));
+    }
+
+    #[test]
+    fn drops_the_agents_of_an_earlier_move_since_they_ran_again() {
+        let earlier = format!(
+            "{NOTE_MARKER} Weiter.\n\n## Unterbrochene Agents\nStarte sie neu.\n\n### Alt (general-purpose)\nAuftrag Alt\n\n## Arbeitsstand\nOrdner: C:/work\n\n---\n"
+        );
+        let first = ChatMessage {
+            uuid: "u1".into(),
+            role: Role::User,
+            at: None,
+            blocks: vec![Block::Text { text: earlier }, Block::Text { text: "weiter".into() }],
+            usage: None,
+            is_mid_turn: false,
+        };
+        let note = compose(&[first], &facts());
+        assert!(note.contains("## Frühere Übergabe\nWeiter.\n\n## Arbeitsstand\nOrdner: C:/work\n"), "{note}");
+        assert!(!note.contains("Auftrag Alt"), "{note}");
     }
 
     #[test]

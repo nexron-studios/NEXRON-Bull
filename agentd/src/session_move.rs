@@ -60,6 +60,6 @@ fn note_for(transcript: &Path, from: &Path, to: &Path, cwd: Option<&Path>) -> Re
     }
     let label = |dir: &Path| catalog::account_of(Some(dir.to_path_buf())).1.unwrap_or_else(|| dir.display().to_string());
     let cwd = cwd.map(Path::to_path_buf).or_else(|| handoff::last_cwd(&text)).unwrap_or_default();
-    let facts = Facts { from: label(from), to: label(to), transcript: transcript.to_path_buf(), cwd };
+    let facts = Facts { from: label(from), to: label(to), transcript: transcript.to_path_buf(), cwd, settled_tasks: handoff::settled_tasks(&text) };
     Ok(Some(handoff::compose(&messages, &facts)))
 }

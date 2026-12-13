@@ -1,0 +1,62 @@
+name: CI
+# PRs test the branch; the run on main tests what actually landed after the squash merge.
+# The release workflows build the apps on a tag; this one only checks.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Cancels outdated PR runs; runs on main never share a group, so none of them is cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            bridge/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm test
+      - name: Bridge tests
+        run: |
+          npm ci --prefix bridge
+          npm run test:bridge
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Layout at every width (Playwright)
+        # Before the design gate: its preview stays up on 4173, where Playwright starts its own.
+        run: npm run test:e2e
+      - name: Design gate (Impeccable)
+        run: |
+          npx vite preview --port 4173 --strictPort &
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://localhost:4173 >/dev/null
+          node .github/design-gate.mjs src http://localhost:4173/
+
+  agentd:
+    # Not Linux yet: there 7 tests in tests/server.rs get no event from `agentd connect` within
+    # 10 s (13.12.2026, cause open). On Windows the whole suite passes.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agentd
+      - run: npm run test:rust
+        # The runner's TEMP is the 8.3 name `RUNNER~1`, git answers with the long one, and the
+        # worktree tests compare both as paths.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

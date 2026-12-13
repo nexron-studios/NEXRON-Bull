@@ -31,3 +31,7 @@ docs/design/out/
 
 # playwright-cli writes page snapshots into the working directory
 .playwright-cli/
+
+# Playwright (`npm run test:e2e`)
+test-results/
+playwright-report/

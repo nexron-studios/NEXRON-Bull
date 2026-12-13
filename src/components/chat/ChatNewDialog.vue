@@ -304,7 +304,7 @@ watch([offeredProfiles, folders], fillDefaults)
               <p v-if="modeHint" class="text-meta text-muted-foreground">{{ modeHint }}</p>
             </div>
           </div>
-          <Button type="submit" class="self-end" :disabled="!canStart">
+          <Button type="submit" class="self-end pointer-coarse:h-11" :disabled="!canStart">
             <Play class="size-4" aria-hidden="true" />
             {{ t('chat.start') }}
           </Button>

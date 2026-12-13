@@ -30,6 +30,10 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify(message) })
   }
 
+  close() {
+    this.drop(1006)
+  }
+
   drop(code: number) {
     this.readyState = 3
     this.onclose?.({ code })
@@ -168,6 +172,62 @@ describe('bridgeService', () => {
     ;(FakeSocket.last as FakeSocket).drop(1006)
 
     expect([service.state.status, service.state.isSigningIn]).toEqual(['offline', true])
+  })
+
+  it('should say the bridge is out of reach once it stayed silent for 5 s', async () => {
+    const service = await loadService()
+    service.start()
+
+    await vi.advanceTimersByTimeAsync(4999)
+    const isEarly = service.state.isUnreachable
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect([isEarly, service.state.isUnreachable]).toEqual([false, true])
+  })
+
+  it('should take the notice back as soon as the bridge lets it in', async () => {
+    const service = await loadService()
+    service.start()
+    await vi.advanceTimersByTimeAsync(5000)
+    const socket = FakeSocket.last as FakeSocket
+
+    socket.open()
+    socket.receive({ type: 'ready', host: 'nexron-server', machines: [] })
+
+    expect(service.state.isUnreachable).toBe(false)
+  })
+
+  it('should not raise the notice for a dropped socket that is back at once', async () => {
+    const { service, socket } = await signedIn()
+
+    socket.drop(1006)
+    await vi.advanceTimersByTimeAsync(1000)
+    const next = FakeSocket.last as FakeSocket
+    next.open()
+    next.receive({ type: 'ready', host: 'nexron-server', machines: [] })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(service.state.isUnreachable).toBe(false)
+  })
+
+  it('should try again at once on retry instead of waiting out the backoff', async () => {
+    const { service, socket } = await signedIn()
+    socket.drop(1006)
+
+    service.retry()
+
+    expect([service.state.status, FakeSocket.last]).toEqual(['connecting', expect.any(FakeSocket)])
+    expect(FakeSocket.last).not.toBe(socket)
+  })
+
+  it('should give up an attempt that hangs for 10 s and count it as offline', async () => {
+    const service = await loadService()
+    service.start()
+    const hanging = FakeSocket.last as FakeSocket
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect([hanging.readyState, service.state.status]).toEqual([3, 'offline'])
   })
 
   it('should leave out a message it does not know instead of failing', async () => {

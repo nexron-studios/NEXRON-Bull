@@ -313,6 +313,33 @@ html.dark {
   box-shadow: 0 0 10px color-mix(in oklab, var(--brand) 45%, transparent);
 }
 
+/* Touch: a control smaller than 44 px gets an invisible hit area of at least 44 px around its
+   centre (interaction-a11y.md, "Hit targets and touch"), so the look stays and a finger still
+   lands. `::before`, because the tab trigger draws its underline with `::after`. The control
+   brings `relative` itself, as a class, so an `absolute` passed in still wins. */
+@utility touch-hit {
+  @media (pointer: coarse) {
+    &::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 100%;
+      height: 100%;
+      min-width: --spacing(11);
+      min-height: --spacing(11);
+      translate: -50% -50%;
+    }
+    /* In a row the later control paints over the earlier one, area and all. It grows only away
+       from its direct neighbour, so a tap on a control's own box reaches that control and only the
+       gap is shared. A tight column still shares edges; none in Bull is that tight. */
+    :where(.touch-hit) + &::before {
+      left: 0;
+      translate: 0 -50%;
+    }
+  }
+}
+
 @utility scrollbar-none {
   scrollbar-width: none;
 }

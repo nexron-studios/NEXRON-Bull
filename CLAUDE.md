@@ -158,6 +158,11 @@ in `tauri.conf.json`.
   Claude's answers, sources and terminal output point anywhere, so no fixed list fits; the
   opener only hands them to the system browser or mail app. Other schemes (`file:`, custom
   protocols) stay blocked.
+- Bull's decoration stays as a deliberate exception to `frontend/anti-slop.md` (Jonas,
+  13.12.2026, each one decided on its own): the Clawd empty state (blue glow, dot raster, prompt
+  line, looping GIF), the light from above in the chat background, the glow of the cards and the
+  sheen on the effort badge. They are Bull's character; a detector finding against them is
+  ignored with this line as reason.
 
 ## Brand
 

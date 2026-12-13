@@ -451,7 +451,7 @@ const keepFieldFocus = (event: MouseEvent) => {
               v-if="isWorking"
               variant="outline"
               size="icon"
-              class="shrink-0 rounded-full"
+              class="shrink-0 rounded-full pointer-coarse:size-11"
               :label="t('chat.stop')"
               @click="emit('interrupt')"
             >
@@ -462,7 +462,7 @@ const keepFieldFocus = (event: MouseEvent) => {
               type="submit"
               variant="default"
               size="icon"
-              class="shrink-0 rounded-full"
+              class="shrink-0 rounded-full pointer-coarse:size-11"
               :label="t('chat.send')"
               :disabled="!canSend"
               :aria-busy="isReading"

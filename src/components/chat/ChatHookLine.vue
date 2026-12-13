@@ -36,10 +36,7 @@ const isAlarm = computed(() => outcome !== 'output')
 </script>
 
 <template>
-  <div
-    class="flex w-full flex-col gap-1 border-l-2 py-1 pl-3"
-    :class="isAlarm ? 'border-critical' : 'border-border'"
-  >
+  <div class="flex w-full flex-col gap-1 border-l-2 border-border py-1 pl-3">
     <button
       type="button"
       class="flex w-full min-w-0 items-center gap-2 rounded-sm text-left text-small outline-none focus-visible:ring-2 focus-visible:ring-ring"

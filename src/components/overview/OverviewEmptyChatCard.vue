@@ -19,7 +19,7 @@ const { labelOf: machineLabelOf } = useMachineLabel()
 const hint = computed(() =>
   machineLabelOf(tab.machine)
     ? t('chat.clawd_hint', { machine: machineLabelOf(tab.machine), folder: folderNameOf(tab.cwd) })
-    : t('chat.clawd_hint_here', { folder: folderNameOf(tab.cwd) })
+    : folderNameOf(tab.cwd)
 )
 </script>
 

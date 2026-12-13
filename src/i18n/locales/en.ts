@@ -18,6 +18,7 @@ export default {
     token_rejected:
       'The bridge does not know this token. Make a new one on the server and enter it here.',
     unreachable: 'The bridge does not answer right now. Bull keeps trying.',
+    retry: 'Try again',
     connect: 'Connect'
   },
   chat_search: {
@@ -257,8 +258,7 @@ export default {
       'The history of this session did not arrive. The session itself is not lost.',
     history_retry: 'Load again',
     clawd_title: 'Clawd is waiting for the first prompt',
-    clawd_hint: '{machine} · {folder}. Type, send, done.',
-    clawd_hint_here: '{folder}. Type, send, done.',
+    clawd_hint: '{machine} · {folder}',
     suggestions: {
       label: 'Ideas to start with',
       fix_tests: {
@@ -451,7 +451,7 @@ export default {
       running: {
         title: 'Nothing is running',
         hint: 'Press {key} to start a new session.',
-        hint_phone: 'Tap + at the top to start a new session.'
+        hint_phone: 'Tap + at the bottom right to start a new session.'
       },
       done: {
         title: 'Nothing finished yet',

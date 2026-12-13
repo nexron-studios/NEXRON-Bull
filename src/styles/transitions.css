@@ -8,6 +8,25 @@
   opacity: 0;
 }
 
+/* Mask reveal (motion.md, "Character"): folded text the user opened unrolls from the row it hangs
+   under and rolls back up in half the time. Reduced motion keeps only opacity transitions, so
+   the clip changes at once there. */
+.mask-reveal-enter-active {
+  transition: clip-path 250ms var(--ease-out-soft);
+}
+.mask-reveal-leave-active {
+  transition: clip-path 120ms var(--ease-out-soft);
+}
+.mask-reveal-enter-from,
+.mask-reveal-leave-to {
+  clip-path: inset(0 0 100% 0);
+}
+/* `none` does not interpolate with an inset, so the open end is named. */
+.mask-reveal-enter-to,
+.mask-reveal-leave-from {
+  clip-path: inset(0);
+}
+
 /* Thinking bar quips (Figma "41") and the account of a session row: the old text slips up and
    out fast, the new one rises in. */
 .quip-leave-active {

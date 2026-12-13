@@ -55,7 +55,8 @@ const {
   isRanked,
   machine,
   machineLabel,
-  isWide = false
+  isWide = false,
+  hasFab = false
 } = defineProps<{
   groups: SessionGroupEntry[]
   query: string
@@ -70,6 +71,8 @@ const {
   machine: Machine
   machineLabel: string
   isWide?: boolean
+  /** A floating button covers the bottom right: the last row must scroll clear of it */
+  hasFab?: boolean
 }>()
 const emit = defineEmits<{
   open: [row: SessionRowItem]
@@ -184,7 +187,8 @@ watch(
          the sections' offset parent, which tells the stuck heading. -->
     <div
       ref="scroller"
-      class="relative flex min-h-0 flex-1 scroll-pt-10 flex-col overflow-y-auto px-2 pb-3"
+      class="relative flex min-h-0 flex-1 scroll-pt-10 flex-col overflow-y-auto px-2"
+      :class="hasFab ? 'pb-20' : 'pb-3'"
     >
       <SessionListSkeleton v-if="!hasRows && isPending" />
       <!-- The state that goes (the groups after the last chat closed, the empty state once one

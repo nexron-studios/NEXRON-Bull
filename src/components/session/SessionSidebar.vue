@@ -79,12 +79,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="@container flex h-full min-h-0 flex-col gap-3 bg-background">
+  <div class="@container relative flex h-full min-h-0 flex-col gap-3 bg-background">
     <SessionPhoneHeader
       v-if="isPhone"
       v-model:search-open="isSearchOpen"
       v-model:query="query"
-      @new="emit('new')"
       @close-search="toggleSearch"
     />
     <div v-else class="flex h-12 shrink-0 items-center gap-2 pr-2 pl-4">
@@ -206,6 +205,7 @@ onMounted(() => {
           :machine
           :machine-label="machineLabel"
           :is-wide
+          :has-fab="isPhone"
           @open="open"
           @new="emit('new')"
           @reset-search="resetSearch"
@@ -217,5 +217,17 @@ onMounted(() => {
     <UpdateSidebarCard v-if="!isPhone && isDesktopApp()" />
     <StaleAgentdCard v-if="!isPhone && isDesktopApp()" />
     <SessionQuotaFooter v-if="!isPhone" />
+    <!-- The phone's main action sits in the thumb zone above the bottom bar (Fitts). Searching
+         hides it: the keyboard is up then and the field has the screen. -->
+    <Transition name="fade">
+      <NchIconButton
+        v-if="isPhone && !isSearchOpen"
+        :label="t('sidebar.new_session')"
+        class="motion-press absolute right-4 bottom-4 mr-[env(safe-area-inset-right)] size-14 rounded-full bg-brand-strong text-brand-foreground shadow-(--shadow-lift) hover:bg-brand-strong-hover hover:text-brand-foreground"
+        @click="emit('new')"
+      >
+        <Plus class="size-6" aria-hidden="true" />
+      </NchIconButton>
+    </Transition>
   </div>
 </template>

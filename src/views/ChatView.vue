@@ -365,7 +365,7 @@ watch(
           <NchClawdEmpty :title="t('chat.empty_title')" :hint="t('chat.empty_hint')">
             <Button @click="openNew">
               <Plus class="size-4" aria-hidden="true" />
-              {{ t('chat.new_chat') }}
+              {{ t('sidebar.new_session') }}
             </Button>
           </NchClawdEmpty>
         </main>

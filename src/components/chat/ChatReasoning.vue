@@ -50,13 +50,15 @@ const hasText = computed(() => !!text.trim())
       <Brain class="size-4 shrink-0" aria-hidden="true" />
       <NchShimmerText :text="label" :is-active="isStreaming" />
     </p>
-    <p
-      v-if="hasText"
-      v-show="isOpen"
-      :id="bodyId"
-      class="border-l-2 border-border pl-3 text-small break-words whitespace-pre-wrap text-muted-foreground"
-    >
-      {{ text }}
-    </p>
+    <Transition name="mask-reveal">
+      <p
+        v-if="hasText"
+        v-show="isOpen"
+        :id="bodyId"
+        class="border-l-2 border-border pl-3 text-small break-words whitespace-pre-wrap text-muted-foreground"
+      >
+        {{ text }}
+      </p>
+    </Transition>
   </div>
 </template>

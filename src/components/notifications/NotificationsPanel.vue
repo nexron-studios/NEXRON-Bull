@@ -105,7 +105,11 @@ const openSettings = () => openSystemNotificationSettings().catch(handleError)
         />
       </div>
 
-      <div class="flex flex-col gap-0.5 rounded-md bg-muted/60 px-2 py-1.5">
+      <!-- Concentric with the settings card around it: its radius-xl minus p-2 and the 1 px
+           border (design-tokens.md). The popover's smaller corner stays above it. -->
+      <div
+        class="flex flex-col gap-0.5 rounded-[calc(var(--radius-xl)-9px)] bg-muted/60 px-2 py-1.5"
+      >
         <div class="flex items-center gap-2">
           <CircleCheck
             v-if="permission === 'granted'"

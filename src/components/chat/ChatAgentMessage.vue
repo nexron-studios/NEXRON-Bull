@@ -40,12 +40,14 @@ const label = computed(() => {
         aria-hidden="true"
       />
     </button>
-    <div
-      v-show="isOpen"
-      :id="bodyId"
-      class="max-w-[72ch] border-l-2 border-border pl-3 text-small text-muted-foreground"
-    >
-      <ChatMarkdown :text />
-    </div>
+    <Transition name="mask-reveal">
+      <div
+        v-show="isOpen"
+        :id="bodyId"
+        class="max-w-[72ch] border-l-2 border-border pl-3 text-small text-muted-foreground"
+      >
+        <ChatMarkdown :text />
+      </div>
+    </Transition>
   </div>
 </template>

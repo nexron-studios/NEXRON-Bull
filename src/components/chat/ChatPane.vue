@@ -137,7 +137,7 @@ useOlderHistory(
 const emptyHint = computed(() =>
   machineLabelOf(tab.machine)
     ? t('chat.clawd_hint', { machine: machineLabelOf(tab.machine), folder: folderNameOf(tab.cwd) })
-    : t('chat.clawd_hint_here', { folder: folderNameOf(tab.cwd) })
+    : folderNameOf(tab.cwd)
 )
 
 const approvalKind = computed(() => (ask.value ? approvalKindOf(ask.value) : null))

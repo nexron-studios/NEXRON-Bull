@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ChevronLeft, Plus, Search } from '@lucide/vue'
+import { ChevronLeft, Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import BrandBullLogo from '@/components/brand/BrandBullLogo.vue'
 import NchIconButton from '@/components/common/NchIconButton.vue'
 import SessionSearchField from '@/components/session/SessionSearchField.vue'
 
-// Top bar of the phone home screen (Figma "M01"/"M02"): bull and wordmark, search, new session.
-// Searching swaps the whole bar for the field, with a way back.
-const emit = defineEmits<{ new: []; closeSearch: [] }>()
+// Top bar of the phone home screen (Figma "M01"/"M02"): bull and wordmark, search. New session
+// sits at the bottom in the thumb zone (SessionSidebar). Searching swaps the whole bar for the
+// field, with a way back.
+const emit = defineEmits<{ closeSearch: [] }>()
 
 const isSearchOpen = defineModel<boolean>('searchOpen', { required: true })
 const query = defineModel<string>('query', { required: true })
@@ -36,13 +37,6 @@ const { t } = useI18n()
       </span>
       <NchIconButton :label="t('sidebar.search')" class="size-11" @click="isSearchOpen = true">
         <Search class="size-5" aria-hidden="true" />
-      </NchIconButton>
-      <NchIconButton
-        :label="t('sidebar.new_session')"
-        class="size-10 bg-brand-strong text-brand-foreground hover:bg-brand-strong-hover hover:text-brand-foreground"
-        @click="emit('new')"
-      >
-        <Plus class="size-5" aria-hidden="true" />
       </NchIconButton>
     </template>
   </div>

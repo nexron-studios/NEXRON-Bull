@@ -69,14 +69,16 @@ const needsToken = computed(() => {
       <BridgeTokenScreen v-if="needsToken" />
       <template v-else>
         <RouterView />
-        <Transition
-          enter-active-class="transition-[transform,opacity] duration-200 ease-out-soft"
-          enter-from-class="-translate-y-2 opacity-0"
-          leave-active-class="transition-opacity duration-100 ease-out-soft"
-          leave-to-class="opacity-0"
-        >
-          <BridgeUnreachableNotice v-if="bridgeService.state.isUnreachable" />
-        </Transition>
+        <div v-if="!isDesktopApp()" role="status">
+          <Transition
+            enter-active-class="transition-[transform,opacity] duration-200 ease-out-soft"
+            enter-from-class="-translate-y-2 opacity-0"
+            leave-active-class="transition-opacity duration-100 ease-out-soft"
+            leave-to-class="opacity-0"
+          >
+            <BridgeUnreachableNotice v-if="bridgeService.state.isUnreachable" />
+          </Transition>
+        </div>
       </template>
     </div>
     <Toaster />

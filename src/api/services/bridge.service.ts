@@ -164,6 +164,7 @@ const connect = () => {
   if (socket) return
   const token = localStorage.getItem(TOKEN_KEY)
   if (!token) {
+    clearUnreachable()
     status.value = status.value === 'rejected' ? 'rejected' : 'needs_token'
     return
   }
@@ -186,14 +187,20 @@ const whenReady = (): Promise<void> =>
   isReady() ? Promise.resolve() : new Promise((resolve) => readyWaiters.push(resolve))
 
 const retryNow = () => {
-  if (status.value !== 'offline') return
   retryDelay = RETRY_FIRST_MS
+  // An attempt still connecting can hang until the browser gives up on a host that drops packets;
+  // nothing went out on it yet (requests wait for 'ready'), so it is dropped without a word.
+  if (socket && status.value === 'connecting') {
+    socket.onclose = null
+    socket.close()
+    socket = null
+  }
   connect()
 }
 
 // A phone suspends the page; once it is back the socket should not wait out the backoff.
 const reconnectNow = () => {
-  if (document.visibilityState === 'visible') retryNow()
+  if (document.visibilityState === 'visible' && status.value === 'offline') retryNow()
 }
 
 export const bridgeService = {

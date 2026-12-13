@@ -219,15 +219,20 @@ onMounted(() => {
     <SessionQuotaFooter v-if="!isPhone" />
     <!-- The phone's main action sits in the thumb zone above the bottom bar (Fitts). Searching
          hides it: the keyboard is up then and the field has the screen. -->
+    <!-- The wrapper is the Transition's element: the button's root is the renderless tooltip. -->
     <Transition name="fade">
-      <NchIconButton
+      <div
         v-if="isPhone && !isSearchOpen"
-        :label="t('sidebar.new_session')"
-        class="motion-press absolute right-4 bottom-4 mr-[env(safe-area-inset-right)] size-14 rounded-full bg-brand-strong text-brand-foreground shadow-(--shadow-lift) hover:bg-brand-strong-hover hover:text-brand-foreground"
-        @click="emit('new')"
+        class="absolute right-4 bottom-4 mr-[env(safe-area-inset-right)]"
       >
-        <Plus class="size-6" aria-hidden="true" />
-      </NchIconButton>
+        <NchIconButton
+          :label="t('sidebar.new_session')"
+          class="motion-press size-14 rounded-full bg-brand-strong text-brand-foreground shadow-(--shadow-lift) hover:bg-brand-strong-hover hover:text-brand-foreground"
+          @click="emit('new')"
+        >
+          <Plus class="size-6" aria-hidden="true" />
+        </NchIconButton>
+      </div>
     </Transition>
   </div>
 </template>

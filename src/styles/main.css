@@ -330,6 +330,12 @@ html.dark {
       min-height: --spacing(11);
       translate: -50% -50%;
     }
+    /* A later sibling paints over an earlier one, area and all. It grows only away from it, so a
+       tap on a control's own box always reaches that control and only the gap is shared. */
+    :where(.touch-hit) ~ &::before {
+      left: 0;
+      translate: 0 -50%;
+    }
   }
 }
 

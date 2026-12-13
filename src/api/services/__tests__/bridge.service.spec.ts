@@ -30,6 +30,10 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify(message) })
   }
 
+  close() {
+    this.readyState = 3
+  }
+
   drop(code: number) {
     this.readyState = 3
     this.onclose?.({ code })
@@ -214,6 +218,20 @@ describe('bridgeService', () => {
 
     expect([service.state.status, FakeSocket.last]).toEqual(['connecting', expect.any(FakeSocket)])
     expect(FakeSocket.last).not.toBe(socket)
+  })
+
+  it('should give up an attempt that hangs and open a new one on retry', async () => {
+    const service = await loadService()
+    service.start()
+    const hanging = FakeSocket.last as FakeSocket
+
+    service.retry()
+
+    expect([hanging.readyState, FakeSocket.last === hanging, service.state.status]).toEqual([
+      3,
+      false,
+      'connecting'
+    ])
   })
 
   it('should leave out a message it does not know instead of failing', async () => {

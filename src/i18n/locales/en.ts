@@ -1557,6 +1557,12 @@ export default {
     },
     drawer_tab: '{shell} {number}'
   },
+  remote_control: {
+    off: 'Control from your phone: continue in the Claude app',
+    connecting: 'Connecting to the Claude app…',
+    on: 'Controllable from the Claude app. Click to end',
+    failed: 'Could not switch Remote Control'
+  },
   rewind: {
     open: 'Rewind (Esc Esc)',
     title: 'Rewind',

@@ -1587,6 +1587,12 @@ export default {
     },
     drawer_tab: '{shell} {number}'
   },
+  remote_control: {
+    off: 'Am Handy steuern: in der Claude-App fortsetzen',
+    connecting: 'Verbindet mit der Claude-App …',
+    on: 'In der Claude-App steuerbar. Klicken zum Beenden',
+    failed: 'Remote Control ließ sich nicht umschalten'
+  },
   rewind: {
     open: 'Zurückspulen (Esc Esc)',
     title: 'Zurückspulen',

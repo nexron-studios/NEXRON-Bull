@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { FolderOpen, GitBranch, History, Monitor, Search } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import ChatRemoteToggle from '@/components/chat/ChatRemoteToggle.vue'
 import ChatWorktreeMenu from '@/components/chat/ChatWorktreeMenu.vue'
 import NchIconButton from '@/components/common/NchIconButton.vue'
 import SessionActionsMenu from '@/components/session/SessionActionsMenu.vue'
@@ -116,6 +117,7 @@ const worktree = computed(() => {
       >
         <History class="size-4" aria-hidden="true" />
       </NchIconButton>
+      <ChatRemoteToggle :tab />
       <SessionActionsMenu :target size="icon-sm" trigger-class="shrink-0" />
     </div>
   </nav>

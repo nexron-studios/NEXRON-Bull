@@ -1561,7 +1561,8 @@ export default {
     off: 'Control from your phone: continue in the Claude app',
     connecting: 'Connecting to the Claude app…',
     on: 'Controllable from the Claude app. Click to end',
-    failed: 'Could not switch Remote Control'
+    failed: 'Could not switch Remote Control',
+    rejoin_failed: 'Claude restarted and Remote Control is off now'
   },
   rewind: {
     open: 'Rewind (Esc Esc)',

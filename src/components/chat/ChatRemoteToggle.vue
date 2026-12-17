@@ -36,7 +36,7 @@ const handleToggle = async () => {
     class="shrink-0"
     :class="{ 'bg-accent text-foreground': state === 'on' }"
     :aria-pressed="state !== 'off'"
-    :disabled="isUnavailable"
+    :disabled="isUnavailable || remote.isPending(tab.id)"
     @click="handleToggle"
   >
     <LoaderCircle

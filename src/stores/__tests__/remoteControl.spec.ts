@@ -65,28 +65,46 @@ describe('useRemoteControlStore', () => {
 
     const toggled = remote.toggle('t1')
     expect(remote.stateOf('t1')).toBe('connecting')
-    await toggled
     emit(bridgeState('ready'))
     expect(remote.stateOf('t1')).toBe('connecting')
+    await toggled
     emit(bridgeState('connected'))
 
     expect(controlRequests()).toEqual([{ subtype: 'remote_control', enabled: true }])
     expect(remote.stateOf('t1')).toBe('on')
   })
 
-  it('turns it off with a second toggle', async () => {
+  it('is on once Claude answers, even when no bridge state follows', async () => {
     ask.mockResolvedValue({ type: 'control_result', tab: 't1', response: {} })
     const remote = useRemoteControlStore()
-    await remote.toggle('t1')
-    emit(bridgeState('connected'))
 
     await remote.toggle('t1')
 
-    expect(controlRequests()[1]).toEqual({ subtype: 'remote_control', enabled: false })
+    expect(remote.stateOf('t1')).toBe('on')
+  })
+
+  it('turns it off with a second toggle and ignores a click while a request runs', async () => {
+    let answer = (_: unknown) => {}
+    ask.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const remote = useRemoteControlStore()
+
+    const first = remote.toggle('t1')
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1))
+    await remote.toggle('t1')
+    answer({ type: 'control_result', tab: 't1', response: {} })
+    await first
+    ask.mockResolvedValue({ type: 'control_result', tab: 't1', response: null })
+    await remote.toggle('t1')
+    emit(bridgeState('off'))
+
+    expect(controlRequests()).toEqual([
+      { subtype: 'remote_control', enabled: true },
+      { subtype: 'remote_control', enabled: false }
+    ])
     expect(remote.stateOf('t1')).toBe('off')
   })
 
-  it('goes back to off when Claude refuses', async () => {
+  it('keeps the state it had when Claude refuses', async () => {
     ask.mockRejectedValue(new Error('Remote Control is not enabled for this account'))
     const remote = useRemoteControlStore()
 
@@ -95,17 +113,33 @@ describe('useRemoteControlStore', () => {
     expect(remote.stateOf('t1')).toBe('off')
   })
 
-  it('is off once the tab’s Claude exits or the bridge reports an unknown state', async () => {
+  it('shows the state agentd replays to an app that attaches', () => {
+    const remote = useRemoteControlStore()
+
+    emit(bridgeState('connected'))
+
+    expect(remote.stateOf('t1')).toBe('on')
+  })
+
+  it('joins again when Bull restarts the tab’s Claude', async () => {
     ask.mockResolvedValue({ type: 'control_result', tab: 't1', response: {} })
     const remote = useRemoteControlStore()
     await remote.toggle('t1')
-    emit(bridgeState('connected'))
 
     emit({ type: 'exited', tab: 't1', code: 0 })
     expect(remote.stateOf('t1')).toBe('off')
+    emit({
+      type: 'started',
+      id: null,
+      tab: 't1',
+      session_id: 's1',
+      working: false,
+      profile: null,
+      account: 'office',
+      cwd: '/work'
+    } as AgentdEvent)
 
-    emit(bridgeState('connected'))
-    emit(bridgeState('failed'))
-    expect(remote.stateOf('t1')).toBe('off')
+    await vi.waitFor(() => expect(remote.stateOf('t1')).toBe('on'))
+    expect(controlRequests()).toHaveLength(2)
   })
 })

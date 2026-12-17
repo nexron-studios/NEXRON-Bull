@@ -89,6 +89,12 @@ fn main() {
             // Like a plan without auto mode, which refuses to switch to it.
             Some("control_request") if message["request"]["mode"] == "refuse" => say(json!({ "type": "control_response",
                 "response": { "subtype": "error", "request_id": message["request_id"], "error": "mode refused" } })),
+            // Like Claude Code 2.1.348: the bridge reports its state around the answer.
+            Some("control_request") if message["request"]["subtype"] == "remote_control" && message["request"]["enabled"] == true => {
+                say(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": message["request_id"],
+                    "response": { "session_url": "https://claude.ai/code/session_fake" } } }));
+                say(json!({ "type": "system", "subtype": "bridge_state", "state": "connected" }));
+            }
             // `initialize` lists the commands, like the real one.
             Some("control_request") => say(match message["request"]["subtype"].as_str() {
                 Some("initialize") => json!({ "type": "control_response", "response": { "subtype": "success",

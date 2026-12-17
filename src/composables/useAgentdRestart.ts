@@ -6,6 +6,7 @@ import { machineService } from '@/api/services/machine.service'
 import { useStaleAgentd } from '@/composables/useStaleAgentd'
 import { useChatStore } from '@/stores/chat'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
+import { useRemoteControlStore } from '@/stores/remoteControl'
 import { isRestartable } from '@/utils/agentdRestart'
 import type { ChatTabState } from '@/utils/chatTab'
 
@@ -31,6 +32,7 @@ export const useAgentdRestart = () => {
   const { isStale } = useStaleAgentd()
   const chat = useChatStore()
   const held = useHeldPromptsStore()
+  const remote = useRemoteControlStore()
   const queryClient = useQueryClient()
 
   let isRestarting = false
@@ -39,7 +41,8 @@ export const useAgentdRestart = () => {
   const isQuietTab = (tab: ChatTabState) =>
     isRestartable(tab, {
       hasHeld: held.heldOf(tab.id).length > 0,
-      hasQueued: chat.hasQueued(tab.id)
+      hasQueued: chat.hasQueued(tab.id),
+      isRemote: remote.stateOf(tab.id) !== 'off'
     })
   const isQuiet = computed(() => localTabs.value.every(isQuietTab))
   const quietSince = ref<number | null>(isQuiet.value ? Date.now() - QUIET_MS : null)

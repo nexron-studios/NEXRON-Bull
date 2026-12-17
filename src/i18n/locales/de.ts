@@ -1591,7 +1591,8 @@ export default {
     off: 'Am Handy steuern: in der Claude-App fortsetzen',
     connecting: 'Verbindet mit der Claude-App …',
     on: 'In der Claude-App steuerbar. Klicken zum Beenden',
-    failed: 'Remote Control ließ sich nicht umschalten'
+    failed: 'Remote Control ließ sich nicht umschalten',
+    rejoin_failed: 'Claude wurde neu gestartet, Remote Control ist jetzt aus'
   },
   rewind: {
     open: 'Zurückspulen (Esc Esc)',

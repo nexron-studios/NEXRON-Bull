@@ -872,6 +872,35 @@ fn tells_an_app_that_attaches_which_background_tasks_still_run() {
 }
 
 #[test]
+fn tells_an_app_that_attaches_whether_remote_control_is_on() {
+    let cwd = temp_dir("remote-cwd");
+    let mut agentd = Agentd::spawn();
+    let start = json!({ "op": "start", "tab": "t73", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null });
+    let is_bridge_state = |e: &Value| claude_event(e, "system").is_some_and(|s| s["subtype"] == "bridge_state");
+    agentd.send(start.clone());
+    agentd.expect(|e| e["type"] == "started" && e["tab"] == "t73");
+    agentd.send(json!({ "id": 1, "op": "control", "tab": "t73", "request": { "subtype": "remote_control", "enabled": true } }));
+    // Claude's live `connected` and the answer come on different threads, in either order.
+    let until_answer = agentd.expect_within(WAIT, |e| e["type"] == "control_result" && e["id"] == 1);
+    if !until_answer.iter().any(is_bridge_state) {
+        agentd.expect(is_bridge_state);
+    }
+
+    agentd.send(start.clone());
+    let while_on = agentd.expect(is_bridge_state);
+    agentd.send(json!({ "id": 2, "op": "control", "tab": "t73", "request": { "subtype": "remote_control", "enabled": false } }));
+    let turned_off = agentd.expect(is_bridge_state);
+    agentd.send(start);
+    agentd.send(json!({ "id": 3, "op": "tabs" }));
+    let after_off = agentd.expect_within(WAIT, |e| e["type"] == "tabs");
+
+    assert_eq!(while_on["event"]["state"], "connected");
+    assert_eq!(turned_off["event"]["state"], "off");
+    assert!(!after_off.iter().any(is_bridge_state), "replayed after off: {after_off:?}");
+    agentd.send(json!({ "op": "stop", "tab": "t73" }));
+}
+
+#[test]
 fn ends_a_stopped_claude_that_a_background_shell_keeps_alive() {
     let cwd = temp_dir("linger-cwd");
     let mut agentd = Agentd::spawn();

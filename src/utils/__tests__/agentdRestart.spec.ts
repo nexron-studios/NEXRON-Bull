@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isRestartable } from '../agentdRestart'
 import { newTab, type ChatTabState } from '../chatTab'
 
-const NO_HOLDS = { hasHeld: false, hasQueued: false }
+const NO_HOLDS = { hasHeld: false, hasQueued: false, isRemote: false }
 
 const tab = (fields: Partial<ChatTabState> = {}): ChatTabState => ({
   ...newTab({
@@ -46,8 +46,12 @@ describe('isRestartable', () => {
   })
 
   it('should refuse an idle chat with a prompt held or waiting for it', () => {
-    expect(isRestartable(tab(), { hasHeld: true, hasQueued: false })).toBe(false)
-    expect(isRestartable(tab(), { hasHeld: false, hasQueued: true })).toBe(false)
+    expect(isRestartable(tab(), { ...NO_HOLDS, hasHeld: true })).toBe(false)
+    expect(isRestartable(tab(), { ...NO_HOLDS, hasQueued: true })).toBe(false)
+  })
+
+  it('should refuse an idle chat the phone steers', () => {
+    expect(isRestartable(tab(), { ...NO_HOLDS, isRemote: true })).toBe(false)
   })
 
   it('should refuse a chat that is moving to another account', () => {

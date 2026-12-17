@@ -28,6 +28,9 @@ pub(crate) struct Replayable {
     /// Claude's last `background_tasks_changed`: Claude sends it only on a change, and without it
     /// the app would not know which shells or agents of a finished chat still run.
     background_tasks: Option<Value>,
+    /// Claude's last `bridge_state` while Remote Control is on: an app that attaches would show it
+    /// off otherwise, and a click there would turn it on again instead of ending it.
+    pub(crate) bridge_state: Option<Value>,
 }
 
 impl Replayable {
@@ -39,6 +42,7 @@ impl Replayable {
             Some("result") => self.asks.clear(),
             Some("control_request") if event["request"]["subtype"] == "can_use_tool" => self.asks.push(event.clone()),
             Some("system") if event["subtype"] == "background_tasks_changed" => self.background_tasks = Some(event.clone()),
+            Some("system") if event["subtype"] == "bridge_state" => self.bridge_state = Some(event.clone()),
             _ => {}
         }
     }
@@ -103,6 +107,9 @@ impl<W: Write + Send + 'static> Daemon<W> {
         }
         self.replay_asks(tab, &replayable.asks);
         if let Some(event) = replayable.background_tasks.clone() {
+            self.emit(&Event::Claude { tab: tab.clone(), event });
+        }
+        if let Some(event) = replayable.bridge_state.clone() {
             self.emit(&Event::Claude { tab: tab.clone(), event });
         }
         if limit != LimitState::None {

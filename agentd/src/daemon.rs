@@ -608,6 +608,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     fn control_for_app(self: &Arc<Self>, id: Option<u64>, tab: String, request: Value) -> Result<(), DaemonError> {
         let request_id = self.next_request_id();
         let subtype = request["subtype"].as_str().unwrap_or("control").to_string();
+        let is_remote_off = subtype == "remote_control" && request["enabled"] == false;
         let (answer, answered) = mpsc::channel();
         // Registered before writing: Claude may answer before `write` returns.
         self.controls().insert(request_id.clone(), PendingControl { tab: tab.clone(), answer });
@@ -618,7 +619,12 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let daemon = Arc::clone(self);
         thread::spawn(move || {
             let event = match answered.recv_timeout(CONTROL_WAIT) {
-                Ok(response) => control_event(id, tab, response),
+                Ok(response) => {
+                    if is_remote_off && response["subtype"] == "success" {
+                        daemon.end_remote_control(&tab);
+                    }
+                    control_event(id, tab, response)
+                }
                 Err(RecvTimeoutError::Timeout) => {
                     daemon.controls().remove(&request_id);
                     Event::Error { id, tab: None, message: format!("Claude in tab {tab} did not answer {subtype} in time") }
@@ -631,6 +637,16 @@ impl<W: Write + Send + 'static> Daemon<W> {
             daemon.emit(&event);
         });
         Ok(())
+    }
+
+    /// Claude reports no `bridge_state` once Remote Control is off: every app hears it from here,
+    /// and an app that attaches later is not told it is still on.
+    fn end_remote_control(&self, tab: &str) {
+        if let Some(replayable) = self.replayable_of(tab) {
+            attach::locked(&replayable).bridge_state = None;
+        }
+        let event = json!({ "type": "system", "subtype": "bridge_state", "state": "off" });
+        self.emit(&Event::Claude { tab: tab.to_string(), event });
     }
 
     /// The waiter of a control response the app asked for; other responses go to the app as they are.

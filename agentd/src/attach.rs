@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::catalog;
 use crate::limit_flow::now_ms;
@@ -28,6 +28,9 @@ pub(crate) struct Replayable {
     /// Claude's last `background_tasks_changed`: Claude sends it only on a change, and without it
     /// the app would not know which shells or agents of a finished chat still run.
     background_tasks: Option<Value>,
+    /// Claude's last `bridge_state` while Remote Control is on: an app that attaches would show it
+    /// off otherwise, and a click there would turn it on again instead of ending it.
+    pub(crate) bridge_state: Option<Value>,
 }
 
 impl Replayable {
@@ -39,6 +42,7 @@ impl Replayable {
             Some("result") => self.asks.clear(),
             Some("control_request") if event["request"]["subtype"] == "can_use_tool" => self.asks.push(event.clone()),
             Some("system") if event["subtype"] == "background_tasks_changed" => self.background_tasks = Some(event.clone()),
+            Some("system") if event["subtype"] == "bridge_state" => self.bridge_state = Some(event.clone()),
             _ => {}
         }
     }
@@ -105,6 +109,9 @@ impl<W: Write + Send + 'static> Daemon<W> {
         if let Some(event) = replayable.background_tasks.clone() {
             self.emit(&Event::Claude { tab: tab.clone(), event });
         }
+        // Always, `off` included: an app that missed the `off` while it was away would show it on.
+        let bridge_state = replayable.bridge_state.clone().unwrap_or_else(|| json!({ "type": "system", "subtype": "bridge_state", "state": "off" }));
+        self.emit(&Event::Claude { tab: tab.clone(), event: bridge_state });
         if limit != LimitState::None {
             self.emit(&Event::Limit { tab: tab.clone(), state: limit });
         }

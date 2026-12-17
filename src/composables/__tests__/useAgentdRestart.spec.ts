@@ -23,7 +23,7 @@ vi.mock('@/composables/useStaleAgentd', () => ({ useStaleAgentd: () => ({ isStal
 vi.mock('@/api/services/machine.service', () => ({ machineService: { restartLocalAgentd } }))
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/services/agentd.service')>()),
-  agentdService: { ask }
+  agentdService: { ask, onEvent: () => () => {} }
 }))
 
 /** Past the quiet minute and the next check after it. */

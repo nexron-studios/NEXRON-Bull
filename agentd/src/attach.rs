@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::catalog;
 use crate::limit_flow::now_ms;
@@ -109,9 +109,9 @@ impl<W: Write + Send + 'static> Daemon<W> {
         if let Some(event) = replayable.background_tasks.clone() {
             self.emit(&Event::Claude { tab: tab.clone(), event });
         }
-        if let Some(event) = replayable.bridge_state.clone() {
-            self.emit(&Event::Claude { tab: tab.clone(), event });
-        }
+        // Always, `off` included: an app that missed the `off` while it was away would show it on.
+        let bridge_state = replayable.bridge_state.clone().unwrap_or_else(|| json!({ "type": "system", "subtype": "bridge_state", "state": "off" }));
+        self.emit(&Event::Claude { tab: tab.clone(), event: bridge_state });
         if limit != LimitState::None {
             self.emit(&Event::Limit { tab: tab.clone(), state: limit });
         }

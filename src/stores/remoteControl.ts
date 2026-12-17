@@ -1,10 +1,14 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
+import { promiseTimeout } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import { agentdService } from '@/api/services/agentd.service'
 import i18n from '@/i18n'
 import { useChatStore } from '@/stores/chat'
 import { remoteStateOfEvent, type RemoteState } from '@/utils/remoteControl'
+
+/** How long turning it on waits for an ended tab's Claude to start. */
+const START_TIMEOUT_MS = 60 * 1000
 
 /**
  * Remote Control per tab, as Claude Code's `/remote-control`: the tab's Claude joins claude.ai,
@@ -19,6 +23,8 @@ export const useRemoteControlStore = defineStore('remoteControl', () => {
   const pending = ref<ReadonlySet<string>>(new Set())
   /** Tabs the user turned it on for; their next Claude joins again. */
   const wanted = new Set<string>()
+  /** Tabs whose Claude reported its bridge since the last request went out. */
+  const reported = new Set<string>()
 
   const stateOf = (tabId: string): RemoteState => states.value[tabId] ?? 'off'
   const isPending = (tabId: string) => pending.value.has(tabId)
@@ -34,16 +40,25 @@ export const useRemoteControlStore = defineStore('remoteControl', () => {
     pending.value = next
   }
 
-  const ask = async (tabId: string, isOn: boolean) => {
+  const startedWithin = (tabId: string) =>
+    Promise.race([
+      useChatStore().ensureStarted(tabId),
+      promiseTimeout(START_TIMEOUT_MS).then(() => {
+        throw new Error(i18n.global.t('remote_control.start_timeout'))
+      })
+    ])
+
+  /** `isRunning`: Claude has just started, so there is nothing to wait for. */
+  const ask = async (tabId: string, isOn: boolean, isRunning = false) => {
     const before = stateOf(tabId)
     setPending(tabId, true)
     setState(tabId, isOn ? 'connecting' : 'off')
+    reported.delete(tabId)
     try {
-      const chat = useChatStore()
-      if (isOn) await chat.ensureStarted(tabId)
-      await chat.askClaude(tabId, { subtype: 'remote_control', enabled: isOn })
-      // A session exists once Claude answers; its `connected` may follow, or never come at all.
-      if (isOn && stateOf(tabId) === 'connecting') setState(tabId, 'on')
+      if (isOn && !isRunning) await startedWithin(tabId)
+      await useChatStore().askClaude(tabId, { subtype: 'remote_control', enabled: isOn })
+      // A session exists once Claude answers; an older Claude may never report its bridge.
+      if (isOn && !reported.has(tabId)) setState(tabId, 'on')
     } catch (error) {
       setState(tabId, before)
       throw error
@@ -67,7 +82,7 @@ export const useRemoteControlStore = defineStore('remoteControl', () => {
   }
 
   const rejoin = (tabId: string) =>
-    ask(tabId, true).catch((error: unknown) => {
+    ask(tabId, true, true).catch((error: unknown) => {
       wanted.delete(tabId)
       toast.error(i18n.global.t('remote_control.rejoin_failed'), {
         description: error instanceof Error ? error.message : String(error)
@@ -85,6 +100,7 @@ export const useRemoteControlStore = defineStore('remoteControl', () => {
     const state = remoteStateOfEvent(event.event)
     // A late report of Claude's while it is being turned off must not light the switch again.
     if (!state || (isPending(event.tab) && state !== 'off' && stateOf(event.tab) === 'off')) return
+    reported.add(event.tab)
     if (state === 'off') wanted.delete(event.tab)
     else wanted.add(event.tab)
     setState(event.tab, state)

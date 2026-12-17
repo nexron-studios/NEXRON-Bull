@@ -1562,7 +1562,8 @@ export default {
     connecting: 'Connecting to the Claude app…',
     on: 'Controllable from the Claude app. Click to end',
     failed: 'Could not switch Remote Control',
-    rejoin_failed: 'Claude restarted and Remote Control is off now'
+    rejoin_failed: 'Claude restarted and Remote Control is off now',
+    start_timeout: 'Claude did not start in time'
   },
   rewind: {
     open: 'Rewind (Esc Esc)',

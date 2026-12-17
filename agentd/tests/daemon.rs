@@ -896,7 +896,8 @@ fn tells_an_app_that_attaches_whether_remote_control_is_on() {
 
     assert_eq!(while_on["event"]["state"], "connected");
     assert_eq!(turned_off["event"]["state"], "off");
-    assert!(!after_off.iter().any(is_bridge_state), "replayed after off: {after_off:?}");
+    let replayed_states: Vec<_> = after_off.iter().filter(|e| is_bridge_state(e)).map(|e| &e["event"]["state"]).collect();
+    assert_eq!(replayed_states, [&json!("off")]);
     agentd.send(json!({ "op": "stop", "tab": "t73" }));
 }
 

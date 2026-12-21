@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use crate::claude;
 use crate::daemon::Daemon;
 use crate::protocol::Event;
 use crate::titles;
@@ -17,6 +18,7 @@ use crate::titles;
 pub(crate) struct TitleRequest {
     session_id: String,
     profile: Option<PathBuf>,
+    cwd: PathBuf,
     text: String,
 }
 
@@ -27,12 +29,13 @@ impl<W: Write + Send + 'static> Daemon<W> {
     pub(crate) fn retitle(self: &Arc<Self>, tab: &str, content: &[Value]) {
         let Some(text) = titles::request_text(content) else { return };
         // Mid `/clear` the session id is still the old chat's; its title must not change.
-        let Some(Some((session_id, profile))) = self.with_session(tab, |session| {
-            (!session.is_clearing()).then(|| (session.session_id.clone(), session.params.profile.clone()))
+        let Some(Some((session_id, profile, cwd))) = self.with_session(tab, |session| {
+            (!session.is_clearing())
+                .then(|| (session.session_id.clone(), session.params.profile.clone(), session.params.cwd.clone()))
         }) else {
             return;
         };
-        let request = TitleRequest { session_id, profile, text };
+        let request = TitleRequest { session_id, profile, cwd, text };
         {
             let mut waiting = self.title_waiting();
             if let Some(slot) = waiting.get_mut(tab) {
@@ -66,7 +69,22 @@ impl<W: Write + Send + 'static> Daemon<W> {
             return;
         }
         self.titles.set(&request.session_id, &title, now_ms());
+        self.rename(tab, request, &title);
         self.emit(&Event::Title { tab: tab.to_string(), session_id: request.session_id.clone(), title });
+    }
+
+    /// Claude keeps the name it started with (`claude::chat_name`) until told otherwise; the
+    /// Claude app shows it for Remote Control. `host`: a rename the user made, like `--name`.
+    fn rename(&self, tab: &str, request: &TitleRequest, title: &str) {
+        let is_same_session = self.with_session(tab, |session| session.session_id == request.session_id);
+        if is_same_session != Some(true) {
+            return;
+        }
+        let name = claude::chat_name(&request.cwd, &request.session_id, Some(title));
+        let rename = json!({ "subtype": "rename_session", "title": name, "source": "host" });
+        if let Err(err) = self.control(tab, rename) {
+            eprintln!("agentd: chat not renamed: {err}");
+        }
     }
 
     /// The title of a running tab, sent again to an app that attaches.

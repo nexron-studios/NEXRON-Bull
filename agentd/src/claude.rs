@@ -97,7 +97,8 @@ pub fn generation_of(program: &Path) -> Generation {
     generation
 }
 
-pub fn args(params: &StartParams, session_id: &str, generation: Generation) -> Vec<String> {
+/// `title`: the chat's title so far, for its name (`chat_name`).
+pub fn args(params: &StartParams, session_id: &str, generation: Generation, title: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio",
@@ -119,7 +120,7 @@ pub fn args(params: &StartParams, session_id: &str, generation: Generation) -> V
     // a `/rename` from the terminal: one name everywhere (22.11.2026). 2.1.326 is the
     // oldest seen with `--name`, so it rides on the hook-events generation.
     if generation >= Generation::HookEvents {
-        args.extend(["--name".into(), chat_name(&params.cwd, session_id)]);
+        args.extend(["--name".into(), chat_name(&params.cwd, session_id, title)]);
     }
     if let Some(model) = &params.model {
         args.extend(["--model".into(), model.clone()]);
@@ -133,20 +134,26 @@ pub fn args(params: &StartParams, session_id: &str, generation: Generation) -> V
     args
 }
 
-/// The fixed name of a chat, folder plus the start of its session id (`nexron-chat-1a87`), as the
-/// Agent Dashboard and other sessions see it. The app shows the same (`chatNameOf` in
-/// `src/utils/sessionList.ts`); the last folder of a Windows or POSIX path, like Claude takes it.
-pub fn chat_name(cwd: &Path, session_id: &str) -> String {
+/// The name of a chat in Claude Code, and so in the Agent Dashboard and in the Claude app under
+/// Remote Control: its title plus the start of its session id (`Kalender-Ansicht · 1a87`), before
+/// the first title its folder instead (`nexron-chat-1a87`, as `chatNameOf` in
+/// `src/utils/sessionList.ts`). The id part stays, so a chat is found by it everywhere; "me-2f33"
+/// alone read as noise on the phone (21.12.2026). The last folder of a Windows or POSIX path, like
+/// Claude takes it.
+pub fn chat_name(cwd: &Path, session_id: &str, title: Option<&str>) -> String {
+    let id: String = session_id.chars().take(CHAT_NAME_ID_LENGTH).collect();
+    if let Some(title) = title {
+        return format!("{title} · {id}");
+    }
     let cwd = cwd.to_string_lossy();
     let folder = cwd.split(['\\', '/']).filter(|part| !part.is_empty()).last().unwrap_or(&cwd);
-    let id: String = session_id.chars().take(CHAT_NAME_ID_LENGTH).collect();
     format!("{folder}-{id}")
 }
 
-pub fn command(program: &Path, params: &StartParams, session_id: &str, generation: Generation) -> Command {
+pub fn command(program: &Path, params: &StartParams, session_id: &str, generation: Generation, title: Option<&str>) -> Command {
     let mut command = Command::new(program);
     command
-        .args(args(params, session_id, generation))
+        .args(args(params, session_id, generation, title))
         .current_dir(&params.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -229,7 +236,7 @@ mod tests {
 
     #[test]
     fn new_session_gets_the_chosen_id_and_stdio_permissions() {
-        let args = args(&params(None), "abc", Generation::HookEvents);
+        let args = args(&params(None), "abc", Generation::HookEvents, None);
         assert_eq!(args.join(" "), "-p --input-format stream-json --output-format stream-json --verbose \
             --include-partial-messages --replay-user-messages --permission-prompt-tool stdio \
             --thinking-display summarized --include-hook-events --session-id abc --name .-abc --model haiku");
@@ -238,31 +245,40 @@ mod tests {
     #[test]
     fn a_chat_is_named_after_its_folder_and_session_id() {
         let id = "1a875471-77b0-4d2e-9a41-0c5be1f0d6a2";
-        assert_eq!(chat_name(Path::new(r"C:\me\dev\projects\nexron-chat\"), id), "nexron-chat-1a87");
-        assert_eq!(chat_name(Path::new(r"C:\me"), id), "me-1a87");
-        assert_eq!(chat_name(Path::new("/home/alex/reels"), id), "reels-1a87");
+        assert_eq!(chat_name(Path::new(r"C:\me\dev\projects\nexron-chat\"), id, None),"nexron-chat-1a87");
+        assert_eq!(chat_name(Path::new(r"C:\me"), id, None), "me-1a87");
+        assert_eq!(chat_name(Path::new("/home/alex/reels"), id, None), "reels-1a87");
+    }
+
+    #[test]
+    fn a_titled_chat_is_named_after_its_title_and_session_id() {
+        let id = "1a875471-77b0-4d2e-9a41-0c5be1f0d6a2";
+        assert_eq!(chat_name(Path::new(r"C:\me"), id, Some("PETG-CF erkennen")), "PETG-CF erkennen · 1a87");
+        let start = StartParams { cwd: PathBuf::from(r"C:\me"), ..params(Some(id)) };
+        let args = args(&start, id, Generation::HookEvents, Some("Kalender"));
+        assert!(args.windows(2).any(|pair| pair == ["--name", "Kalender · 1a87"]));
     }
 
     #[test]
     fn a_resumed_chat_keeps_the_name_of_its_session() {
         let start = StartParams { cwd: PathBuf::from(r"C:\me"), ..params(Some("1a875471-77b0")) };
-        let args = args(&start, "1a875471-77b0", Generation::HookEvents);
+        let args = args(&start, "1a875471-77b0", Generation::HookEvents, None);
         assert!(args.windows(2).any(|pair| pair == ["--name", "me-1a87"]));
     }
 
     #[test]
     fn a_chosen_effort_goes_on_the_command_line() {
         let start = StartParams { effort: Some("max".into()), ..params(None) };
-        let args = args(&start, "abc", Generation::Older);
+        let args = args(&start, "abc", Generation::Older, None);
         assert!(args.windows(2).any(|pair| pair == ["--effort", "max"]));
     }
 
     #[test]
     fn older_claude_starts_without_the_newer_flags() {
-        let args = args(&params(None), "abc", Generation::Older);
+        let args = args(&params(None), "abc", Generation::Older, None);
         assert!(!args.contains(&"--thinking-display".to_string()));
         assert!(!args.contains(&"--include-hook-events".to_string()));
-        let thinking_only = super::args(&params(None), "abc", Generation::ThinkingDisplay);
+        let thinking_only = super::args(&params(None), "abc", Generation::ThinkingDisplay, None);
         assert!(thinking_only.contains(&"--thinking-display".to_string()));
         assert!(!thinking_only.contains(&"--include-hook-events".to_string()));
         assert!(!thinking_only.contains(&"--name".to_string()));
@@ -282,7 +298,7 @@ mod tests {
 
     #[test]
     fn resume_replaces_the_session_id() {
-        let args = args(&params(Some("old")), "ignored", Generation::HookEvents);
+        let args = args(&params(Some("old")), "ignored", Generation::HookEvents, None);
         assert!(args.windows(2).any(|pair| pair == ["--resume", "old"]));
         assert!(!args.contains(&"--session-id".to_string()));
     }
@@ -292,7 +308,7 @@ mod tests {
         let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
         let mut start = params(None);
         start.profile = Some(PathBuf::from(home).join(".claude"));
-        let command = command(Path::new("claude"), &start, "abc", Generation::Older);
+        let command = command(Path::new("claude"), &start, "abc", Generation::Older, None);
         assert!(!command.get_envs().any(|(key, value)| key == CONFIG_DIR_VAR && value.is_some()));
     }
 
@@ -300,7 +316,7 @@ mod tests {
     fn command_sets_profile_and_drops_parent_claude_vars() {
         env::set_var("CLAUDE_CODE_SESSION_ID", "parent");
         env::set_var("HERDR_PANE_ID", "w2:pE");
-        let command = command(Path::new("claude"), &params(None), "abc", Generation::Older);
+        let command = command(Path::new("claude"), &params(None), "abc", Generation::Older, None);
         let envs: Vec<_> = command.get_envs().collect();
         assert!(envs.contains(&("CLAUDE_CODE_SESSION_ID".as_ref(), None)));
         assert!(envs.contains(&("HERDR_PANE_ID".as_ref(), None)));
@@ -313,7 +329,7 @@ mod tests {
     fn only_a_copy_runs_without_the_autoupdater() {
         let has_updater_off = |command: &Command| command.get_envs().any(|(key, _)| key == AUTOUPDATER_OFF_VAR);
         let copy = paths::home().unwrap().join(paths::APP_FOLDER).join(claude_copy::COPIES_FOLDER).join("2.1.329").join("claude.exe");
-        assert!(has_updater_off(&command(&copy, &params(None), "abc", Generation::Older)));
-        assert!(!has_updater_off(&command(Path::new("claude"), &params(None), "abc", Generation::Older)));
+        assert!(has_updater_off(&command(&copy, &params(None), "abc", Generation::Older, None)));
+        assert!(!has_updater_off(&command(Path::new("claude"), &params(None), "abc", Generation::Older, None)));
     }
 }

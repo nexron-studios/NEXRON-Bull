@@ -100,6 +100,15 @@ const imagesAsLinks = (md: InstanceType<typeof MarkdownIt>) => {
   }
 }
 
+// Tables get a frame like the code blocks (main.css, `.md-table`) that scrolls sideways on its
+// own, so a wide table never pushes the chat wider than the screen.
+const framedTables = (md: InstanceType<typeof MarkdownIt>) => {
+  md.renderer.rules.table_open = (tokens, index, options, _env, self) =>
+    `<div class="md-table">${self.renderToken(tokens, index, options)}`
+  md.renderer.rules.table_close = (tokens, index, options, _env, self) =>
+    `${self.renderToken(tokens, index, options)}</div>`
+}
+
 // A type, not an interface: markdown-it's `Env` wants an index signature, which only a type alias meets.
 type MarkdownEnv = { pathSystem?: SystemName | null }
 
@@ -140,6 +149,7 @@ export const markdown = new MarkdownIt({
   .use(previewLinks)
   .use(pathButtons)
   .use(imagesAsLinks)
+  .use(framedTables)
 
 // One line of Claude's words outside the chat (a step of its plan, an "Offen" point in the panel):
 // bold, code and links, without the chat's plugins, whose buttons only the chat pane answers.

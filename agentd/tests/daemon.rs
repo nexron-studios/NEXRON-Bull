@@ -826,6 +826,25 @@ fn a_moved_chat_keeps_the_mode_model_and_effort_it_was_switched_to() {
 }
 
 #[test]
+fn renames_a_running_chat_after_its_title() {
+    let home = temp_dir("rename-home");
+    let cwd = temp_dir("rename-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    let start = json!({ "op": "start", "tab": "t2", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null });
+    agentd.send(start);
+    let session_id = agentd.expect(|e| e["type"] == "started")["session_id"].as_str().unwrap_or_default().to_string();
+    let id = &session_id[..4];
+
+    agentd.send(json!({ "op": "send", "tab": "t2", "content": [{ "type": "text", "text": "please name me" }] }));
+    // The fake Claude answers a control request with the request itself.
+    let renamed = agentd.expect(|e| e["type"] == "claude" && e["event"]["response"]["response"]["subtype"] == "rename_session");
+
+    assert_eq!(renamed["event"]["response"]["response"]["title"], format!("Titled after (none) · {id}"));
+    agentd.send(json!({ "op": "stop", "tab": "t2" }));
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[test]
 fn names_a_chat_after_each_message_and_tells_an_app_that_attaches() {
     let home = temp_dir("titles-home");
     let cwd = temp_dir("titles-cwd");

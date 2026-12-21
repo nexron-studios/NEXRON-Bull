@@ -441,7 +441,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let handoff = handoff_store::load(&session_id).map_or(handoff::Phase::None, handoff::Phase::Note);
         let program = claude::find_claude()?;
         let generation = claude::generation_of(&program);
-        let mut child = claude::command(&program, &params, &session_id, generation).spawn()?;
+        let title = self.titles.get(&session_id);
+        let mut child = claude::command(&program, &params, &session_id, generation, title.as_deref()).spawn()?;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let tab = params.tab.clone();
         let (profile, account) = catalog::account_of(params.profile.clone());
@@ -592,7 +593,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.moving.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn control(&self, tab: &str, request: Value) -> Result<(), DaemonError> {
+    pub(crate) fn control(&self, tab: &str, request: Value) -> Result<(), DaemonError> {
         self.write_control(tab, &self.next_request_id(), request)
     }
 

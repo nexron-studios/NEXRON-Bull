@@ -97,8 +97,9 @@ export const startOfDay = (now: number): number => new Date(now).setHours(0, 0, 
 const CHAT_NAME_ID_LENGTH = 4
 
 /**
- * The fixed name of a chat (`nexron-chat-1a87`): agentd starts Claude with it (`chat_name` in
- * `agentd/src/claude.rs`), so the Agent Dashboard and other sessions call the chat the same.
+ * The fixed name of a chat (`nexron-chat-1a87`): agentd starts Claude with it until the chat has a
+ * title, then with `<title> · 1a87` (`chat_name` in `agentd/src/claude.rs`). The id part matches,
+ * so the Agent Dashboard, other sessions and the Claude app point at the same chat.
  */
 export const chatNameOf = (cwd: string, sessionId: string): string =>
   `${folderNameOf(cwd)}${chatNameSuffixOf(sessionId)}`

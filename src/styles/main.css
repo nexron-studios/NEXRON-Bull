@@ -160,6 +160,45 @@ html.dark {
   background: transparent;
   font-size: var(--text-small);
 }
+/* Tables, also from markdown-it: a frame like the code blocks, rows apart by hairlines only, the
+   header in the code head's muted voice. The first column usually names the row, so it is set off
+   by weight. */
+.md-table {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.md-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-small);
+  line-height: var(--text-small--line-height);
+  font-variant-numeric: tabular-nums;
+}
+.md-table th {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: bottom;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.md-table td {
+  padding: 0.625rem 0.75rem;
+  vertical-align: top;
+}
+.md-table tbody tr + tr td {
+  border-top: 1px solid var(--border);
+}
+.md-table td:first-child {
+  font-weight: 500;
+}
+.md-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
+}
+
 .hljs-keyword,
 .hljs-built_in,
 .hljs-selector-tag,

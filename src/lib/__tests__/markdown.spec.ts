@@ -77,6 +77,12 @@ describe('renderSegments', () => {
 })
 
 describe('markdown', () => {
+  it('should wrap a table in its own scrolling frame', () => {
+    const html = markdown.render('| A | B |\n| - | - |\n| 1 | 2 |')
+    expect(html.startsWith('<div class="md-table"><table>')).toBe(true)
+    expect(html.trimEnd().endsWith('</table>\n</div>')).toBe(true)
+  })
+
   it('should turn task list markers into read-only checkboxes', () => {
     expect(markdown.render('- [x] Build\n- [ ] Merge')).toBe(
       '<ul>\n' +

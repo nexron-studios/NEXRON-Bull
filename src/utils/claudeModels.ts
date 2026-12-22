@@ -1,5 +1,6 @@
 import type { ClaudeModelProps } from '@/types/agentd.type'
 import { modelList } from '@/utils/chatTab'
+import { modelKeyOf } from '@/utils/sessionSettings'
 
 /** Until a Claude has listed its models (or with an agentd too old to pass them on). */
 export const FALLBACK_MODELS: readonly ClaudeModelProps[] = modelList.map((value) => ({
@@ -8,10 +9,6 @@ export const FALLBACK_MODELS: readonly ClaudeModelProps[] = modelList.map((value
   display_name: value[0].toUpperCase() + value.slice(1),
   is_overflow: false
 }))
-
-/** `claude-opus-5-5-20261001` and `claude-opus-5-5[1m]` → `claude-opus-5-5`. */
-const modelKeyOf = (model: string): string =>
-  model.replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '')
 
 /**
  * The entry a chat runs with: the one whose value it chose, else the first that stands for the
@@ -26,7 +23,8 @@ export const pickedModelOf = (
   const exact = models.find((model) => model.value === chosen)
   if (exact) return exact.value
   const key = modelKeyOf(chosen)
-  return models.find((model) => model.resolved_model === key)?.value ?? null
+  const pinned = models.find((model) => model.value === key)
+  return pinned?.value ?? models.find((model) => model.resolved_model === key)?.value ?? null
 }
 
 /** An alias such as `opus` follows new releases; a full name pins a version. */

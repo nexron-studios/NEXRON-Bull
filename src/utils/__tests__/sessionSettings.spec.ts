@@ -151,6 +151,7 @@ describe('modelInUseOf', () => {
   it("should name Claude's answer while it is the chosen family, else the choice", () => {
     expect(modelInUseOf('opus', 'claude-opus-5-5')).toBe('claude-opus-5-5')
     expect(modelInUseOf('sonnet', 'claude-opus-5-5')).toBe('sonnet')
+    expect(modelInUseOf('claude-opus-4-8', 'claude-opus-5-5')).toBe('claude-opus-4-8')
     expect(modelInUseOf(null, 'claude-opus-5-5')).toBe('claude-opus-5-5')
     expect(modelInUseOf(null, null)).toBe(null)
   })

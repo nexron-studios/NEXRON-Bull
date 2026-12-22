@@ -14,7 +14,7 @@ import { modelLabelOf, tokenCountFormatterOf } from '@/utils/turnStats'
 // on a row of the same height, so the card does not grow once the answer arrives.
 const { tabId, model } = defineProps<{
   tabId: string
-  /** The tab's model alias (`opus`); `null` keeps the profile's default */
+  /** The tab's model: an alias (`opus`) or a version; `null` keeps the profile's default */
   model: string | null
 }>()
 
@@ -29,7 +29,7 @@ const fillClass = computed(() => METER_LEVEL_CLASS[contextLevelOf(percent.value)
 
 <template>
   <div class="mt-2 flex h-5 items-center gap-2.5 text-small text-muted-foreground">
-    <span v-if="!context && model">{{ t(`chat.models.${model}`) }}</span>
+    <span v-if="!context && model">{{ modelLabelOf(model) }}</span>
     <template v-if="context">
       <span class="shrink-0">{{ modelLabelOf(context.model) }}</span>
       <span class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-input" aria-hidden="true">

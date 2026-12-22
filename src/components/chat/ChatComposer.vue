@@ -25,7 +25,6 @@ import { useDraftStore } from '@/stores/drafts'
 import { useChatStore } from '@/stores/chat'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { useShellRunsStore } from '@/stores/shellRuns'
-import { useClaudeModelsStore } from '@/stores/claudeModels'
 import { useSlashCommandsStore } from '@/stores/slashCommands'
 import { prependLine } from '@/utils/attachments'
 import { quoteOf } from '@/utils/callouts'
@@ -81,8 +80,6 @@ const held = useHeldPromptsStore()
 const chat = useChatStore()
 const shell = useShellRunsStore()
 const slashCommands = useSlashCommandsStore()
-// Listens from the composer on, like the slash commands: the list comes once, when Claude starts.
-useClaudeModelsStore()
 const focusField = () => field.value?.focus()
 const setCaret = (at: number) => void field.value?.setCaret(at)
 const menu = useComposerMenu({

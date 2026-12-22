@@ -154,6 +154,9 @@ interface QueuedPrompt {
 export const useChatStore = defineStore(
   'chat',
   () => {
+    // Listens from the start: agentd sends the models once per start and attach, often before
+    // any composer exists (the app opening on the overview).
+    useClaudeModelsStore()
     // The tabs of the last run; only those Claude had started can reopen.
     const saved = useSavedTabsStore()
     const tabs = ref<ChatTabState[]>(saved.tabs.filter((tab) => tab.sessionId).map(newTab))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { ChevronRight } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import ChatEffortSteps from '@/components/chat/ChatEffortSteps.vue'
@@ -24,13 +24,13 @@ const { t } = useI18n()
 const chatSettings = useChatSettingsStore()
 const claudeModels = useClaudeModelsStore()
 const isPhone = useIsPhone()
+const moreId = useId()
 
 const models = computed(() => claudeModels.modelsOf(tab.id))
 const mainModels = computed(() => models.value.filter((model) => !model.is_overflow))
 const moreModels = computed(() => models.value.filter((model) => model.is_overflow))
 const picked = computed(() => pickedModelOf(models.value, settings.model))
-// Open from the start when the chat already runs on an older version, so its mark is in view.
-const isMoreOpen = ref(moreModels.value.some((model) => model.value === picked.value))
+const isMoreOpen = ref(false)
 const effortOptions = computed(() =>
   effortList.map((value) => ({ value, label: t(`composer.efforts.${value}`) }))
 )
@@ -49,6 +49,14 @@ const effort = computed<Effort | ''>({
     if (value) void chatSettings.setEffort(tab.id, value)
   }
 })
+// Opens once the chat turns out to run on an older version, also when the list arrives late.
+watch(
+  () => moreModels.value.some((model) => model.value === picked.value),
+  (isPickedHidden) => {
+    if (isPickedHidden) isMoreOpen.value = true
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -70,7 +78,7 @@ const effort = computed<Effort | ''>({
       <button
         type="button"
         :aria-expanded="isMoreOpen"
-        aria-controls="chat-more-models"
+        :aria-controls="moreId"
         class="flex min-h-9 touch-manipulation items-center gap-2.5 rounded-md px-2.5 text-left text-meta font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         @click="isMoreOpen = !isMoreOpen"
       >
@@ -82,7 +90,7 @@ const effort = computed<Effort | ''>({
         {{ t('composer.more_models') }}
       </button>
       <Transition name="row-grow">
-        <div v-if="isMoreOpen" id="chat-more-models">
+        <div v-if="isMoreOpen" :id="moreId">
           <div role="group" :aria-label="t('composer.more_models')" class="flex flex-col">
             <ChatModelOption
               v-for="model in moreModels"

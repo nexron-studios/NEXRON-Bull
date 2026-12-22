@@ -26,6 +26,11 @@ describe('pickedModelOf', () => {
     expect(pickedModelOf([model('opus', 'claude-opus-5-5')], 'claude-opus-5-5[1m]')).toBe('opus')
   })
 
+  it('should prefer the pinned entry over an alias that stands for the same version', () => {
+    const models = [model('opus', 'claude-opus-5-5'), model('claude-opus-5-5', 'claude-opus-5-5')]
+    expect(pickedModelOf(models, 'claude-opus-5-5[1m]')).toBe('claude-opus-5-5')
+  })
+
   it('should pick nothing without a choice or a match', () => {
     expect(pickedModelOf(MODELS, null)).toBeNull()
     expect(pickedModelOf(MODELS, 'claude-sonnet-5-5')).toBeNull()

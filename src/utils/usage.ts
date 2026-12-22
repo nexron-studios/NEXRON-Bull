@@ -11,7 +11,7 @@ export type UsageRange = (typeof usageRangeList)[number]
 export const DEFAULT_USAGE_RANGE: UsageRange = 14
 
 /** The families the chart and table show as their own series; `other` folds into the total. */
-export const shownFamilyList = ['opus', 'sonnet', 'haiku'] as const
+export const shownFamilyList = ['opus', 'sonnet', 'haiku', 'fable'] as const
 export type ShownFamily = (typeof shownFamilyList)[number]
 
 export type TokensByFamily = Record<ModelFamily, number>
@@ -21,6 +21,7 @@ export const SERIES_BG_CLASS: Record<ModelFamily, string> = {
   opus: 'bg-series-opus',
   sonnet: 'bg-series-sonnet',
   haiku: 'bg-series-haiku',
+  fable: 'bg-series-fable',
   other: 'bg-series-other'
 }
 
@@ -73,7 +74,7 @@ export const parseUsageRange = (value: unknown): UsageRange => {
 export const totalOf = (tokens: TokenCounts): number =>
   tokens.input + tokens.output + tokens.cache_read + tokens.cache_write
 
-const emptyFamilies = (): TokensByFamily => ({ opus: 0, sonnet: 0, haiku: 0, other: 0 })
+const emptyFamilies = (): TokensByFamily => ({ opus: 0, sonnet: 0, haiku: 0, fable: 0, other: 0 })
 
 const twoDigits = (value: number) => String(value).padStart(2, '0')
 

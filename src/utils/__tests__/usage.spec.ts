@@ -75,11 +75,19 @@ describe('tokensPerDay', () => {
   it('should sum every machine per day and model and keep empty days', () => {
     const days = tokensPerDay(usage, ['2026-11-13', '2026-11-14', '2026-11-15'])
     expect(days).toEqual([
-      { day: '2026-11-13', byFamily: { opus: 0, sonnet: 0, haiku: 0, other: 0 }, total: 0 },
-      { day: '2026-11-14', byFamily: { opus: 100, sonnet: 0, haiku: 0, other: 0 }, total: 100 },
+      {
+        day: '2026-11-13',
+        byFamily: { opus: 0, sonnet: 0, haiku: 0, fable: 0, other: 0 },
+        total: 0
+      },
+      {
+        day: '2026-11-14',
+        byFamily: { opus: 100, sonnet: 0, haiku: 0, fable: 0, other: 0 },
+        total: 100
+      },
       {
         day: '2026-11-15',
-        byFamily: { opus: 200, sonnet: 500, haiku: 50, other: 0 },
+        byFamily: { opus: 200, sonnet: 500, haiku: 50, fable: 0, other: 0 },
         total: 750
       }
     ])
@@ -127,13 +135,29 @@ describe('projectShares', () => {
 describe('tokensPerMachine', () => {
   it('should sum each machine by model', () => {
     expect(tokensPerMachine(usage)).toEqual([
-      { machine: null, byFamily: { opus: 300, sonnet: 0, haiku: 50, other: 0 }, total: 350 },
+      {
+        machine: null,
+        byFamily: { opus: 300, sonnet: 0, haiku: 50, fable: 0, other: 0 },
+        total: 350
+      },
       {
         machine: 'nexron-server',
-        byFamily: { opus: 0, sonnet: 500, haiku: 0, other: 0 },
+        byFamily: { opus: 0, sonnet: 500, haiku: 0, fable: 0, other: 0 },
         total: 500
       }
     ])
+  })
+  it('should count Fable as its own series, not as other', () => {
+    const fable = [
+      { machine: null, rows: [row('2026-11-15', 'fable', 'C:\dev', 89)], tools: [], sessions: [] }
+    ]
+    expect(tokensPerMachine(fable)[0]?.byFamily).toEqual({
+      opus: 0,
+      sonnet: 0,
+      haiku: 0,
+      fable: 100,
+      other: 0
+    })
   })
 })
 

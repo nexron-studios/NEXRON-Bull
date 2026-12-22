@@ -850,7 +850,7 @@ export default {
     by_machine: 'Nach Rechner und Modell',
     machine: 'Rechner',
     total: 'Gesamt',
-    models: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', other: 'Andere' },
+    models: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', other: 'Andere' },
     loading: 'Nutzung wird geladen',
     empty_title: 'Noch keine Nutzung',
     empty_hint: 'In diesem Zeitraum hat Claude auf keinem Rechner gearbeitet.',

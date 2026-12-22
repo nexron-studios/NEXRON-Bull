@@ -132,6 +132,7 @@ export const modelFamilyOf = (model: string): ModelFamily => {
   if (name.includes('opus')) return 'opus'
   if (name.includes('sonnet')) return 'sonnet'
   if (name.includes('haiku')) return 'haiku'
+  if (name.includes('fable')) return 'fable'
   return 'other'
 }
 

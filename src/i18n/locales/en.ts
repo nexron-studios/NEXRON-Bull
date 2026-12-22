@@ -833,7 +833,7 @@ export default {
     by_machine: 'By machine and model',
     machine: 'Machine',
     total: 'Total',
-    models: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', other: 'Other' },
+    models: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable', other: 'Other' },
     loading: 'Loading usage',
     empty_title: 'No usage yet',
     empty_hint: 'Claude did not work on any machine in this range.',

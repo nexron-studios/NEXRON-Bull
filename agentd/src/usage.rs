@@ -38,13 +38,14 @@ pub enum Family {
     Opus,
     Sonnet,
     Haiku,
+    Fable,
     Other,
 }
 
 impl Family {
     fn of(model: &str) -> Self {
         let model = model.to_ascii_lowercase();
-        [("opus", Family::Opus), ("sonnet", Family::Sonnet), ("haiku", Family::Haiku)]
+        [("opus", Family::Opus), ("sonnet", Family::Sonnet), ("haiku", Family::Haiku), ("fable", Family::Fable)]
             .into_iter()
             .find_map(|(name, family)| model.contains(name).then_some(family))
             .unwrap_or(Family::Other)
@@ -635,7 +636,9 @@ mod tests {
     #[test]
     fn sorts_models_into_families() {
         let families: Vec<_> =
-            ["claude-opus-5-5[1m]", "claude-sonnet-4-5-20250929", "claude-haiku-4-5", "gpt-x"].map(Family::of).into();
-        assert_eq!(families, vec![Family::Opus, Family::Sonnet, Family::Haiku, Family::Other]);
+            ["claude-opus-5-5[1m]", "claude-sonnet-4-5-20250929", "claude-haiku-4-5", "claude-fable-5-2", "gpt-x"]
+                .map(Family::of)
+                .into();
+        assert_eq!(families, vec![Family::Opus, Family::Sonnet, Family::Haiku, Family::Fable, Family::Other]);
     }
 }

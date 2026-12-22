@@ -144,7 +144,7 @@ export interface AccountQuotaProps {
   source?: QuotaSource
 }
 
-export const modelFamilyList = ['opus', 'sonnet', 'haiku', 'other'] as const
+export const modelFamilyList = ['opus', 'sonnet', 'haiku', 'fable', 'other'] as const
 export type ModelFamily = (typeof modelFamilyList)[number]
 
 /** Mirrors `UsageRow` in agentd/src/usage.rs. */

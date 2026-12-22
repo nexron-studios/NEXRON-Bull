@@ -150,15 +150,26 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
         type: 'usage',
         id,
         days: days.length,
-        rows: days.map((day, back) => ({
-          day,
-          model: 'opus',
-          project: PROJECT,
-          input: 20_000 + back * 900,
-          output: 8_000,
-          cache_read: 400_000,
-          cache_write: 30_000
-        })),
+        rows: days.flatMap((day, back) => [
+          {
+            day,
+            model: 'opus',
+            project: PROJECT,
+            input: 20_000 + back * 900,
+            output: 8_000,
+            cache_read: 400_000,
+            cache_write: 30_000
+          },
+          {
+            day,
+            model: 'fable',
+            project: PROJECT,
+            input: 5_000,
+            output: 3_000,
+            cache_read: 150_000 + back * 4_000,
+            cache_write: 10_000
+          }
+        ]),
         tools: days.map((day) => ({ day, project: PROJECT, tool: 'Read', calls: 12 })),
         sessions: days.map((day) => ({ day, project: PROJECT, sessions: 2 }))
       }

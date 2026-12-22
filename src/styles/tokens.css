@@ -281,12 +281,14 @@
 
 /* Data series: one hue per Claude model family, in charts, legends and table keys only, never
    on text. Categorical in this fixed order (dataviz palette, validated for both themes: CVD
-   separation ΔE ≥ 8.4, normal vision ≥ 19.8, ≥ 3:1 on card in light and dark). The same three in
-   both themes. Bars keep a 2 px gap between segments, so they never need a stroke. */
+   separation ΔE ≥ 8.4, normal vision ≥ 19.8, ≥ 3:1 on card in light and dark). The same four in
+   both themes. Fable is a plum, not a violet: violet beside Opus' blue fails the normal-vision floor,
+   and Opus and Fable often stack. Bars keep a 2 px gap between segments, so they never need a stroke. */
 @theme inline {
   --color-series-opus: var(--series-opus);
   --color-series-sonnet: var(--series-sonnet);
   --color-series-haiku: var(--series-haiku);
+  --color-series-fable: var(--series-fable);
   --color-series-other: var(--series-other);
 }
 
@@ -294,7 +296,8 @@
   --series-opus: #3987e5;
   --series-sonnet: #199e70;
   --series-haiku: #c98500;
-  /* Models outside the three families: a neutral, so it never reads as a fourth identity. */
+  --series-fable: #b03a9c;
+  /* Models outside the four families: a neutral, so it never reads as one more family. */
   --series-other: #a3a29a;
 }
 

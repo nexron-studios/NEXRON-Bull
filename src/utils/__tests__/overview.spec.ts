@@ -162,6 +162,7 @@ describe('modelFamilyOf', () => {
   it('should read the family from a full model id', () => {
     expect(modelFamilyOf('claude-haiku-4-5-20251001')).toBe('haiku')
     expect(modelFamilyOf('claude-opus-4-7[1m]')).toBe('opus')
+    expect(modelFamilyOf('claude-fable-5-2')).toBe('fable')
   })
 
   it('should call an unknown model other', () => {

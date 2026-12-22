@@ -6,7 +6,7 @@ import type { DayTokens } from '@/utils/usage'
 
 const day = (key: string, opus: number, sonnet: number): DayTokens => ({
   day: key,
-  byFamily: { opus, sonnet, haiku: 0, other: 0 },
+  byFamily: { opus, sonnet, haiku: 0, fable: 0, other: 0 },
   total: opus + sonnet
 })
 

@@ -13,7 +13,10 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
@@ -30,8 +33,9 @@ import { useAccountDefaultLabels } from '@/composables/useAccountDefaultLabels'
 import { useWorktreeOffer } from '@/composables/useWorktreeOffer'
 import { useAccountSettingsStore } from '@/stores/accountSettings'
 import { useChatStore } from '@/stores/chat'
+import { useClaudeModelsStore } from '@/stores/claudeModels'
 import type { SessionSummaryProps } from '@/types/agentd.type'
-import { modelList, permissionModeList, type PermissionMode } from '@/utils/chatTab'
+import { permissionModeList, type PermissionMode } from '@/utils/chatTab'
 import { NEW_CHAT_DEFAULTS, newChatSettingsOf } from '@/utils/newChat'
 import { modeLookOf } from '@/utils/sessionSettingIcons'
 
@@ -52,6 +56,8 @@ const mode = ref<PermissionMode | typeof ACCOUNT_DEFAULT>(NEW_CHAT_DEFAULTS.perm
 const { t } = useI18n()
 const { nameOf } = useMachineNames()
 const chat = useChatStore()
+// No Claude runs yet: the list the last one sent, older versions in their own group.
+const claudeModels = useClaudeModelsStore()
 const accountSettings = useAccountSettingsStore()
 const machines = useMachines()
 // With this computer alone there is nothing to pick, so the row goes away.
@@ -82,13 +88,17 @@ const defaults = useAccountDefaultLabels(
 // Spelled out here: the select would keep the text an option had when it was picked, and the
 // account's default only gets its name once the account's settings arrive.
 // The default model names the effort it starts with, which the dialog has no select for.
-const modelOptionLabel = (name: string) =>
-  name === NEW_CHAT_DEFAULTS.model
+const mainModels = computed(() => claudeModels.offered.filter((option) => !option.is_overflow))
+const moreModels = computed(() => claudeModels.offered.filter((option) => option.is_overflow))
+const modelNameOf = (value: string) =>
+  claudeModels.offered.find((option) => option.value === value)?.display_name ?? value
+const modelOptionLabel = (value: string) =>
+  value === NEW_CHAT_DEFAULTS.model
     ? t('composer.model_effort', {
-        model: t(`chat.models.${name}`),
+        model: modelNameOf(value),
         effort: t(`composer.efforts.${NEW_CHAT_DEFAULTS.effort}`)
       })
-    : t(`chat.models.${name}`)
+    : modelNameOf(value)
 const modelChoiceLabel = computed(() =>
   model.value === ACCOUNT_DEFAULT ? defaults.modelLabel.value : modelOptionLabel(model.value)
 )
@@ -257,10 +267,28 @@ watch([offeredProfiles, folders], fillDefaults)
                     <BrandClawdMark :size="10" class="text-brand!" />
                     {{ defaults.modelLabel.value }}
                   </SelectItem>
-                  <SelectItem v-for="name in modelList" :key="name" :value="name">
+                  <SelectItem
+                    v-for="option in mainModels"
+                    :key="option.value"
+                    :value="option.value"
+                  >
                     <BrandClawdMark :size="10" class="text-brand!" />
-                    {{ modelOptionLabel(name) }}
+                    {{ modelOptionLabel(option.value) }}
                   </SelectItem>
+                  <template v-if="moreModels.length">
+                    <SelectSeparator />
+                    <SelectGroup>
+                      <SelectLabel>{{ t('composer.more_models') }}</SelectLabel>
+                      <SelectItem
+                        v-for="option in moreModels"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        <BrandClawdMark :size="10" class="text-brand!" />
+                        {{ option.display_name }}
+                      </SelectItem>
+                    </SelectGroup>
+                  </template>
                 </SelectContent>
               </Select>
               <p v-if="modelHint" class="text-meta text-muted-foreground">{{ modelHint }}</p>

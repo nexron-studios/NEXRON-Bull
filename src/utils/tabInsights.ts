@@ -404,14 +404,14 @@ export const turnSubagentsOf = (
   )
 }
 
-const shownModelFamilyList = ['opus', 'sonnet', 'haiku'] as const
+const shownModelFamilyList = ['opus', 'sonnet', 'fable', 'haiku'] as const
 export type ShownModelFamily = (typeof shownModelFamilyList)[number]
 
 /** How full the context is, 0…100. */
 export const contextPercentOf = (context: ContextUsage): number =>
   Math.min(ALL_PERCENT, Math.round(percentOf(context.tokens, context.window)))
 
-/** `claude-haiku-4-5-20251001` → `haiku`; `null` for a model outside the three families. */
+/** `claude-haiku-4-5-20251001` → `haiku`; `null` for a model outside the known families. */
 export const modelFamilyOf = (model: string): ShownModelFamily | null =>
   shownModelFamilyList.find((family) => model.toLowerCase().includes(family)) ?? null
 

@@ -1,30 +1,47 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Circle, CircleDot } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { ChevronRight } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import BrandClawdMark from '@/components/brand/BrandClawdMark.vue'
 import ChatEffortSteps from '@/components/chat/ChatEffortSteps.vue'
+import ChatModelOption from '@/components/chat/ChatModelOption.vue'
 import NchRangeSwitch from '@/components/common/NchRangeSwitch.vue'
-import { useModelNames } from '@/composables/useSessionSettings'
 import { useIsPhone } from '@/composables/useViewport'
 import { useChatSettingsStore } from '@/stores/chatSettings'
-import { modelList, type ChatTabState } from '@/utils/chatTab'
+import { useClaudeModelsStore } from '@/stores/claudeModels'
+import type { ClaudeModelProps } from '@/types/agentd.type'
+import type { ChatTabState } from '@/utils/chatTab'
+import { isModelAlias, pickedModelOf } from '@/utils/claudeModels'
 import { effortList, isEffort, type Effort, type SessionSettings } from '@/utils/sessionSettings'
 import { modelFamilyOf } from '@/utils/tabInsights'
 
 // Model and effort of a running chat (Figma "33", "M29"): the popover above the model chip and
-// the phone's "this chat" sheet. Each change goes to Claude at once.
+// the phone's "this chat" sheet. Each change goes to Claude at once. The models are the ones the
+// chat's Claude Code lists, so a new release shows up without a change here; older versions sit
+// under "more models", as in Claude Code's own `/model`.
 const { tab, settings } = defineProps<{ tab: ChatTabState; settings: SessionSettings }>()
 
 const { t } = useI18n()
-const { modelNameOf } = useModelNames()
 const chatSettings = useChatSettingsStore()
+const claudeModels = useClaudeModelsStore()
 const isPhone = useIsPhone()
 
-const currentFamily = computed(() => (settings.model ? modelFamilyOf(settings.model) : null))
+const models = computed(() => claudeModels.modelsOf(tab.id))
+const mainModels = computed(() => models.value.filter((model) => !model.is_overflow))
+const moreModels = computed(() => models.value.filter((model) => model.is_overflow))
+const picked = computed(() => pickedModelOf(models.value, settings.model))
+// Open from the start when the chat already runs on an older version, so its mark is in view.
+const isMoreOpen = ref(moreModels.value.some((model) => model.value === picked.value))
 const effortOptions = computed(() =>
   effortList.map((value) => ({ value, label: t(`composer.efforts.${value}`) }))
 )
+// An alias gets the family's hint; a pinned version in the main list is the one before the alias.
+const hintOf = (model: ClaudeModelProps): string | null => {
+  if (model.is_overflow) return null
+  if (!isModelAlias(model)) return t('composer.model_hints.previous')
+  const family = modelFamilyOf(model.value)
+  return family ? t(`composer.model_hints.${family}`) : null
+}
+
 // Nothing pressed while the chat runs on an effort the composer does not offer (or none known).
 const effort = computed<Effort | ''>({
   get: () => (settings.effort && isEffort(settings.effort) ? settings.effort : ''),
@@ -40,25 +57,45 @@ const effort = computed<Effort | ''>({
       {{ t('chat.model') }}
     </p>
     <div role="group" :aria-label="t('chat.model')" class="flex flex-col">
-      <button
-        v-for="name in modelList"
-        :key="name"
-        type="button"
-        :aria-pressed="currentFamily === name"
-        class="flex min-h-9 touch-manipulation items-center gap-2.5 rounded-md px-2.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted"
-        @click="chatSettings.setModel(tab.id, name)"
-      >
-        <CircleDot v-if="currentFamily === name" class="size-3.5 text-brand" aria-hidden="true" />
-        <Circle v-else class="size-3.5 text-muted-foreground" aria-hidden="true" />
-        <BrandClawdMark :size="9" />
-        <span class="w-20 shrink-0 text-small font-medium">{{
-          currentFamily === name && settings.model ? modelNameOf(settings.model) : modelNameOf(name)
-        }}</span>
-        <span class="min-w-0 truncate text-meta text-muted-foreground">
-          {{ t(`composer.model_hints.${name}`) }}
-        </span>
-      </button>
+      <ChatModelOption
+        v-for="model in mainModels"
+        :key="model.value"
+        :name="model.display_name"
+        :hint="hintOf(model)"
+        :is-picked="picked === model.value"
+        @pick="chatSettings.setModel(tab.id, model.value)"
+      />
     </div>
+    <template v-if="moreModels.length">
+      <button
+        type="button"
+        :aria-expanded="isMoreOpen"
+        aria-controls="chat-more-models"
+        class="flex min-h-9 touch-manipulation items-center gap-2.5 rounded-md px-2.5 text-left text-meta font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        @click="isMoreOpen = !isMoreOpen"
+      >
+        <ChevronRight
+          class="size-3.5 transition-transform duration-150 ease-out"
+          :class="{ 'rotate-90': isMoreOpen }"
+          aria-hidden="true"
+        />
+        {{ t('composer.more_models') }}
+      </button>
+      <Transition name="row-grow">
+        <div v-if="isMoreOpen" id="chat-more-models">
+          <div role="group" :aria-label="t('composer.more_models')" class="flex flex-col">
+            <ChatModelOption
+              v-for="model in moreModels"
+              :key="model.value"
+              :name="model.display_name"
+              :hint="null"
+              :is-picked="picked === model.value"
+              @pick="chatSettings.setModel(tab.id, model.value)"
+            />
+          </div>
+        </div>
+      </Transition>
+    </template>
     <p class="px-2.5 pt-2 text-meta font-medium text-muted-foreground">
       {{ t('composer.effort') }}
     </p>

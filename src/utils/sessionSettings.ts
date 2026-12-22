@@ -132,7 +132,7 @@ export const settingsOf = (
  * name without a version. The date at the end has more digits than a minor version.
  */
 export const modelVersionOf = (model: string): string | null => {
-  const match = /(?:opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(model)
+  const match = /(?:opus|sonnet|fable|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(model)
   if (!match) return null
   return match[2] ? `${match[1]}.${match[2]}` : (match[1] ?? null)
 }

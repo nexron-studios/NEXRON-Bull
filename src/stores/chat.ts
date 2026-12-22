@@ -17,6 +17,7 @@ import { useLimitPolicyStore } from '@/stores/limitPolicy'
 import { useRememberedSettingsStore } from '@/stores/rememberedSettings'
 import { useSavedTabsStore } from '@/stores/savedTabs'
 import { useShellRunsStore, type ShellRun } from '@/stores/shellRuns'
+import { useClaudeModelsStore } from '@/stores/claudeModels'
 import { useSlashCommandsStore } from '@/stores/slashCommands'
 import { useWorktreeSettingsStore } from '@/stores/worktreeSettings'
 import type {
@@ -978,6 +979,7 @@ export const useChatStore = defineStore(
       useHeldPromptsStore().takeAll(id)
       useShellRunsStore().forget(id)
       useSlashCommandsStore().forget(id)
+      useClaudeModelsStore().forget(id)
       useConnectorSetupStore().set(id, null)
       if (tab?.sessionId) useRememberedSettingsStore().remember(tab.sessionId, tab)
       tabs.value = tabs.value.filter((t) => t.id !== id)

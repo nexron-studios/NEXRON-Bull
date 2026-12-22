@@ -61,7 +61,7 @@ export default {
       'Im Konto ist kein Modell festgelegt. Claude Code nimmt dann seinen eigenen Standard für dieses Abo.',
     account_default_unknown_hint:
       'Bull konnte die Einstellungen des Kontos nicht lesen. Es gilt, was dort festgelegt ist.',
-    models: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' },
+    models: { opus: 'Opus', sonnet: 'Sonnet', fable: 'Fable', haiku: 'Haiku' },
     modes: {
       default: 'Nachfragen',
       acceptEdits: 'Änderungen erlauben',
@@ -763,10 +763,13 @@ export default {
     // Claude Code's own names, not translated, so they match the CLI (19.11.2026).
     efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
     model_hints: {
-      opus: 'am gründlichsten',
+      fable: 'für die schwierigsten Aufgaben',
+      opus: 'gründlich, für komplexe Arbeit',
       sonnet: 'schnell, für das meiste',
-      haiku: 'am schnellsten, kleine Aufgaben'
+      haiku: 'am schnellsten, kleine Aufgaben',
+      previous: 'vorherige Version'
     },
+    more_models: 'Weitere Modelle',
     applies_next: 'Gilt ab der nächsten Nachricht. Verlauf und Konto bleiben.',
     mode_switch_label: 'Modus {mode}, Umschalt+Tab wechselt zu {next}',
     mode_hints: {

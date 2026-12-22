@@ -219,6 +219,18 @@ export interface SlashCommandProps {
   argument_hint: string
 }
 
+/** A model Claude Code offers in a session (`agentd/src/models.rs`). */
+export interface ClaudeModelProps {
+  /** What `set_model` takes: an alias (`opus`) or a full name (`claude-opus-4-8`) */
+  value: string
+  /** The model the value stands for now: `opus` → `claude-opus-5-5` */
+  resolved_model: string
+  /** "Opus 5.5", as Claude Code names it */
+  display_name: string
+  /** Older versions Claude Code shows only under "more models" */
+  is_overflow: boolean
+}
+
 /** A prompt the session can go back to; mirrors `RewindPoint` in agentd/src/rewind.rs. */
 export interface RewindPointProps {
   /** The prompt's uuid, the target of `rewind_files` and `rewind_conversation` */
@@ -370,6 +382,8 @@ export type AgentdEvent =
   | { type: 'error'; id: number | null; tab: string | null; message: string }
   /** The slash commands and skills of the tab's Claude; again when the app attaches */
   | { type: 'commands'; tab: string; commands: SlashCommandProps[] }
+  /** The models the tab's Claude offers; again when the app attaches */
+  | { type: 'models'; tab: string; models: ClaudeModelProps[] }
   /** What the chat is about now, named by Haiku after each message; sent again on attach. */
   | { type: 'title'; tab: string; session_id: string; title: string }
   | { type: 'files'; id: number | null; files: string[]; is_truncated: boolean }

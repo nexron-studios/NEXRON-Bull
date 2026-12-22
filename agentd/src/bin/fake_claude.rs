@@ -95,11 +95,12 @@ fn main() {
                     "response": { "session_url": "https://claude.ai/code/session_fake" } } }));
                 say(json!({ "type": "system", "subtype": "bridge_state", "state": "connected" }));
             }
-            // `initialize` lists the commands, like the real one.
+            // `initialize` lists the commands and models, like the real one.
             Some("control_request") => say(match message["request"]["subtype"].as_str() {
                 Some("initialize") => json!({ "type": "control_response", "response": { "subtype": "success",
                     "request_id": message["request_id"], "response": { "commands": [{ "name": "compact",
-                        "description": "Free up context", "argumentHint": "<instructions>" }] } } }),
+                        "description": "Free up context", "argumentHint": "<instructions>" }],
+                        "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5" }] } } }),
                 Some("get_context_usage") => json!({ "type": "control_response", "response": { "subtype": "success",
                     "request_id": message["request_id"], "response": { "totalTokens": 42 } } }),
                 Some("refuse") => json!({ "type": "control_response", "response": { "subtype": "error",

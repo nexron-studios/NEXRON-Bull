@@ -60,7 +60,7 @@ export default {
       'The account sets no model. Claude Code then uses its own default for this plan.',
     account_default_unknown_hint:
       "Bull could not read the account's settings. Whatever is set there applies.",
-    models: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' },
+    models: { opus: 'Opus', sonnet: 'Sonnet', fable: 'Fable', haiku: 'Haiku' },
     modes: {
       default: 'Ask first',
       acceptEdits: 'Allow edits',
@@ -746,10 +746,13 @@ export default {
     // Claude Code's own names, as the CLI writes them.
     efforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
     model_hints: {
-      opus: 'most thorough',
+      fable: 'for the hardest tasks',
+      opus: 'thorough, for complex work',
       sonnet: 'fast, for most things',
-      haiku: 'fastest, small tasks'
+      haiku: 'fastest, small tasks',
+      previous: 'previous version'
     },
+    more_models: 'More models',
     applies_next: 'Applies from the next message. History and account stay.',
     mode_switch_label: 'Mode {mode}, Shift+Tab switches to {next}',
     mode_hints: {

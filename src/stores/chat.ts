@@ -17,6 +17,7 @@ import { useLimitPolicyStore } from '@/stores/limitPolicy'
 import { useRememberedSettingsStore } from '@/stores/rememberedSettings'
 import { useSavedTabsStore } from '@/stores/savedTabs'
 import { useShellRunsStore, type ShellRun } from '@/stores/shellRuns'
+import { useClaudeModelsStore } from '@/stores/claudeModels'
 import { useSlashCommandsStore } from '@/stores/slashCommands'
 import { useWorktreeSettingsStore } from '@/stores/worktreeSettings'
 import type {
@@ -153,6 +154,9 @@ interface QueuedPrompt {
 export const useChatStore = defineStore(
   'chat',
   () => {
+    // Listens from the start: agentd sends the models once per start and attach, often before
+    // any composer exists (the app opening on the overview).
+    useClaudeModelsStore()
     // The tabs of the last run; only those Claude had started can reopen.
     const saved = useSavedTabsStore()
     const tabs = ref<ChatTabState[]>(saved.tabs.filter((tab) => tab.sessionId).map(newTab))
@@ -978,6 +982,7 @@ export const useChatStore = defineStore(
       useHeldPromptsStore().takeAll(id)
       useShellRunsStore().forget(id)
       useSlashCommandsStore().forget(id)
+      useClaudeModelsStore().forget(id)
       useConnectorSetupStore().set(id, null)
       if (tab?.sessionId) useRememberedSettingsStore().remember(tab.sessionId, tab)
       tabs.value = tabs.value.filter((t) => t.id !== id)

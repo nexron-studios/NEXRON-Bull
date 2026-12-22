@@ -18,6 +18,7 @@ use crate::catalog;
 use crate::chat;
 use crate::claude;
 use crate::commands;
+use crate::models;
 use crate::file_diff;
 use crate::files;
 use crate::shell;
@@ -476,7 +477,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             return Err(err);
         }
         self.sessions().insert(tab.clone(), session);
-        // Lists the commands and skills and makes Claude ready for control requests.
+        // Lists the commands, skills and models and makes Claude ready for control requests.
         self.control(&tab, json!({ "subtype": "initialize" }))?;
         self.emit(&Event::Started { id, tab: tab.clone(), session_id, working: false, profile, account, cwd });
         if let Some(stderr) = stderr {
@@ -533,6 +534,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
         if let Some(commands) = commands::commands_in(&event) {
             replayable.commands = Some(commands.clone());
             self.emit(&Event::Commands { tab: tab.to_string(), commands });
+        }
+        if let Some(models) = models::models_in(&event) {
+            replayable.models = Some(models.clone());
+            self.emit(&Event::Models { tab: tab.to_string(), models });
         }
         self.settle_setting(tab, &event);
         // Messages arrive parsed, everything else (deltas, results, permission asks) raw.

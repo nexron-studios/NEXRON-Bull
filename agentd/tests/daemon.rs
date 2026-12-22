@@ -426,17 +426,21 @@ fn creates_a_profile_and_lists_it() {
 }
 
 #[test]
-fn lists_the_commands_and_sends_them_again_on_attach() {
+fn lists_the_commands_and_models_and_sends_them_again_on_attach() {
     let mut agentd = Agentd::spawn();
     let cwd = temp_dir("commands-cwd");
     agentd.send(json!({ "id": 50, "op": "start", "tab": "t50", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
     let listed = agentd.expect(|e| e["type"] == "commands");
     assert_eq!(listed["tab"], "t50");
     assert_eq!(listed["commands"], json!([{ "name": "compact", "description": "Free up context", "argument_hint": "<instructions>" }]));
+    let models = agentd.expect(|e| e["type"] == "models");
+    assert_eq!(models["tab"], "t50");
+    assert_eq!(models["models"], json!([{ "value": "opus", "resolved_model": "claude-opus-5-5", "display_name": "Opus 5.5", "is_overflow": false }]));
 
     agentd.send(json!({ "id": 51, "op": "start", "tab": "t50", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
     agentd.expect(|e| e["type"] == "started" && e["id"] == 51);
     assert_eq!(agentd.expect(|e| e["type"] == "commands")["commands"][0]["name"], "compact");
+    assert_eq!(agentd.expect(|e| e["type"] == "models")["models"][0]["value"], "opus");
 }
 
 #[test]

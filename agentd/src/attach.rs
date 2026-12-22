@@ -11,6 +11,7 @@ use crate::limit_flow::now_ms;
 use crate::live;
 use crate::paths::profile_dir;
 use crate::commands::SlashCommand;
+use crate::models::ClaudeModel;
 use crate::daemon::{Daemon, DaemonError};
 use crate::partial_reply::PartialReply;
 use crate::protocol::{Event, LimitState, StartParams};
@@ -25,6 +26,8 @@ pub(crate) struct Replayable {
     pub(crate) asks: Vec<Value>,
     /// What Claude listed last
     pub(crate) commands: Option<Vec<SlashCommand>>,
+    /// The models Claude offered at `initialize`
+    pub(crate) models: Option<Vec<ClaudeModel>>,
     /// Claude's last `background_tasks_changed`: Claude sends it only on a change, and without it
     /// the app would not know which shells or agents of a finished chat still run.
     background_tasks: Option<Value>,
@@ -99,6 +102,9 @@ impl<W: Write + Send + 'static> Daemon<W> {
         self.emit(&Event::Started { id, tab: tab.clone(), session_id: session_id.clone(), working, profile, account, cwd });
         if let Some(commands) = replayable.commands.clone() {
             self.emit(&Event::Commands { tab: tab.clone(), commands });
+        }
+        if let Some(models) = replayable.models.clone() {
+            self.emit(&Event::Models { tab: tab.clone(), models });
         }
         self.replay_title(tab, &session_id);
         // Before the asks: an open ask is what the app shows last.

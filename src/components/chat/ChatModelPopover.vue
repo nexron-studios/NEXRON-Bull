@@ -68,7 +68,10 @@ onUnmounted(() => {
         <ChevronDown class="size-3.5" aria-hidden="true" />
       </Button>
     </PopoverTrigger>
-    <PopoverContent align="start" class="w-120 gap-1 p-1.5">
+    <PopoverContent
+      align="start"
+      class="max-h-(--reka-popover-content-available-height) w-120 gap-1 overflow-y-auto p-1.5"
+    >
       <ChatModelPicker :tab :settings />
     </PopoverContent>
   </Popover>

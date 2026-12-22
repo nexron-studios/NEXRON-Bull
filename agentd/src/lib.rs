@@ -27,6 +27,7 @@ pub mod usage;
 pub mod worktree;
 pub mod worktree_flow;
 pub mod commands;
+pub mod models;
 pub mod file_diff;
 pub mod files;
 pub mod handoff;

@@ -72,16 +72,18 @@ export const nextModeOf = (
 ): OfferedMode => modesAfter(mode, refused)[0] ?? 'default'
 
 /**
- * The model a chat runs with: the one Claude last answered with while it is the chosen family
- * (it carries the version, "Opus 5.5"), else the choice.
+ * The model a chat runs with: the one Claude last answered with while the choice is an alias of
+ * its family (the answer carries the version, "Opus 5.5"), else the choice. A pinned version
+ * names itself: right after switching from 5.5 to 4.8 the last answer is still 5.5.
  */
 export const modelInUseOf = (chosen: string | null, answered: string | null): string | null => {
+  const isPinned = !!chosen && !!modelVersionOf(chosen)
   const isSameFamily = !!chosen && !!answered && modelFamilyOf(chosen) === modelFamilyOf(answered)
-  return isSameFamily ? answered : (chosen ?? answered)
+  return isSameFamily && !isPinned ? answered : (chosen ?? answered)
 }
 
 /** `claude-opus-5-5-20261001` and `claude-opus-5-5[1m]` → `claude-opus-5-5`, as `modelSettings` names it. */
-const modelKeyOf = (model: string): string =>
+export const modelKeyOf = (model: string): string =>
   model.replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '')
 
 /**
@@ -132,7 +134,7 @@ export const settingsOf = (
  * name without a version. The date at the end has more digits than a minor version.
  */
 export const modelVersionOf = (model: string): string | null => {
-  const match = /(?:opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(model)
+  const match = /(?:opus|sonnet|fable|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/i.exec(model)
   if (!match) return null
   return match[2] ? `${match[1]}.${match[2]}` : (match[1] ?? null)
 }

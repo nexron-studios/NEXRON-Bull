@@ -5,7 +5,7 @@ import { handleError } from '@/lib/error'
 import { queryClient } from '@/lib/queryClient'
 import { useChatStore } from '@/stores/chat'
 import type { ChatTabState, PermissionMode } from '@/utils/chatTab'
-import { appliedSettingsKey, type Effort, type ModelAlias } from '@/utils/sessionSettings'
+import { appliedSettingsKey, type Effort } from '@/utils/sessionSettings'
 
 type Change = Partial<Pick<ChatTabState, 'model' | 'effort' | 'permissionMode'>>
 type ChangeKey = keyof Change
@@ -73,7 +73,8 @@ export const useChatSettingsStore = defineStore('chatSettings', () => {
   const refusedModesOf = (id: string): PermissionMode[] => refusedModes.value[id] ?? []
 
   const setMode = (id: string, permissionMode: PermissionMode) => configure(id, { permissionMode })
-  const setModel = (id: string, model: ModelAlias) => {
+  /** `model`: an alias or a full name from Claude Code's list */
+  const setModel = (id: string, model: string) => {
     const chat = useChatStore()
     // The old model's window would hold until the next turn ends, and across a restart.
     if (chat.tabs.find((tab) => tab.id === id)?.model !== model) chat.setContextWindow(id, null)

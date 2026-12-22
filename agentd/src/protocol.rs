@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::catalog::{Profile, SessionSummary};
 use crate::chat::ChatMessage;
 use crate::commands::SlashCommand;
+use crate::models::ClaudeModel;
 use crate::file_diff::FileDiff;
 use crate::profile_defaults::ProfileDefaults;
 use crate::quota::AccountQuota;
@@ -378,6 +379,8 @@ pub enum Event {
     /// The slash commands and skills of the tab's Claude, from `initialize` or a later change;
     /// sent again to an app that attaches.
     Commands { tab: String, commands: Vec<SlashCommand> },
+    /// The models the tab's Claude offers, from `initialize`; sent again to an app that attaches.
+    Models { tab: String, models: Vec<ClaudeModel> },
     /// What the chat is about now, from Haiku after a message (see `titles`); sent again to an
     /// app that attaches. The session id keeps a late title from landing after `/clear`.
     Title { tab: String, session_id: String, title: String },

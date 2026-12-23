@@ -2,6 +2,8 @@
 # (that user's Claude profiles and agentd), whether or not someone is logged on, and starts it
 # again when it ends. Run once, in an elevated Windows PowerShell 5.1, as the user Bull runs as.
 # Usage: powershell -File register-bridge-task.ps1 -Origin https://<BULL_HOST>
+#        ... -Machines 'main-pc:windows,*' for other machines too (see start-bridge.ps1); quoted, or
+#        PowerShell makes two arguments of it
 #        powershell -File register-bridge-task.ps1 -Remove
 param(
   [string]$Origin,

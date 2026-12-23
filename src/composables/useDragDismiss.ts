@@ -74,7 +74,12 @@ export const useDragDismiss = (
 
   const settle = (el: HTMLElement, velocity: number, isDismissed: boolean) => {
     const goal = isDismissed ? sizeOf(el) : 0
-    const arrive = () => (isDismissed ? onDismiss() : release())
+    const arrive = () => {
+      if (!isDismissed) return release()
+      // The element stays drawn off screen; the next one this target holds starts at rest.
+      offset = 0
+      onDismiss()
+    }
     if (reducedMotion.value === 'reduce') return arrive()
     let spring: SpringState = { offset: offset - goal, velocity }
     let last = performance.now()
@@ -151,7 +156,12 @@ export const useDragDismiss = (
   useEventListener(target, 'touchend', () => end(true), { passive: true })
   useEventListener(target, 'touchcancel', () => end(false), { passive: true })
   useEventListener(window, 'blur', () => end(false))
-  onScopeDispose(() => cancelAnimationFrame(frame))
+  onScopeDispose(() => {
+    const wasMoving = isDragging || frame !== 0
+    cancelAnimationFrame(frame)
+    // Closed mid-way by something else: whatever follows the drag would keep its last step.
+    if (wasMoving) onProgress?.(null)
+  })
 
   return { release }
 }

@@ -13,10 +13,7 @@
  *              orange like clawd, deeper so the name keeps 4.5:1 on the tinted row, and redder than
  *              warning so it never reads as "Claude is working"
  *   foreground / muted-foreground  content and meta text
- *   logo       the bull (public/favicon.svg), nothing else: the violet blue all NEXRON tools share
- *              (Jonas, 23.12.2026: the brand blue turned dull indigo in the Dock), deeper on light.
- *              Another colour scheme paints it in its accent
- *   brand      the focus ring, the scrollbar thumb, the bar marking
+ *   brand      the bull (public/favicon.svg), the focus ring, the scrollbar thumb, the bar marking
  *              the open session, the drag-and-drop line, Clawd (18.11.2026), and the thinking bar's
  *              wave and effort badge (19.11.2026), nothing else
  *   brand-strong  the one primary action "new session": a deeper brand blue, so white text on it
@@ -87,7 +84,6 @@
   --color-act-outside: var(--act-outside);
   --color-act-skill: var(--act-skill);
   --color-brand: var(--brand);
-  --color-logo: var(--logo);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-strong: var(--brand-strong);
   --color-brand-strong-hover: var(--brand-strong-hover);
@@ -173,8 +169,6 @@
   --link: var(--brand-strong);
   --link-hover: #2a4fd6;
   --brand: #4d7cff;
-  --logo-night-desk: #484ad7;
-  --logo: var(--logo-night-desk);
   --brand-foreground: #ffffff;
   --brand-strong: #3a64e0;
   --brand-strong-hover: #2f5bd6;
@@ -236,8 +230,6 @@
   --link: var(--brand);
   --link-hover: #8fb0ff;
   --brand: #4d7cff;
-  /* Also the fill of public/favicon.svg and `logo` in src/theme/colorSchemes.ts. */
-  --logo-night-desk: #9fa9ff;
   --brand-foreground: #ffffff;
   --brand-strong: #3a64e0;
   --brand-strong-hover: #2f5bd6;

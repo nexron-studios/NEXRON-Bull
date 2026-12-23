@@ -195,9 +195,7 @@ rounded tile like NEXRON-Manta's, built by the script). After
 changing it, run `npm run icons` and
 `uv run --with fonttools --with brotli docs/brand/generate_readme_banner.py docs/brand/banner.json`.
 Eye and cheek line are holes of one `fill-rule="evenodd"` path (masks get lost in Figma), so
-both must stay inside the head outline: a hole that crosses it paints colour outside the bull.
-The bull is `#9fa9ff` (`--logo`), the colour every NEXRON tool shares, and not the app's accent
-`--brand`, which stays blue (Jonas, 23.12.2026).
+both must stay inside the head outline: a hole that crosses it paints blue outside the bull.
 The wordmark font `src/assets/fonts/climate-crisis-latin-400.woff2` is shared with the banner.
 The viewBox is optically centred: halfway between the bull's bounding box and its centre of mass
 (the heavy head sits low, the thin horn high), so it lines up with the wordmark and in the icons.

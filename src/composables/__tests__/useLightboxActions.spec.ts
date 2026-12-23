@@ -1,7 +1,6 @@
 import { defineComponent, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { toast } from 'vue-sonner'
 import i18n from '@/i18n'
 import { flattenImage } from '@/lib/imageExport'
 import type { LightboxImage } from '@/utils/attachments'
@@ -48,7 +47,6 @@ const setup = (image: LightboxImage) => {
 describe('useLightboxActions', () => {
   beforeEach(() => {
     vi.mocked(flattenImage).mockClear()
-    vi.mocked(toast.warning).mockClear()
   })
 
   it('should hand a comment alone on an attachment over without touching the image', async () => {
@@ -130,10 +128,52 @@ describe('useLightboxActions', () => {
     expect(markup.isDirty.value).toBe(false)
   })
 
-  it('should warn once before leaving drops a comment', () => {
-    const { markup, actions } = setup(attached)
+  it('should give each image its own unfinished drawing back', () => {
+    const { markup } = setup(attached)
+    markup.load(attached)
     markup.comment.value = 'note'
-    expect(actions.mayLeave()).toBe(false)
-    expect(actions.mayLeave()).toBe(true)
+
+    markup.load(fromHistory)
+    expect(markup.comment.value).toBe('')
+
+    markup.load(attached)
+    expect(markup.comment.value).toBe('note')
+  })
+
+  it('should keep the drawings of the same image at two places apart', () => {
+    const { markup } = setup(fromHistory)
+    markup.load(fromHistory, 0)
+    markup.comment.value = 'first'
+
+    markup.load(fromHistory, 1)
+
+    expect(markup.comment.value).toBe('')
+  })
+
+  it('should keep an attachment drawing for the next preview, a sent image one to itself', () => {
+    const { markup } = setup(attached)
+    markup.load(attached)
+    markup.comment.value = 'on the attachment'
+    markup.load(fromHistory)
+    markup.comment.value = 'on the sent image'
+    markup.load(null)
+
+    const { markup: next } = setup(attached)
+    next.load(fromHistory)
+    expect(next.comment.value).toBe('')
+    next.load(attached)
+    expect(next.comment.value).toBe('on the attachment')
+  })
+
+  it('should not bring a discarded drawing back', () => {
+    const { markup } = setup(attached)
+    markup.load(attached)
+    markup.comment.value = 'note'
+    markup.reset()
+
+    markup.load(fromHistory)
+    markup.load(attached)
+
+    expect(markup.comment.value).toBe('')
   })
 })

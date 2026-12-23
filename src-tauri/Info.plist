@@ -4,6 +4,8 @@
      and macOS asks on behalf of Bull, the process that started it; without this text it refuses. -->
 <plist version="1.0">
 <dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Bull fährt den Mac herunter, wenn alle Claude-Sessions fertig sind und du das eingeschaltet hast. / Bull shuts the Mac down once every Claude session is finished and you turned that on.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Bull diktiert über Claude Code: Halte im Eingabefeld die Leertaste und sprich. / Bull dictates through Claude Code: hold Space in the message field and speak.</string>
 </dict>

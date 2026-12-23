@@ -2,7 +2,7 @@ import { watch } from 'vue'
 import { useStorage } from '@vueuse/core'
 import { handleError } from '@/lib/error'
 import { applyFavicon, applySchemeSheet, applyTaskbarIcon } from '@/lib/colorSchemeDom'
-import { COLOR_SCHEME_SWATCHES, DEFAULT_COLOR_SCHEME_PRESET } from '@/theme/colorSchemes'
+import { DEFAULT_COLOR_SCHEME_PRESET, iconColorOf } from '@/theme/colorSchemes'
 import type { ColorSchemePreset } from '@/theme/colorSchemes'
 import {
   COLOR_SCHEME_CSS_STORAGE_KEY,
@@ -42,9 +42,9 @@ const storeSheet = (css: string) => {
 }
 
 const applyIcons = (preset: ColorSchemePreset) => {
-  const { accent } = COLOR_SCHEME_SWATCHES[preset]
-  applyFavicon(accent).catch(handleError)
-  applyTaskbarIcon(accent).catch(handleError)
+  const color = iconColorOf(preset)
+  applyFavicon(color).catch(handleError)
+  applyTaskbarIcon(color).catch(handleError)
 }
 
 /** Applies the scheme to the page, favicon and taskbar; called once at the app root. */

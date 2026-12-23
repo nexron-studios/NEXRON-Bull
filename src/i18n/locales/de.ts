@@ -384,6 +384,7 @@ export default {
     comment_placeholder: 'Was soll Claude hier ändern?',
     comment_placeholder_general: 'Sonst noch etwas? (optional)',
     notes_title: 'Notizen zu den Markierungen',
+    notes_button: 'Notizen',
     marks_title: 'Markierungen',
     note_label: 'Notiz zu dieser Stelle',
     note_placeholder: 'Was soll hier anders sein?',
@@ -403,8 +404,8 @@ export default {
     cancel: 'Abbrechen',
     comment_line: 'Zu {ref}: {comment}',
     reference: '[Bild {n} ({name})]',
-    close_warning:
-      'Kommentar oder Markierung sind noch nicht im Eingabefeld. Beim zweiten Mal werden sie verworfen.',
+    unapplied: 'Deine Markierungen sind noch nicht im Eingabefeld.',
+    unapplied_apply: 'Übernehmen',
     too_large: 'Das markierte Bild ist zu groß für Claude.',
     marked_limit: 'Höchstens {max} Bilder pro Nachricht. Entferne erst ein Bild.',
     send_empty: 'Das Bild lässt sich nicht mitschicken, und ohne Kommentar bleibt nichts zu senden.'
@@ -537,6 +538,22 @@ export default {
   theme: {
     to_light: 'Zum hellen Design wechseln',
     to_dark: 'Zum dunklen Design wechseln'
+  },
+  power: {
+    title: 'Energie',
+    armed: 'Energie: fährt herunter, wenn alles fertig ist',
+    keep_awake: 'Wach bleiben, solange Claude arbeitet',
+    keep_awake_hint:
+      'Gilt auch für Claude im Terminal. Mit zugeklapptem Deckel schläft der Mac trotzdem.',
+    shutdown: 'Herunterfahren, wenn alles fertig ist',
+    shutdown_hint:
+      'Einmalig, mit 60 Sekunden zum Abbrechen. Nicht, solange ein Chat auf dich wartet.',
+    refused:
+      'macOS lässt Bull den Mac nicht herunterfahren. Erlaube „System Events“ für Bull unter Systemeinstellungen › Datenschutz & Sicherheit › Automation.',
+    countdown: {
+      message: 'Alle Claude-Sessions sind fertig. Der Mac fährt in 60 Sekunden herunter.',
+      now: 'Jetzt herunterfahren'
+    }
   },
   notifications: {
     title: 'Benachrichtigungen',
@@ -1208,7 +1225,7 @@ export default {
     },
     appearance: {
       description:
-        'Hell oder dunkel, und die Farbe, in der Bull akzentuiert. Die Bulle und die Claude-Marke färben sich sofort mit, auch im Browser-Tab und in der Taskleiste oder im Dock, solange Bull läuft. Das installierte Icon bleibt blau.',
+        'Hell oder dunkel, und die Farbe, in der Bull akzentuiert. Die Bulle und die Claude-Marke färben sich sofort mit, auch im Browser-Tab und in der Taskleiste oder im Dock, solange Bull läuft. Das installierte Icon behält seine Farbe.',
       theme: 'Design',
       themes: { auto: 'System', light: 'Hell', dark: 'Dunkel' },
       zoom: 'Größe',

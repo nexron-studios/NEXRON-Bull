@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef, type HTMLAttributes } from 'vue'
+import { computed, ref, useTemplateRef, watch, type HTMLAttributes } from 'vue'
 import NchScrollEdge from '@/components/common/NchScrollEdge.vue'
 import {
   Dialog,
@@ -15,7 +15,9 @@ import {
   SheetHeader,
   SheetTitle
 } from '@/components/ui/sheet'
+import { useDragDismiss } from '@/composables/useDragDismiss'
 import { useScrollEdges } from '@/composables/useScrollEdges'
+import { useSheetDepth } from '@/composables/useSheetDepth'
 import { useIsPhone } from '@/composables/useViewport'
 
 // A dialog on wider screens, a bottom sheet on phones (Figma "M10", "M11"): in thumb reach, and
@@ -40,10 +42,27 @@ const {
 const open = defineModel<boolean>('open', { required: true })
 
 const sheetBody = useTemplateRef<HTMLElement>('sheetBody')
+// Pulled off the screen by the finger: it is gone already and does not slide out again.
+const isDismissed = ref(false)
 
 const isPhone = useIsPhone()
 // A long sheet scrolls beneath its title.
 const { hasMoreAbove } = useScrollEdges(sheetBody)
+useSheetDepth(() => isPhone.value && open.value)
+// The sheet box itself is Reka's, two levels above the body it renders here.
+const sheet = computed(
+  () => sheetBody.value?.closest<HTMLElement>('[data-slot="sheet-content"]') ?? null
+)
+useDragDismiss(sheet, {
+  axis: 'y',
+  onDismiss: () => {
+    isDismissed.value = true
+    open.value = false
+  }
+})
+watch(open, (isOpen) => {
+  if (isOpen) isDismissed.value = false
+})
 
 const keepFocus = (event: Event) => {
   if (!restoresFocus) event.preventDefault()
@@ -62,7 +81,8 @@ const skipFirstField = (event: Event) => {
     <SheetContent
       side="bottom"
       :show-close-button="false"
-      class="max-h-[calc(85dvh-var(--keyboard-offset,0px))] gap-3 rounded-t-2xl px-4 pt-2 pb-safe data-[side=bottom]:bottom-[var(--keyboard-offset,0px)]"
+      class="phone-sheet max-h-[calc(85dvh-var(--keyboard-offset,0px))] gap-3 rounded-t-2xl px-4 pt-2 pb-safe data-[side=bottom]:bottom-[var(--keyboard-offset,0px)]"
+      :class="{ 'is-dismissed': isDismissed }"
       @open-auto-focus="skipFirstField"
       @close-auto-focus="keepFocus"
     >
@@ -72,7 +92,7 @@ const skipFirstField = (event: Event) => {
         <SheetDescription class="text-small">{{ description }}</SheetDescription>
       </SheetHeader>
       <div class="relative -mx-4 flex min-h-0 flex-col">
-        <div ref="sheetBody" class="flex min-h-0 flex-col overflow-y-auto px-4">
+        <div ref="sheetBody" class="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4">
           <slot />
         </div>
         <NchScrollEdge edge="top" :is-shown="hasMoreAbove" />

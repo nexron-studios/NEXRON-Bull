@@ -10,6 +10,15 @@ import { pageDirectionOf } from '@/utils/navigation'
 import { ROUTE_TRANSITION_ATTRIBUTE, isSkippedTransition } from '@/utils/viewTransitions'
 import ChatView from '@/views/ChatView.vue'
 
+const loadOverview = () => import('@/views/OverviewView.vue')
+const loadUsage = () => import('@/views/UsageView.vue')
+const loadSettings = () => import('@/views/SettingsView.vue')
+
+/** Fetches the pages' code ahead of the first tap; one that fails is fetched again by the tap. */
+export const preloadPages = () => {
+  void Promise.allSettled([loadOverview(), loadUsage(), loadSettings()])
+}
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -25,15 +34,15 @@ const router = createRouter({
         {
           path: 'overview',
           name: 'overview',
-          component: () => import('@/views/OverviewView.vue')
+          component: loadOverview
         },
         // `?days=7|14|30` picks the range.
-        { path: 'usage', name: 'usage', component: () => import('@/views/UsageView.vue') },
+        { path: 'usage', name: 'usage', component: loadUsage },
         // `/settings` is the list of sections on a phone and the first section wider up.
         {
           path: 'settings/:section?',
           name: 'settings',
-          component: () => import('@/views/SettingsView.vue')
+          component: loadSettings
         }
       ]
     }

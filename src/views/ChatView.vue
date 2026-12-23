@@ -36,6 +36,7 @@ import { useFinishTracking } from '@/composables/useFinishTracking'
 import { useChatColumns } from '@/composables/useChatColumns'
 import { useLimitPolicySync } from '@/composables/useLimitPolicySync'
 import { usePhoneChatHistory } from '@/composables/usePhoneChatHistory'
+import { usePhonePush } from '@/composables/usePhonePush'
 import { useSidebarLayout } from '@/composables/useSidebarLayout'
 import { useTabNotifications } from '@/composables/useTabNotifications'
 import { useTerminals } from '@/composables/useTerminals'
@@ -83,6 +84,9 @@ usePhoneChatHistory()
 useLimitPolicySync()
 useBullSlashCommands()
 const { isChatRoute, shownChatId, openChat } = useChatNavigation()
+const { dragProgress, isInstant, underClass, underStyle, leaveSwiped } = usePhonePush(
+  () => isChatRoute.value
+)
 const { here, openHere, toggleDrawer } = useTerminals()
 
 const isChatShown = computed(() => isNarrow.value || layout.value !== 'full')
@@ -232,30 +236,32 @@ watch(
       <SessionSidebar
         v-show="isChatRoute"
         is-phone
-        class="min-h-0 min-w-0 flex-1 pt-safe px-safe"
-        :class="{ invisible: activeTab }"
+        class="phone-under min-h-0 min-w-0 flex-1 pt-safe px-safe"
+        :class="underClass"
+        :style="underStyle"
         :inert="!!activeTab"
         data-route-content
         @new="openNew"
       />
       <NavRoutePage v-if="!isChatRoute" class="pt-safe px-safe" edge="bottom" @new="openNew" />
-      <NavBottomBar :inert="!!activeTab && isChatRoute" />
-      <Transition
-        enter-active-class="transition-[transform,opacity] duration-200 ease-out-soft"
-        enter-from-class="translate-x-6 opacity-0"
-      >
+      <NavBottomBar
+        class="phone-under"
+        :class="underClass"
+        :style="underStyle"
+        :inert="!!activeTab && isChatRoute"
+      />
+      <Transition name="phone-push" :css="!isInstant">
         <ChatPhoneScreen
           v-if="activeTab && isChatRoute"
           :tab="activeTab"
-          class="absolute inset-0 bg-background"
+          class="absolute inset-0 bg-background shadow-lg"
           @back="activeId = null"
+          @swiped="leaveSwiped"
+          @drag="dragProgress = $event"
           @close="removeTab(activeTab.id)"
         />
       </Transition>
-      <Transition
-        enter-active-class="transition-[transform,opacity] duration-200 ease-out-soft"
-        enter-from-class="translate-x-6 opacity-0"
-      >
+      <Transition name="phone-push">
         <TerminalPhoneScreen
           v-if="shownTerminal"
           :key="shownTerminal.id"

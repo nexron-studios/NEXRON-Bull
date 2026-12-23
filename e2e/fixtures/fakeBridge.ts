@@ -10,6 +10,9 @@ import { answerOf } from './agentdAnswers'
 
 // The key `bridge.service.ts` keeps the device token under.
 const TOKEN_KEY = 'bull.bridge.token'
+/** Its connection never lives, so it only has to differ from the sockets' own numbers. */
+const OFFLINE_CONNECTION = 1000
+export const OFFLINE_MACHINE = 'laptop'
 
 interface FakeBridge {
   /** Ends the socket like a bridge that went away; the app opens the next one by itself. */
@@ -18,9 +21,11 @@ interface FakeBridge {
   isUp: boolean
 }
 
-export const test = base.extend<{ fakeBridge: FakeBridge }>({
+export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>({
+  /** The bridge's other machines; all answer like its own, `OFFLINE_MACHINE` is off */
+  machines: [[], { option: true }],
   fakeBridge: [
-    async ({ page }, use) => {
+    async ({ page, machines }, use) => {
       const now = Date.now()
       let current: WebSocketRoute | null = null
       let connection = 0
@@ -38,8 +43,16 @@ export const test = base.extend<{ fakeBridge: FakeBridge }>({
         socket.onMessage((raw) => {
           const message = JSON.parse(String(raw)) as ClientMessage
           if (message.type === 'auth')
-            return send({ type: 'ready', host: 'e2e', machines: [], pushKey: null })
+            return send({ type: 'ready', host: 'e2e', machines, pushKey: null })
           if (message.type !== 'request') return
+          if (message.machine === OFFLINE_MACHINE) {
+            send({ type: 'sent', seq: message.seq, connection: OFFLINE_CONNECTION })
+            return send({
+              type: 'disconnected',
+              machine: OFFLINE_MACHINE,
+              connection: OFFLINE_CONNECTION
+            })
+          }
           send({ type: 'sent', seq: message.seq, connection: mine })
           const request = JSON.parse(message.line)
           const answer = answerOf(request, request.id ?? null, now)

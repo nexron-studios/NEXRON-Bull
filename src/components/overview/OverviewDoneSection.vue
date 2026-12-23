@@ -6,6 +6,7 @@ import {
   History,
   ListX,
   Plus,
+  RefreshCw,
   RotateCcw,
   SearchX,
   ServerOff
@@ -35,6 +36,8 @@ const { done, isPending, hasLoadingMachines, scroller } = defineProps<{
   now: number
   isPending: boolean
   isError: boolean
+  /** A list is being asked for, also again after it failed */
+  isFetching: boolean
   /** SSH hosts whose list did not arrive; the others are still shown */
   failedMachines: string[]
   /** SSH hosts whose list has not arrived yet */
@@ -172,9 +175,16 @@ const widen = () => {
     >
       <ServerOff class="size-4 shrink-0" aria-hidden="true" />
       {{ t('overview.machines_failed', { machines: failedMachines.join(', ') }) }}
-      <Button class="motion-press" variant="outline" size="sm" @click="emit('retry')">{{
-        t('sidebar.retry')
-      }}</Button>
+      <Button
+        class="motion-press"
+        variant="outline"
+        size="sm"
+        :disabled="isFetching"
+        @click="emit('retry')"
+      >
+        <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
+        {{ t('sidebar.retry') }}
+      </Button>
     </p>
 
     <!-- In the shape of what comes: search and order, a day heading, rows. -->
@@ -194,9 +204,16 @@ const widen = () => {
         :title="t('overview.done_error_title')"
         :hint="t('overview.done_error_hint')"
       >
-        <Button class="motion-press" variant="outline" size="sm" @click="emit('retry')">{{
-          t('usage.retry')
-        }}</Button>
+        <Button
+          class="motion-press"
+          variant="outline"
+          size="sm"
+          :disabled="isFetching"
+          @click="emit('retry')"
+        >
+          <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
+          {{ t('usage.retry') }}
+        </Button>
       </NchEmpty>
     </div>
 

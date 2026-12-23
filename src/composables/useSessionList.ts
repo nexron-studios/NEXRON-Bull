@@ -89,7 +89,8 @@ export const useSessionList = (
     // The rows come from the open tabs, but `recent` is the one answer from the machine itself:
     // it decides between skeleton, an empty list and "not reachable".
     isPending: recent.isPending,
-    isError: recent.isError,
+    error: recent.error,
+    isFetching: recent.isFetching,
     refetch: recent.refetch,
     reorder
   }

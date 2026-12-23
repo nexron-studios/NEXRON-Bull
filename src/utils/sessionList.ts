@@ -277,7 +277,7 @@ export const machineActivityList = ['needs', 'running', 'done'] as const
 export type MachineActivity = (typeof machineActivityList)[number]
 
 /**
- * The most pressing state of a machine's tabs, for the dot on its segment. Only a turn that
+ * The most pressing state of a machine's tabs, for the dot on its tab. Only a turn that
  * ended today counts as done; a tab that merely ended or lost its connection says nothing.
  */
 export const machineStateOf = (tabs: ChatTabState[], now: number): MachineActivity | null => {
@@ -290,10 +290,6 @@ export const machineStateOf = (tabs: ChatTabState[], now: number): MachineActivi
   const isDone = listed.some((tab) => tab.finishedAt !== null && tab.finishedAt >= today)
   return isDone ? 'done' : null
 }
-
-/** The most pressing of several machines' states, for a switch that shows only one machine. */
-export const mostPressingOf = (states: (MachineActivity | null)[]): MachineActivity | null =>
-  machineActivityList.find((activity) => states.includes(activity)) ?? null
 
 /**
  * What a waiting or running tab is doing right now; `null` once it is done. `live`: the kind of

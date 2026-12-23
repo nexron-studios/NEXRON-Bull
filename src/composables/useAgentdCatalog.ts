@@ -6,6 +6,11 @@ import { useHiddenSessionsStore } from '@/stores/hiddenSessions'
 import type { MachineEntry } from '@/types/machine.type'
 
 const RECENT_LIMIT = 30
+/**
+ * Past ssh's own connect timeout (10 s). A machine that fell asleep with its connection open never
+ * answers; without a limit it would look like one that is still loading.
+ */
+const RECENT_TIMEOUT_MS = 15 * 1000
 /** Bull's machine list only changes through the assistant, which refreshes it. */
 export const MACHINES_STALE_TIME_MS = 5 * 60 * 1000
 
@@ -50,8 +55,10 @@ export const useProfiles = (machine: MaybeRefOrGetter<Machine> = null) =>
 export const recentKey = (machine: MaybeRefOrGetter<Machine>) =>
   ['agentd', 'recent', machine, RECENT_LIMIT] as const
 
-export const fetchRecent = async (machine: Machine) =>
-  (await agentdService.ask<'recent'>({ op: 'recent', limit: RECENT_LIMIT }, machine)).sessions
+export const fetchRecent = async (machine: Machine) => {
+  const request = { op: 'recent', limit: RECENT_LIMIT } as const
+  return (await agentdService.ask<'recent'>(request, machine, RECENT_TIMEOUT_MS)).sessions
+}
 
 export const useRecentSessions = (machine: MaybeRefOrGetter<Machine> = null) =>
   useQuery({

@@ -49,7 +49,7 @@ const runningRow = (key: string): SessionRow => ({
 const keysFrom = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, at) => `r${from + at}`)
 
-const mountList = (rows: SessionRow[]) =>
+const mountList = (rows: SessionRow[], props: Record<string, unknown> = {}) =>
   mount(SessionGroupList, {
     props: {
       groups: [{ group: 'running', rows }],
@@ -61,7 +61,8 @@ const mountList = (rows: SessionRow[]) =>
       isError: false,
       isRanked: false,
       machine: null,
-      machineLabel: 'Dieser PC'
+      machineLabel: 'Dieser PC',
+      ...props
     },
     global: {
       plugins: [i18n, createPinia()],
@@ -79,5 +80,47 @@ describe('SessionGroupList', () => {
     wrapper.findComponent(VueDraggable).vm.$emit('update:modelValue', dragged)
 
     expect(wrapper.emitted('reorder')).toEqual([[['r2', 'r1', ...keysFrom(3, 20)]]])
+  })
+
+  it('should name the other machine that waits and switch to it', async () => {
+    const wrapper = mountList([runningRow('r1')], {
+      groups: [
+        { group: 'needs', rows: [] },
+        { group: 'running', rows: [runningRow('r1')] }
+      ],
+      waitingElsewhere: [
+        { key: 'studio-pc', label: 'studio-pc', state: 'needs', isUnreachable: false }
+      ]
+    })
+
+    expect(wrapper.text()).toContain('Nothing here is waiting for you')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'studio-pc needs you')
+      ?.trigger('click')
+
+    expect(wrapper.emitted('showMachine')).toEqual([['studio-pc']])
+  })
+
+  it('should say that a machine is out of reach above the chats it last knew', () => {
+    const wrapper = mountList([runningRow('r1')], {
+      isError: true,
+      isUnreachable: true,
+      machineLabel: 'studio-pc'
+    })
+
+    expect(wrapper.get('[role="status"]').text()).toContain('studio-pc unreachable')
+  })
+
+  it('should not call a machine out of reach when only its list failed', () => {
+    const wrapper = mountList([], {
+      groups: [],
+      hasRows: false,
+      isError: true,
+      machineLabel: 'studio-pc'
+    })
+
+    expect(wrapper.text()).toContain('List from studio-pc not loaded')
+    expect(wrapper.text()).not.toContain('unreachable')
   })
 })

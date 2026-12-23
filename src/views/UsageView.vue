@@ -46,8 +46,16 @@ const {
   isFetching: isQuotaFetching,
   refresh: refreshQuota
 } = useQuota()
-const { usage, isPending, isError, isPlaceholder, loadingMachines, failedMachines, refetch } =
-  useUsageHistory(range)
+const {
+  usage,
+  isPending,
+  isError,
+  isPlaceholder,
+  loadingMachines,
+  failedMachines,
+  fetchingMachines,
+  refetch
+} = useUsageHistory(range)
 
 const rangeOptions = computed(() =>
   usageRangeList.map((n) => ({
@@ -73,6 +81,8 @@ const machineNote = computed(() => {
 
 const refresh = () => void refreshQuota()
 const retryUsage = () => void refetch()
+// Only this computer: another machine may take minutes for its first scan.
+const isRetryingUsage = computed(() => fetchingMachines.value.includes(null))
 </script>
 
 <template>
@@ -108,6 +118,7 @@ const retryUsage = () => void refetch()
           :accounts
           :isPending="isQuotaPending"
           :isError="isQuotaError"
+          :isFetching="isQuotaFetching"
           :now="now.getTime()"
           @retry="refresh"
         />
@@ -134,9 +145,15 @@ const retryUsage = () => void refetch()
         :title="t('usage.error_title')"
         :hint="t('usage.error_hint')"
       >
-        <Button class="motion-press" variant="outline" @click="retryUsage">{{
-          t('usage.retry')
-        }}</Button>
+        <Button
+          class="motion-press"
+          variant="outline"
+          :disabled="isRetryingUsage"
+          @click="retryUsage"
+        >
+          <RefreshCw :class="{ 'animate-spin': isRetryingUsage }" aria-hidden="true" />
+          {{ t('usage.retry') }}
+        </Button>
       </NchEmpty>
       <NchEmpty
         v-else-if="rangeTotal === 0"

@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { FolderOpen, History, Monitor, Play, Plus, Sparkles, UserRound, Zap } from '@lucide/vue'
+import {
+  CircleAlert,
+  FolderOpen,
+  History,
+  Monitor,
+  Play,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Unplug,
+  UserRound,
+  Zap
+} from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import { isUnreachableError } from '@/api/agentdErrors'
 import BrandClawdMark from '@/components/brand/BrandClawdMark.vue'
 import ChatTitleText from '@/components/chat/ChatTitleText.vue'
 import NchEmpty from '@/components/common/NchEmpty.vue'
@@ -65,6 +78,7 @@ const hasOtherMachines = useHasOtherMachines()
 const machine = computed(() => (machineChoice.value === THIS_MACHINE ? null : machineChoice.value))
 const profiles = useProfiles(machine)
 const recent = useRecentSessions(machine)
+const isRecentUnreachable = computed(() => isUnreachableError(recent.error.value))
 const { canHaveWorktree, isWorktreeWanted, isWorktreePlanned, isSettled } = useWorktreeOffer(
   cwd,
   machine
@@ -344,6 +358,23 @@ watch([offeredProfiles, folders], fillDefaults)
           <template v-if="recent.isPending.value">
             <Skeleton v-for="row in RESUME_SKELETON_ROWS" :key="row" class="mb-2 h-12 w-full" />
           </template>
+          <NchEmpty
+            v-else-if="recent.isError.value && !recent.data.value"
+            :icon="isRecentUnreachable ? Unplug : CircleAlert"
+            :title="
+              t(isRecentUnreachable ? 'sidebar.offline_title' : 'sidebar.list_failed_title', {
+                machine: nameOf(machine)
+              })
+            "
+            :hint="t('sidebar.offline_hint')"
+            size="sm"
+          >
+            <!-- Asking again brings the skeleton back, so the button needs no state of its own. -->
+            <Button variant="outline" size="sm" @click="recent.refetch()">
+              <RefreshCw aria-hidden="true" />
+              {{ t(isRecentUnreachable ? 'sidebar.retry' : 'usage.retry') }}
+            </Button>
+          </NchEmpty>
           <NchEmpty
             v-else-if="!recent.data.value?.length"
             :icon="History"

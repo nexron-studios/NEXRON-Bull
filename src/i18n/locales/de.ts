@@ -420,9 +420,10 @@ export default {
     new_session: 'Neue Session',
     search: 'Sessions durchsuchen',
     search_placeholder: 'Titel, Ordner oder Account',
-    tab_count: '{n} offener Tab | {n} offene Tabs',
     machine_state: { needs: 'braucht dich', running: 'arbeitet', done: 'fertig' },
-    other_machines_state: 'Auf einem anderen Rechner: {state}',
+    unreachable: 'nicht erreichbar',
+    waiting_elsewhere: '{machine} braucht dich',
+    group_empty_elsewhere: 'Hier wartet nichts auf dich',
     groups: {
       needs: 'Braucht dich',
       running: 'Läuft',
@@ -448,6 +449,7 @@ export default {
     full_width: 'Volle Breite',
     rail_item: '{title}, {status}',
     offline_title: '{machine} nicht erreichbar',
+    list_failed_title: 'Liste von {machine} nicht geladen',
     offline_hint: 'Die Liste kam nicht an. Laufende Tabs dort arbeiten weiter.',
     retry: 'Neu verbinden',
     group_empty: {

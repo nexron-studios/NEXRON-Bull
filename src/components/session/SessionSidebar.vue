@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { PanelLeftClose, Plus, Search } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
@@ -9,17 +9,17 @@ import NchIconButton from '@/components/common/NchIconButton.vue'
 import NchThemeToggle from '@/components/common/NchThemeToggle.vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsContent, TabsList } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import ChatNotifyToggle from '@/components/chat/ChatNotifyToggle.vue'
 import NavSegments from '@/components/nav/NavSegments.vue'
 import PowerMenu from '@/components/power/PowerMenu.vue'
 import SessionGroupList from '@/components/session/SessionGroupList.vue'
-import SessionMachinePicker from '@/components/session/SessionMachinePicker.vue'
-import SessionMachineTab from '@/components/session/SessionMachineTab.vue'
+import SessionMachineTabs from '@/components/session/SessionMachineTabs.vue'
 import SessionPhoneHeader from '@/components/session/SessionPhoneHeader.vue'
 import SessionQuotaFooter from '@/components/session/SessionQuotaFooter.vue'
 import StaleAgentdCard from '@/components/update/StaleAgentdCard.vue'
 import UpdateSidebarCard from '@/components/update/UpdateSidebarCard.vue'
+import { isUnreachableError } from '@/api/agentdErrors'
 import { isDesktopApp } from '@/lib/platform'
 import SessionSearchField from '@/components/session/SessionSearchField.vue'
 import SettingsLink from '@/components/settings/SettingsLink.vue'
@@ -29,6 +29,8 @@ import { useSidebarMachine } from '@/composables/useSidebarMachine'
 import { useShortcutLabels } from '@/composables/useShortcutLabels'
 import { NEW_SESSION_CHORD } from '@/utils/shortcuts'
 import { useChatStore } from '@/stores/chat'
+import { machineTabsOf, waitingElsewhereOf } from '@/utils/machineTabs'
+import { tabDirectionOf, type TabDirection } from '@/utils/motion'
 import type { SessionRow } from '@/utils/sessionList'
 
 // `isWide`: the sidebar fills the window, rows become one-line columns and the header tools move in.
@@ -53,12 +55,36 @@ const { labelOf } = useShortcutLabels()
 const chat = useChatStore()
 const { activeId } = storeToRefs(chat)
 const { shownChatId } = useChatNavigation()
-const { machineKey, machine, machineLabel, segments, tabsByMachine, switcherKind } =
-  useSidebarMachine()
-const { rows, groups, now, isRanked, isPending, isError, refetch, reorder } = useSessionList(
+const {
+  machineKey,
   machine,
-  query
+  machineLabel,
+  segments,
+  tabsByMachine,
+  listErrors,
+  unreachable,
+  switcherKind
+} = useSidebarMachine()
+const { rows, groups, now, isRanked, isPending, error, isFetching, refetch, reorder } =
+  useSessionList(machine, query)
+
+const direction = ref<TabDirection>('next')
+const hasSwitched = ref(false)
+
+const hasListFailed = computed(() => !!error.value || listErrors.value.has(machine.value))
+const isUnreachable = computed(
+  () => isUnreachableError(error.value) || unreachable.value.has(machine.value)
 )
+const machineTabs = computed(() =>
+  machineTabsOf(
+    segments.value,
+    machineKey.value,
+    tabsByMachine.value,
+    unreachable.value,
+    now.value.getTime()
+  )
+)
+const waitingElsewhere = computed(() => waitingElsewhereOf(machineTabs.value))
 
 const toggleSearch = () => {
   isSearchOpen.value = !isSearchOpen.value
@@ -73,6 +99,20 @@ const open = (row: SessionRow) => {
   activeId.value = row.tab.id
   emit('opened')
 }
+
+// Before the render that swaps the lists, so both already move the right way.
+watch(
+  machineKey,
+  (next, previous) => {
+    direction.value = tabDirectionOf(
+      segments.value.map((segment) => segment.key),
+      previous,
+      next
+    )
+    hasSwitched.value = true
+  },
+  { flush: 'pre' }
+)
 
 onMounted(() => {
   if (hasSearchOnOpen) toggleSearch()
@@ -149,71 +189,59 @@ onMounted(() => {
     </div>
 
     <Tabs v-model="machineKey" class="min-h-0 flex-1 gap-0">
-      <!-- Hosts come from ~/.ssh/config; until they arrive the switcher keeps its place. -->
+      <!-- Bull's machine list; until it arrives the switch keeps its place. -->
       <Skeleton
         v-if="switcherKind === 'pending'"
         class="mx-3 h-9 shrink-0 rounded-lg"
         :class="{ 'max-w-md': isWide }"
       />
-      <div
-        v-else-if="switcherKind === 'picker'"
-        class="mx-3 shrink-0"
-        :class="{ 'max-w-md': isWide }"
-      >
-        <SessionMachinePicker
-          v-model="machineKey"
-          :segments
-          :tabs-by-machine="tabsByMachine"
-          :now="now.getTime()"
-        />
-      </div>
-      <TabsList
-        v-else-if="switcherKind === 'segments'"
-        :aria-label="t('chat.machine')"
-        class="mx-3 h-9 w-auto max-w-full shrink-0 scrollbar-none justify-start overflow-x-auto group-data-horizontal/tabs:h-9"
-        :class="{ 'max-w-md': isWide }"
-      >
-        <SessionMachineTab
-          v-for="segment in segments"
-          :key="segment.key"
-          :value="segment.key"
-          :label="segment.label"
-          :is-remote="segment.machine !== null"
-          :tabs="tabsByMachine.get(segment.machine) ?? []"
-          :now="now.getTime()"
-          :is-selected="segment.key === machineKey"
-        />
-      </TabsList>
-      <!-- Without segments there is no tab to label the panel, so it is a region named after
+      <SessionMachineTabs
+        v-else-if="switcherKind === 'tabs'"
+        :tabs="machineTabs"
+        :selected="machineKey"
+        class="mx-3"
+        :class="{ 'w-fit max-w-[calc(100%-1.5rem)] min-w-md': isWide }"
+      />
+      <!-- Without the switch there is no tab to label the panel, so it is a region named after
            the machine instead of a tab panel pointing at a trigger that does not exist. -->
       <TabsContent
         :value="machineKey"
-        class="flex min-h-0 flex-col"
+        class="relative flex min-h-0 flex-col overflow-x-clip"
         v-bind="
-          switcherKind === 'segments'
+          switcherKind === 'tabs'
             ? {}
             : { role: 'region', 'aria-labelledby': undefined, 'aria-label': machineLabel }
         "
       >
-        <SessionGroupList
-          :groups
-          :query
-          :active-id="shownChatId"
-          :now="now.getTime()"
-          :has-rows="rows.length > 0"
-          :is-pending="isPending"
-          :is-error="isError"
-          :is-ranked="isRanked"
-          :machine
-          :machine-label="machineLabel"
-          :is-wide
-          :has-fab="isPhone"
-          @open="open"
-          @new="emit('new')"
-          @reset-search="resetSearch"
-          @retry="refetch()"
-          @reorder="reorder"
-        />
+        <!-- Another machine's list comes in from the side of its tab while the old one leaves the
+             other way (transitions.css). -->
+        <Transition :name="`machine-${direction}`">
+          <SessionGroupList
+            :key="machineKey"
+            :groups
+            :query
+            :active-id="shownChatId"
+            :now="now.getTime()"
+            :has-rows="rows.length > 0"
+            :is-pending="isPending && !hasListFailed"
+            :is-error="hasListFailed"
+            :is-unreachable="isUnreachable"
+            :is-fetching="isFetching"
+            :is-ranked="isRanked"
+            :machine
+            :machine-label="machineLabel"
+            :waiting-elsewhere="waitingElsewhere"
+            :is-wide
+            :has-fab="isPhone"
+            :class="{ 'machine-switched': hasSwitched }"
+            @open="open"
+            @new="emit('new')"
+            @reset-search="resetSearch"
+            @retry="refetch()"
+            @reorder="reorder"
+            @show-machine="(key) => (machineKey = key)"
+          />
+        </Transition>
       </TabsContent>
     </Tabs>
     <UpdateSidebarCard v-if="!isPhone && isDesktopApp()" />

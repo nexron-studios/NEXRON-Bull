@@ -22,7 +22,7 @@ const copyId = () => void copyText(sessionId)
   <Tooltip>
     <TooltipTrigger as-child>
       <span
-        class="flex min-w-0 cursor-copy font-mono text-meta transition-colors duration-150 hover:text-foreground pointer-coarse:pointer-events-none"
+        class="flex min-w-0 cursor-copy overflow-hidden font-mono text-meta transition-colors duration-150 hover:text-foreground pointer-coarse:pointer-events-none"
         data-copy-id
         @mousedown.prevent
         @click.stop="copyId"

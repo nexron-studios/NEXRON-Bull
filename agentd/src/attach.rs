@@ -14,6 +14,7 @@ use crate::commands::SlashCommand;
 use crate::models::ClaudeModel;
 use crate::daemon::{Daemon, DaemonError};
 use crate::partial_reply::PartialReply;
+use crate::power;
 use crate::protocol::{Event, LimitState, StartParams};
 
 /// What a running tab sends again to an app that attaches. Its pump holds the lock while it takes
@@ -48,6 +49,10 @@ impl Replayable {
             Some("system") if event["subtype"] == "bridge_state" => self.bridge_state = Some(event.clone()),
             _ => {}
         }
+    }
+
+    pub(crate) fn has_background_agents(&self) -> bool {
+        self.background_tasks.as_ref().is_some_and(power::lists_agents)
     }
 }
 
@@ -153,21 +158,23 @@ fn is_missed_turn_end(idle_since: u64, working_since: u64, now: u64) -> bool {
 }
 
 impl<W: Write + Send + 'static> Daemon<W> {
+    /// For a tab counted as working: since when, and since when its Claude says it is idle.
+    pub(crate) fn idle_despite_turn(&self, tab: &str) -> Option<(u64, u64)> {
+        let (profile, pid, working_since) = self
+            .with_session(tab, |session| {
+                session.is_working.then(|| (session.params.profile.clone(), session.child.id(), session.working_since))
+            })
+            .flatten()?;
+        // Read without the sessions lock: every tab's pump waits on it.
+        let idle_since = live::idle_since(&profile_dir(profile).ok()?, pid)?;
+        Some((working_since, idle_since))
+    }
+
     /// A chat counts as working from a sent message to its result. Claude's own session file
     /// settles it when that result never reached agentd: otherwise a restarted app shows the
     /// chat as working, and a handoff waits for its end, until the chat is stopped.
     pub(crate) fn settle_missed_turn_end(&self, tab: &str) {
-        let Some((profile, pid, working_since)) = self
-            .with_session(tab, |session| {
-                session.is_working.then(|| (session.params.profile.clone(), session.child.id(), session.working_since))
-            })
-            .flatten()
-        else {
-            return;
-        };
-        // Read without the sessions lock: every tab's pump waits on it.
-        let Ok(profile) = profile_dir(profile) else { return };
-        let Some(idle_since) = live::idle_since(&profile, pid) else { return };
+        let Some((working_since, idle_since)) = self.idle_despite_turn(tab) else { return };
         if !is_missed_turn_end(idle_since, working_since, now_ms()) {
             return;
         }

@@ -380,6 +380,7 @@ export default {
     comment_placeholder: 'What should Claude change here?',
     comment_placeholder_general: 'Anything else? (optional)',
     notes_title: 'Notes on the marks',
+    notes_button: 'Notes',
     marks_title: 'Marks',
     note_label: 'Note on this spot',
     note_placeholder: 'What should change here?',
@@ -398,7 +399,8 @@ export default {
     cancel: 'Cancel',
     comment_line: 'About {ref}: {comment}',
     reference: '[Image {n} ({name})]',
-    close_warning: 'The comment or markup is not in your message yet. Do it again to discard it.',
+    unapplied: 'Your marks are not in the message yet.',
+    unapplied_apply: 'Add them',
     too_large: 'The marked image is too large for Claude.',
     marked_limit: 'At most {max} images per message. Remove an image first.',
     send_empty: 'This image cannot be sent, and without a comment there is nothing to send.'
@@ -531,6 +533,20 @@ export default {
   theme: {
     to_light: 'Switch to light theme',
     to_dark: 'Switch to dark theme'
+  },
+  power: {
+    title: 'Power',
+    armed: 'Power: shuts down when everything is finished',
+    keep_awake: 'Stay awake while Claude works',
+    keep_awake_hint: 'Also for Claude in a terminal. With the lid closed the Mac still sleeps.',
+    shutdown: 'Shut down when everything is finished',
+    shutdown_hint: 'Once, with 60 seconds to cancel. Not while a chat waits for you.',
+    refused:
+      'macOS does not let Bull shut down the Mac. Allow “System Events” for Bull in System Settings › Privacy & Security › Automation.',
+    countdown: {
+      message: 'All Claude sessions are finished. The Mac shuts down in 60 seconds.',
+      now: 'Shut down now'
+    }
   },
   notifications: {
     title: 'Notifications',
@@ -1186,7 +1202,7 @@ export default {
     },
     appearance: {
       description:
-        'Light or dark, and the colour Bull accents with. The bull and the Claude mark follow it at once, in the browser tab and in the taskbar or Dock too while Bull runs. The installed icon stays blue.',
+        'Light or dark, and the colour Bull accents with. The bull and the Claude mark follow it at once, in the browser tab and in the taskbar or Dock too while Bull runs. The installed icon keeps its colour.',
       theme: 'Theme',
       themes: { auto: 'System', light: 'Light', dark: 'Dark' },
       zoom: 'Size',

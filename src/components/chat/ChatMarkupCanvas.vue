@@ -22,7 +22,7 @@ import { eraseAlong } from '@/utils/markupEraser'
 
 // Drawing layer over the image, at the image's natural resolution. Pointer events cover mouse,
 // pen and touch alike; one pointer draws at a time, so a resting palm does not add a stroke.
-// Every finished mark opens its note field; a click on a number opens it again.
+// Only a pin and a frame ask for a note, as they point at something; a click on a number opens it again.
 const { natural } = defineProps<{ natural: Size }>()
 
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -173,8 +173,8 @@ const handleUp = (event: PointerEvent) => {
       ...markup.strokes.value,
       { ...stroke, anchor: anchorOf(stroke.tool, stroke.points) }
     ])
-    // On the phone the keyboard would cover the image after every line; there a tap opens it.
-    placing.openNote(stroke.id, !isPhone.value)
+    // On the phone the keyboard would cover the image after every frame; there a tap opens it.
+    if (stroke.tool === 'rect') placing.openNote(stroke.id, !isPhone.value)
   }
   // One drag is one undo step, however many strokes it cut.
   if (left && left !== markup.strokes.value) markup.commit([...left])

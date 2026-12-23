@@ -8,6 +8,7 @@ import {
   colorSchemeCssOf,
   colorSchemePresetOf
 } from '../colorScheme'
+import { iconColorOf } from '@/theme/colorSchemes'
 import indexHtml from '../../../index.html?raw'
 import faviconSvg from '../../../public/favicon.svg?raw'
 
@@ -49,6 +50,18 @@ describe('colorSchemeCssOf', () => {
     const css = colorSchemeCssOf('rose')
     expect(css.startsWith('html:not(.dark){--brand:#e0527f;')).toBe(true)
     expect(css).toContain('html.dark{--brand:#e0527f;')
+    expect(css).toContain('--logo:#e0527f;')
+  })
+})
+
+describe('iconColorOf', () => {
+  it('should paint the Night Desk icon like favicon.svg, not in the accent', () => {
+    expect(iconColorOf('night-desk')).toBe('#9fa9ff')
+    expect(faviconSvg).toContain('fill="#9fa9ff"')
+  })
+
+  it('should paint the icon of another preset in its accent', () => {
+    expect(iconColorOf('rose')).toBe('#e0527f')
   })
 })
 
@@ -85,7 +98,7 @@ describe('bullIconUrlOf', () => {
 
   it('should keep the rest of the drawing as it is', () => {
     const svg = decode(bullIconUrlOf(faviconSvg, '#e0457b'))
-    expect(svg.replace('#e0457b', '#4d7cff')).toBe(faviconSvg)
+    expect(svg.replace('#e0457b', '#9fa9ff')).toBe(faviconSvg)
   })
 
   it('should hand out an SVG data URL', () => {

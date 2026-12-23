@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
-import { usePreferredReducedMotion } from '@vueuse/core'
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { TabsList } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import SessionMachineTab from '@/components/session/SessionMachineTab.vue'
@@ -39,7 +39,14 @@ watch(
     reveal(motion.value === 'reduce' ? 'auto' : 'smooth')
   }
 )
-onMounted(() => reveal('auto'))
+// On a phone the row can mount hidden behind another page, without a width to centre in: it reveals
+// whenever it gets one, which on a normal mount is right away.
+let hasWidth = false
+useResizeObserver(list, () => {
+  const hadWidth = hasWidth
+  hasWidth = !!list.value?.clientWidth
+  if (hasWidth && !hadWidth) reveal('auto')
+})
 </script>
 
 <template>

@@ -5,9 +5,11 @@ import {
   tryOnScopeDispose,
   useStorage
 } from '@vueuse/core'
+import { useQueryClient } from '@tanstack/vue-query'
 import { storeToRefs } from 'pinia'
 import { agentdService, type Machine } from '@/api/services/agentd.service'
-import { useMachines } from '@/composables/useAgentdCatalog'
+import { isUnreachableError } from '@/api/agentdErrors'
+import { recentKey, useMachines } from '@/composables/useAgentdCatalog'
 import { useAllRecentSessions } from '@/composables/useAllRecentSessions'
 import { useMachineNames } from '@/composables/useMachineNames'
 import { useChatStore } from '@/stores/chat'
@@ -69,15 +71,34 @@ export const useSidebarMachine = createSharedComposable(() => {
   // Asked in the background, so a machine that is off says so before anyone taps it. The quota
   // polls every machine as well, so this opens no connection of its own.
   const recents = useAllRecentSessions()
+  const queryClient = useQueryClient()
+  const listErrors = recents.errors
   const unreachable = computed(
     () =>
-      new Set<Machine>([...recents.failedMachines.value, ...(recents.isError.value ? [null] : [])])
+      new Set<Machine>(
+        [...listErrors.value].flatMap(([host, error]) => (isUnreachableError(error) ? [host] : []))
+      )
   )
   // A phone's socket that dropped failed every question on it: ask again once it is back, not only
   // at the next poll.
   tryOnScopeDispose(
     agentdService.onReady(() => {
       if (unreachable.value.size) void recents.refetch()
+    })
+  )
+  // A tab there reports, so the machine is back (its chats attached again, or it woke up): ask at
+  // once, or a chat waiting on it would stay hidden behind "not reachable" until the next poll.
+  // Its last known status alone proves nothing: it outlives a machine that fell asleep.
+  tryOnScopeDispose(
+    agentdService.onEvent((event) => {
+      if (!unreachable.value.size || !('tab' in event)) return
+      const tab = tabs.value.find(({ id }) => id === event.tab)
+      if (!tab || !unreachable.value.has(tab.machine)) return
+      // Not cancelling: a streaming reply sends an event per token.
+      void queryClient.refetchQueries(
+        { queryKey: recentKey(tab.machine) },
+        { cancelRefetch: false }
+      )
     })
   )
   // One pass over the tabs for all segments; it runs on every streamed token.
@@ -123,6 +144,7 @@ export const useSidebarMachine = createSharedComposable(() => {
     machineLabel,
     segments,
     tabsByMachine,
+    listErrors,
     unreachable,
     switcherKind
   }

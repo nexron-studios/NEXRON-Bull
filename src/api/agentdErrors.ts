@@ -22,3 +22,7 @@ export class AgentdDisconnectedError extends Error {
     this.machine = machine
   }
 }
+
+/** The machine did not answer at all; any other error came from an agentd that is there. */
+export const isUnreachableError = (error: unknown): boolean =>
+  error instanceof AgentdDisconnectedError || error instanceof AgentdTimeoutError

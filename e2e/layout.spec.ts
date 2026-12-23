@@ -64,6 +64,22 @@ test.describe('with five machines', () => {
     )
     await expectLayoutHolds(page, isMobile)
   })
+
+  test('the picked tab is in view when the list was hidden at first', async ({ page }, {
+    project
+  }) => {
+    test.skip(!project.name.startsWith('phone'), 'only the phone hides the list behind a page')
+    await page.addInitScript(
+      (machine) => localStorage.setItem('bull.sidebar.machine', machine),
+      OFFLINE_MACHINE
+    )
+    await page.goto('/usage')
+    await expect(page.getByText('demo-app').filter({ visible: true }).first()).toBeVisible()
+    await page.getByRole('link', { name: 'Chats' }).click()
+    const tab = page.getByRole('tab', { name: OFFLINE_MACHINE }).filter({ visible: true })
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(tab).toBeInViewport({ ratio: 0.95 })
+  })
 })
 
 // Without a stored token Bull asks for one; this screen needs no bridge.

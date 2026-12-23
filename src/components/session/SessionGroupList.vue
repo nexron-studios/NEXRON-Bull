@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef, watch, type Component } from 'vue'
 import {
+  CircleAlert,
   Coffee,
   Inbox,
   MessageSquareDashed,
@@ -54,6 +55,7 @@ const {
   hasRows,
   isPending,
   isError,
+  isUnreachable = false,
   isFetching = false,
   isRanked,
   machine,
@@ -69,8 +71,10 @@ const {
   /** The machine has sessions at all, before the search narrows them */
   hasRows: boolean
   isPending: boolean
-  /** The machine does not answer; its rows, if any, are what the app last knew */
+  /** The machine's list did not arrive; its rows, if any, are what the app last knew */
   isError: boolean
+  /** ... because the machine does not answer at all */
+  isUnreachable?: boolean
   isFetching?: boolean
   /** Search hits in ranked order: no dragging */
   isRanked: boolean
@@ -137,6 +141,13 @@ const emptyHintOf = (group: AlwaysShownGroup) => {
     ? t('sidebar.group_empty.running.hint_phone')
     : t(`sidebar.group_empty.${group}.hint`, { key: labelOf(NEW_SESSION_CHORD) })
 }
+const failureIcon = computed(() => (isUnreachable ? Unplug : CircleAlert))
+const failureTitle = computed(() =>
+  isUnreachable
+    ? t('sidebar.offline_title', { machine: machineLabel })
+    : t('sidebar.list_failed_title', { machine: machineLabel })
+)
+const retryLabel = computed(() => (isUnreachable ? t('sidebar.retry') : t('usage.retry')))
 // On a phone the list is the whole screen; its whole-list empty states get the large tile.
 const emptySize = computed(() => (isPhone.value ? 'md' : 'sm'))
 // A whole-list state waits until the list it replaces has mostly faded (100 ms), otherwise both
@@ -201,16 +212,14 @@ watch(
 
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col">
-    <!-- Out of reach with chats in the list: they are only what the app last knew. -->
+    <!-- The list did not arrive, but there are chats: they are only what the app last knew. -->
     <div
       v-if="isError && hasRows"
       role="status"
       class="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-2.5 text-meta text-muted-foreground"
     >
-      <Unplug class="size-3.5 shrink-0" aria-hidden="true" />
-      <span class="min-w-0 flex-1 truncate">{{
-        t('sidebar.offline_title', { machine: machineLabel })
-      }}</span>
+      <component :is="failureIcon" class="size-3.5 shrink-0" aria-hidden="true" />
+      <span class="min-w-0 flex-1 truncate">{{ failureTitle }}</span>
       <Button
         variant="ghost"
         size="xs"
@@ -219,7 +228,7 @@ watch(
         @click="emit('retry')"
       >
         <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
-        {{ t('sidebar.retry') }}
+        {{ retryLabel }}
       </Button>
     </div>
     <!-- The one scroll area of the sidebar: group headings stick to its top. `relative` makes it
@@ -241,15 +250,15 @@ watch(
       >
         <NchEmpty
           v-if="!hasRows && isError"
-          :icon="Unplug"
-          :title="t('sidebar.offline_title', { machine: machineLabel })"
+          :icon="failureIcon"
+          :title="failureTitle"
           :hint="t('sidebar.offline_hint')"
           :size="emptySize"
           :class="EMPTY_ENTER"
         >
           <Button variant="outline" size="sm" :disabled="isFetching" @click="emit('retry')">
             <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
-            {{ t('sidebar.retry') }}
+            {{ retryLabel }}
           </Button>
         </NchEmpty>
         <!-- On a phone the list is the home screen: an empty one is the sleeping Clawd. Beside an

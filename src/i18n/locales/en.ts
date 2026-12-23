@@ -444,6 +444,7 @@ export default {
     full_width: 'Full width',
     rail_item: '{title}, {status}',
     offline_title: '{machine} unreachable',
+    list_failed_title: 'List from {machine} not loaded',
     offline_hint: 'The list did not arrive. Running tabs there keep working.',
     retry: 'Reconnect',
     group_empty: {

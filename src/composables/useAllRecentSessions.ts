@@ -13,13 +13,21 @@ const RECENT_STALE_TIME_MS = 15 * 1000
  * on its own: an offline host is listed in `failedMachines`, the others stay readable.
  */
 export const useAllRecentSessions = () => {
-  const { answers, isPending, isError, isFetching, failedMachines, loadingMachines, refetch } =
-    usePerMachineQueries((machine) => ({
-      queryKey: recentKey(machine),
-      queryFn: () => fetchRecent(machine),
-      staleTime: RECENT_STALE_TIME_MS,
-      refetchInterval: RECENT_POLL_MS
-    }))
+  const {
+    answers,
+    errors,
+    isPending,
+    isError,
+    isFetching,
+    failedMachines,
+    loadingMachines,
+    refetch
+  } = usePerMachineQueries((machine) => ({
+    queryKey: recentKey(machine),
+    queryFn: () => fetchRecent(machine),
+    staleTime: RECENT_STALE_TIME_MS,
+    refetchInterval: RECENT_POLL_MS
+  }))
 
   const hidden = useHiddenSessionsStore()
   const perMachine = computed(() =>
@@ -29,5 +37,14 @@ export const useAllRecentSessions = () => {
     }))
   )
 
-  return { perMachine, isPending, isError, isFetching, failedMachines, loadingMachines, refetch }
+  return {
+    perMachine,
+    errors,
+    isPending,
+    isError,
+    isFetching,
+    failedMachines,
+    loadingMachines,
+    refetch
+  }
 }

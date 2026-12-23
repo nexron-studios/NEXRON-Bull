@@ -199,6 +199,7 @@ const resume = ({ source, machine }: DoneSession) => {
         :now="now.getTime()"
         :is-pending="isDonePending"
         :is-error="isDoneError"
+        :is-fetching="isDoneFetching"
         :failed-machines="failedMachines"
         :has-loading-machines="loadingMachines.length > 0"
         :scroller="page"

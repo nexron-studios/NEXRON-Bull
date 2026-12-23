@@ -28,18 +28,35 @@ const fetchUsage = async (days: number, machine: Machine): Promise<UsageReport> 
  * (`isPlaceholder`); filter it through the current day axis before summing.
  */
 export const useUsageHistory = (days: MaybeRefOrGetter<number>) => {
-  const { answers, isPending, isError, isPlaceholder, loadingMachines, failedMachines, refetch } =
-    usePerMachineQueries<UsageReport>((machine) => ({
-      queryKey: usageKey(machine, toValue(days)),
-      queryFn: () => fetchUsage(toValue(days), machine),
-      staleTime: USAGE_STALE_TIME_MS,
-      refetchInterval: USAGE_POLL_MS,
-      placeholderData: keepPreviousData
-    }))
+  const {
+    answers,
+    isPending,
+    isError,
+    isPlaceholder,
+    loadingMachines,
+    failedMachines,
+    fetchingMachines,
+    refetch
+  } = usePerMachineQueries<UsageReport>((machine) => ({
+    queryKey: usageKey(machine, toValue(days)),
+    queryFn: () => fetchUsage(toValue(days), machine),
+    staleTime: USAGE_STALE_TIME_MS,
+    refetchInterval: USAGE_POLL_MS,
+    placeholderData: keepPreviousData
+  }))
 
   const usage = computed<MachineUsage[]>(() =>
     answers.value.map(({ machine, data }) => ({ machine, ...data }))
   )
 
-  return { usage, isPending, isError, isPlaceholder, loadingMachines, failedMachines, refetch }
+  return {
+    usage,
+    isPending,
+    isError,
+    isPlaceholder,
+    loadingMachines,
+    failedMachines,
+    fetchingMachines,
+    refetch
+  }
 }

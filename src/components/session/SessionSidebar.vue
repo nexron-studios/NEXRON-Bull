@@ -19,6 +19,7 @@ import SessionPhoneHeader from '@/components/session/SessionPhoneHeader.vue'
 import SessionQuotaFooter from '@/components/session/SessionQuotaFooter.vue'
 import StaleAgentdCard from '@/components/update/StaleAgentdCard.vue'
 import UpdateSidebarCard from '@/components/update/UpdateSidebarCard.vue'
+import { isUnreachableError } from '@/api/agentdErrors'
 import { isDesktopApp } from '@/lib/platform'
 import SessionSearchField from '@/components/session/SessionSearchField.vue'
 import SettingsLink from '@/components/settings/SettingsLink.vue'
@@ -54,15 +55,26 @@ const { labelOf } = useShortcutLabels()
 const chat = useChatStore()
 const { activeId } = storeToRefs(chat)
 const { shownChatId } = useChatNavigation()
-const { machineKey, machine, machineLabel, segments, tabsByMachine, unreachable, switcherKind } =
-  useSidebarMachine()
-const { rows, groups, now, isRanked, isPending, isError, isFetching, refetch, reorder } =
+const {
+  machineKey,
+  machine,
+  machineLabel,
+  segments,
+  tabsByMachine,
+  listErrors,
+  unreachable,
+  switcherKind
+} = useSidebarMachine()
+const { rows, groups, now, isRanked, isPending, error, isFetching, refetch, reorder } =
   useSessionList(machine, query)
 
 const direction = ref<TabDirection>('next')
 const hasSwitched = ref(false)
 
-const isUnreachable = computed(() => isError.value || unreachable.value.has(machine.value))
+const hasListFailed = computed(() => !!error.value || listErrors.value.has(machine.value))
+const isUnreachable = computed(
+  () => isUnreachableError(error.value) || unreachable.value.has(machine.value)
+)
 const machineTabs = computed(() =>
   machineTabsOf(
     segments.value,
@@ -211,8 +223,9 @@ onMounted(() => {
             :active-id="shownChatId"
             :now="now.getTime()"
             :has-rows="rows.length > 0"
-            :is-pending="isPending && !isUnreachable"
-            :is-error="isUnreachable"
+            :is-pending="isPending && !hasListFailed"
+            :is-error="hasListFailed"
+            :is-unreachable="isUnreachable"
             :is-fetching="isFetching"
             :is-ranked="isRanked"
             :machine

@@ -449,6 +449,7 @@ export default {
     full_width: 'Volle Breite',
     rail_item: '{title}, {status}',
     offline_title: '{machine} nicht erreichbar',
+    list_failed_title: 'Liste von {machine} nicht geladen',
     offline_hint: 'Die Liste kam nicht an. Laufende Tabs dort arbeiten weiter.',
     retry: 'Neu verbinden',
     group_empty: {

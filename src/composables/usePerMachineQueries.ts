@@ -43,12 +43,23 @@ export const usePerMachineQueries = <T>(queryOf: (machine: Machine) => PerMachin
   const remoteWhere = (has: (index: number) => boolean) =>
     machines.value.filter((machine, index): machine is string => machine !== null && has(index))
 
-  // A machine that never answered goes back to pending with every new try; it stays failed until
-  // one succeeds, or its note would come and go with each poll.
-  const hasFailed = (index: number) => {
-    const query = queries.value[index]
-    return !!query && (query.isError || (query.isPending && query.errorUpdateCount > 0))
-  }
+  /**
+   * Why each machine's last answer did not arrive. One that never answered goes back to pending
+   * without its error on every new try; it keeps the last one until a try succeeds, or its note
+   * would come and go with each poll.
+   */
+  const errors = computed<ReadonlyMap<Machine, unknown>>(
+    (previous) =>
+      new Map(
+        machines.value.flatMap((machine, index) => {
+          const query = queries.value[index]
+          if (query?.isError) return [[machine, query.error] as const]
+          const isAskedAgain = !!query?.isPending && query.errorUpdateCount > 0
+          return isAskedAgain ? [[machine, previous?.get(machine)] as const] : []
+        })
+      )
+  )
+  const hasFailed = (index: number) => errors.value.has(machines.value[index] ?? null)
   const isLoading = (index: number) =>
     (queries.value[index]?.isPending ?? true) && !hasFailed(index)
 
@@ -78,6 +89,7 @@ export const usePerMachineQueries = <T>(queryOf: (machine: Machine) => PerMachin
     machines,
     answers,
     answeredAt,
+    errors,
     isPending,
     isError,
     isFetching,

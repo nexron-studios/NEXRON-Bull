@@ -103,8 +103,24 @@ describe('SessionGroupList', () => {
   })
 
   it('should say that a machine is out of reach above the chats it last knew', () => {
-    const wrapper = mountList([runningRow('r1')], { isError: true, machineLabel: 'studio-pc' })
+    const wrapper = mountList([runningRow('r1')], {
+      isError: true,
+      isUnreachable: true,
+      machineLabel: 'studio-pc'
+    })
 
     expect(wrapper.get('[role="status"]').text()).toContain('studio-pc unreachable')
+  })
+
+  it('should not call a machine out of reach when only its list failed', () => {
+    const wrapper = mountList([], {
+      groups: [],
+      hasRows: false,
+      isError: true,
+      machineLabel: 'studio-pc'
+    })
+
+    expect(wrapper.text()).toContain('List from studio-pc not loaded')
+    expect(wrapper.text()).not.toContain('unreachable')
   })
 })

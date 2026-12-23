@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, UserRound } from '@lucide/vue'
+import { CircleAlert, RefreshCw, UserRound } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import NchEmpty from '@/components/common/NchEmpty.vue'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,13 @@ import UsageSkeleton from '@/components/usage/UsageSkeleton.vue'
 import type { MachineQuota } from '@/utils/quota'
 
 // The quota cards as items of the page's card grid; loading, error and empty take one card's place.
-defineProps<{ accounts: MachineQuota[]; isPending: boolean; isError: boolean; now: number }>()
+defineProps<{
+  accounts: MachineQuota[]
+  isPending: boolean
+  isError: boolean
+  isFetching: boolean
+  now: number
+}>()
 const emit = defineEmits<{ retry: [] }>()
 
 /** Most setups have two accounts; the skeleton shows as many cards. */
@@ -28,9 +34,16 @@ const { t } = useI18n()
       :title="t('usage.quota_error_title')"
       :hint="t('usage.error_hint')"
     >
-      <Button class="motion-press" variant="outline" size="sm" @click="emit('retry')">{{
-        t('usage.retry')
-      }}</Button>
+      <Button
+        class="motion-press"
+        variant="outline"
+        size="sm"
+        :disabled="isFetching"
+        @click="emit('retry')"
+      >
+        <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
+        {{ t('usage.retry') }}
+      </Button>
     </NchEmpty>
   </div>
   <div v-else-if="!accounts.length" class="flex rounded-xl border bg-card">

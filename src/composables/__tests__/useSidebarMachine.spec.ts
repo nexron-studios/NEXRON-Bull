@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSidebarMachine } from '../useSidebarMachine'
 import { AgentdDisconnectedError } from '@/api/agentdErrors'
 import i18n from '@/i18n'
+import { useChatStore } from '@/stores/chat'
+import { newTab } from '@/utils/chatTab'
 
-const { ask, list, ready } = vi.hoisted(() => ({
+const { ask, list, ready, events } = vi.hoisted(() => ({
+  events: new Set<(event: unknown) => void>(),
   ask: vi.fn(),
   list: vi.fn(),
   ready: new Set<(machines: (string | null)[]) => void>()
@@ -19,7 +22,10 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
     ask,
     send: vi.fn(),
     waitFor: vi.fn(),
-    onEvent: () => () => {},
+    onEvent: (listener: (event: unknown) => void) => {
+      events.add(listener)
+      return () => events.delete(listener)
+    },
     onReady: (listener: (machines: (string | null)[]) => void) => {
       ready.add(listener)
       return () => ready.delete(listener)
@@ -94,5 +100,42 @@ describe('useSidebarMachine', () => {
     await flushPromises()
 
     expect([...unreachable.value]).toEqual([])
+  })
+
+  it('should ask a machine again as soon as one of its tabs reports', async () => {
+    const { unreachable } = await setup()
+    useChatStore().tabs = [
+      newTab({
+        id: 't1',
+        title: 'Chat',
+        profile: null,
+        account: 'work',
+        cwd: '/work/app',
+        machine: 'laptop',
+        sessionId: 's1',
+        model: null,
+        permissionMode: null,
+        isFresh: false
+      })
+    ]
+    isLaptopOn = true
+
+    events.forEach((listener) =>
+      listener({ type: 'permission_resolved', tab: 't1', request_id: 'p' })
+    )
+    await flushPromises()
+
+    expect([...unreachable.value]).toEqual([])
+  })
+
+  it('should not call a machine out of reach whose agentd answers with an error', async () => {
+    ask.mockImplementation(async (_request: unknown, machine: string | null) => {
+      if (machine === 'laptop') throw new Error('unknown op')
+      return { type: 'recent', id: 1, sessions: [] }
+    })
+    const { unreachable, listErrors } = await setup()
+
+    expect([...unreachable.value]).toEqual([])
+    expect([...listErrors.value.keys()]).toEqual(['laptop'])
   })
 })

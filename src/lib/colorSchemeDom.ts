@@ -1,6 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { windowService } from '@/api/services/window.service'
 import { COLOR_SCHEME_STYLE_ID, bullIconUrlOf } from '@/utils/colorScheme'
+import { systemNameOf } from '@/utils/platform'
 
 // What a colour scheme changes outside the token sheet: the favicon and the window icon.
 // Kept apart from the pure scheme logic in utils.
@@ -15,6 +16,9 @@ const TASKBAR_ICON_PX = 256
 const TILE_FILL = '#0e0e0f'
 const TILE_RADIUS = 200
 const TILE_BULL_SCALE = 0.82
+// Apple's icon grid: the tile fills 824 of 1024 px. macOS insets the bundled icon itself, but shows
+// one set at runtime as it is, so edge to edge it would be larger than its neighbours in the Dock.
+const MAC_TILE_SCALE = 824 / 1024
 
 let sheetVersion = 0
 let taskbarIconRun = 0
@@ -71,7 +75,7 @@ const drawTile = (context: CanvasRenderingContext2D, bull: HTMLImageElement) => 
   context.drawImage(bull, offset, offset, size, size)
 }
 
-/** Title bar and taskbar icon: the bull in `accent` on the app tile. Tauri only. */
+/** Title bar and taskbar icon, on a Mac the Dock icon: the bull in `accent` on the app tile. Tauri only. */
 export const applyTaskbarIcon = async (accent: string) => {
   if (!isTauri()) return
   // Only the newest call may set the icon; an older one that finishes late is dropped.
@@ -81,6 +85,11 @@ export const applyTaskbarIcon = async (accent: string) => {
   const context = canvas.getContext('2d')
   if (!context) return
   context.scale(TASKBAR_ICON_PX / ICON_CANVAS_PX, TASKBAR_ICON_PX / ICON_CANVAS_PX)
+  if (systemNameOf(navigator.userAgent) === 'macOS') {
+    const inset = (ICON_CANVAS_PX * (1 - MAC_TILE_SCALE)) / 2
+    context.translate(inset, inset)
+    context.scale(MAC_TILE_SCALE, MAC_TILE_SCALE)
+  }
   drawTile(context, await loadImage(await bullUrlOf(accent)))
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob || run !== taskbarIconRun) return

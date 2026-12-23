@@ -1186,7 +1186,7 @@ export default {
     },
     appearance: {
       description:
-        'Light or dark, and the colour Bull accents with. The bull and the Claude mark follow it at once, in the browser tab and the taskbar too. The Start menu and desktop shortcut keep the blue icon.',
+        'Light or dark, and the colour Bull accents with. The bull and the Claude mark follow it at once, in the browser tab and in the taskbar or Dock too while Bull runs. The installed icon stays blue.',
       theme: 'Theme',
       themes: { auto: 'System', light: 'Light', dark: 'Dark' },
       zoom: 'Size',
@@ -1207,7 +1207,7 @@ export default {
       follows: {
         title: 'Follows along',
         favicon: 'Favicon',
-        taskbar: 'Taskbar',
+        taskbar: 'Taskbar, Dock',
         header: 'Header',
         claude: 'Claude mark',
         tab_title: 'Bull · nexron-chat',

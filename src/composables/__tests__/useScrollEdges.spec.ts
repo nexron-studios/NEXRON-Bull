@@ -99,4 +99,17 @@ describe('useScrollEdges', () => {
 
     expect(edgesOf(edges)).toEqual({ above: false, below: true })
   })
+
+  it('should show more on the left only at the end of a wide row', async () => {
+    const { edges, area } = await mountEdges()
+    Object.defineProperty(area, 'clientWidth', { configurable: true, value: 100 })
+    Object.defineProperty(area, 'scrollWidth', { configurable: true, value: 300 })
+    Object.defineProperty(area, 'scrollLeft', { configurable: true, value: 200 })
+
+    area.dispatchEvent(new Event('scroll'))
+    await nextTick()
+
+    expect(edges.hasMoreLeft.value).toBe(true)
+    expect(edges.hasMoreRight.value).toBe(false)
+  })
 })

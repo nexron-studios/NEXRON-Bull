@@ -28,13 +28,10 @@ const DOT_CLASS = { needs: 'bg-critical', running: 'bg-warning', done: 'bg-good'
     <!-- The tooltip sits inside the tab: as its trigger it would overwrite the tab's data-state. -->
     <Tooltip :open @update:open="setOpen">
       <TooltipTrigger as="span" class="flex w-full items-center justify-center gap-1.5">
-        <!-- The hidden copy asks for the name's width, at most 5.5rem: the tab never gets narrower
-             than that, while the name itself may use whatever room the tab has. -->
-        <span class="flex min-w-0 flex-col">
-          <span class="invisible h-0 max-w-22 overflow-hidden font-medium" aria-hidden="true">{{
-            tab.label
-          }}</span>
-          <span ref="name" class="truncate">{{ tab.label }}</span>
+        <!-- The hidden copy reserves the width of the bold name, so picking a tab moves nothing. -->
+        <span class="flex max-w-48 min-w-0 flex-col">
+          <span class="invisible h-0 truncate font-medium" aria-hidden="true">{{ tab.label }}</span>
+          <span ref="name" class="truncate text-center">{{ tab.label }}</span>
         </span>
         <Unplug v-if="tab.isUnreachable" class="size-3.5 shrink-0" aria-hidden="true" />
         <span

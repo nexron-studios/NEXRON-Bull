@@ -188,13 +188,13 @@ onMounted(() => {
         :tabs="machineTabs"
         :selected="machineKey"
         class="mx-3"
-        :class="{ 'max-w-md': isWide }"
+        :class="{ 'w-fit max-w-[calc(100%-1.5rem)] min-w-md': isWide }"
       />
       <!-- Without the switch there is no tab to label the panel, so it is a region named after
            the machine instead of a tab panel pointing at a trigger that does not exist. -->
       <TabsContent
         :value="machineKey"
-        class="relative flex min-h-0 flex-col"
+        class="relative flex min-h-0 flex-col overflow-x-clip"
         v-bind="
           switcherKind === 'tabs'
             ? {}

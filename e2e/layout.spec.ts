@@ -1,6 +1,6 @@
 import { test as plain, type Page } from '@playwright/test'
 import { ANSWER_TEXT, OPEN_CHAT_TITLE } from './fixtures/agentdAnswers'
-import { expect, test } from './fixtures/fakeBridge'
+import { expect, OFFLINE_MACHINE, test } from './fixtures/fakeBridge'
 
 /** Every screen of the app, each waited for by something only its data renders. */
 const SCREENS: { path: string; ready: (page: Page) => ReturnType<Page['getByText']> }[] = [
@@ -42,6 +42,29 @@ for (const { path, ready } of SCREENS) {
     await expectLayoutHolds(page, isMobile)
   })
 }
+
+test.describe('with five machines', () => {
+  test.use({ machines: ['mac', 'studio-pc', 'workstation-in-the-office', OFFLINE_MACHINE] })
+
+  test('the machine tabs scroll to the picked one and say it is out of reach', async ({
+    page,
+    isMobile
+  }, { project }) => {
+    await page.goto('/')
+    // The tablet keeps its sidebar in a drawer.
+    if (project.name === 'tablet')
+      await page.getByRole('button', { name: /Open sidebar|Seitenleiste öffnen/ }).click()
+    const tab = page.getByRole('tab', { name: OFFLINE_MACHINE }).filter({ visible: true })
+    await expect(tab).toContainText(/not reachable|nicht erreichbar/)
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(tab).toBeInViewport({ ratio: 0.95 })
+    await expect(page.getByRole('tabpanel').filter({ visible: true })).toContainText(
+      new RegExp(`${OFFLINE_MACHINE} (unreachable|nicht erreichbar)`)
+    )
+    await expectLayoutHolds(page, isMobile)
+  })
+})
 
 // Without a stored token Bull asks for one; this screen needs no bridge.
 plain('layout holds on the token screen', async ({ page, isMobile }) => {

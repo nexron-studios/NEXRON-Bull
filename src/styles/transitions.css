@@ -233,6 +233,14 @@ html:is([data-route-transition='next'], [data-route-transition='prev']) {
   animation-duration: var(--duration-fade);
   animation-delay: calc(min(var(--stagger-index, 0), 4) * 30ms);
 }
+@media (prefers-reduced-motion: reduce) {
+  .machine-next-enter-from,
+  .machine-prev-enter-from,
+  .machine-next-leave-to,
+  .machine-prev-leave-to {
+    transform: none;
+  }
+}
 
 /* A chat item that arrives while Claude works rises 8 px on the smooth spring and fades in on an
    ease curve, while the list glides after it (useChatFollow). No fill mode, so nothing keeps a

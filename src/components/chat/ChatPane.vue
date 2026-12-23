@@ -235,7 +235,7 @@ const settleArrival = (event: AnimationEvent, key: string) => {
 // The first page has nothing to follow from: gliding would fly through the whole chat.
 watch(
   () => [messages.value.at(-1)?.uuid, tab.live, ask.value] as const,
-  (_, [previous]) => (previous ? follow() : scrollToBottom())
+  ([newest], [previous]) => (newest && !previous ? scrollToBottom() : follow())
 )
 watch(() => tab.id, scrollToBottom, { immediate: true })
 // Before the render that adds them, so they mount already rising.

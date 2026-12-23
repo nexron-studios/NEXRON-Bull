@@ -2,7 +2,7 @@ import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue
 import { useMounted, useMutationObserver, useResizeObserver, useScroll } from '@vueuse/core'
 
 /**
- * Whether a scroll area holds more content above and below what it shows: where a bar at that edge
+ * Whether a scroll area holds more content above, below and beside what it shows: where a bar at that edge
  * casts its shadow (`NchScrollEdge`), or a list fades out. Measured again when its content or its
  * size changes, not only on scroll, so a list that grows or a window that shrinks shows it at once.
  */
@@ -29,5 +29,8 @@ export const useScrollEdges = (target: MaybeRefOrGetter<HTMLElement | null | und
   const hasMoreAbove = computed(() => isMounted.value && !arrivedState.top)
   const hasMoreBelow = computed(() => isMounted.value && !arrivedState.bottom)
 
-  return { y, hasMoreAbove, hasMoreBelow }
+  const hasMoreLeft = computed(() => isMounted.value && !arrivedState.left)
+  const hasMoreRight = computed(() => isMounted.value && !arrivedState.right)
+
+  return { y, hasMoreAbove, hasMoreBelow, hasMoreLeft, hasMoreRight }
 }

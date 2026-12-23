@@ -9,7 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   SearchX,
-  ServerOff
+  Unplug
 } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import SessionGroupHeader from '@/components/session/SessionGroupHeader.vue'
 import SessionListSkeleton from '@/components/session/SessionListSkeleton.vue'
 import SessionRow from '@/components/session/SessionRow.vue'
+import SessionWaitingElsewhere from '@/components/session/SessionWaitingElsewhere.vue'
 import type { Machine } from '@/api/services/agentd.service'
 import { useDragOptions } from '@/composables/useDragOptions'
 import { useRenderBatches } from '@/composables/useRenderBatches'
@@ -35,6 +36,7 @@ import { useChatStore } from '@/stores/chat'
 import { useSessionActionsStore } from '@/stores/sessionActions'
 import { flatIndexOf, sliceGroups } from '@/utils/renderBatch'
 import { targetOfTab } from '@/utils/sessionActions'
+import type { MachineTab } from '@/utils/machineTabs'
 import {
   isAlwaysShownGroup,
   isSortableGroup,
@@ -52,9 +54,11 @@ const {
   hasRows,
   isPending,
   isError,
+  isFetching = false,
   isRanked,
   machine,
   machineLabel,
+  waitingElsewhere = [],
   isWide = false,
   hasFab = false
 } = defineProps<{
@@ -65,11 +69,15 @@ const {
   /** The machine has sessions at all, before the search narrows them */
   hasRows: boolean
   isPending: boolean
+  /** The machine does not answer; its rows, if any, are what the app last knew */
   isError: boolean
+  isFetching?: boolean
   /** Search hits in ranked order: no dragging */
   isRanked: boolean
   machine: Machine
   machineLabel: string
+  /** Other machines where Claude waits for the user */
+  waitingElsewhere?: MachineTab[]
   isWide?: boolean
   /** A floating button covers the bottom right: the last row must scroll clear of it */
   hasFab?: boolean
@@ -80,6 +88,7 @@ const emit = defineEmits<{
   retry: []
   new: []
   reorder: [keys: string[]]
+  showMachine: [key: string]
 }>()
 
 const { t } = useI18n()
@@ -113,12 +122,21 @@ const EMPTY_ICON: Record<AlwaysShownGroup, Component> = {
   done: Inbox
 }
 
+// "Nothing is waiting for you" would be wrong while another machine waits: it then says "here".
+const hasWaitingElsewhere = (group: AlwaysShownGroup) =>
+  group === 'needs' && waitingElsewhere.length > 0
+const emptyTitleOf = (group: AlwaysShownGroup) =>
+  hasWaitingElsewhere(group)
+    ? t('sidebar.group_empty_elsewhere')
+    : t(`sidebar.group_empty.${group}.title`)
 // A phone has no keyboard shortcut; its hint points at the + in the header instead, like the
 // list's own empty hints. The key label is the one the "Neue Session" button shows.
-const emptyHintOf = (group: AlwaysShownGroup) =>
-  isPhone.value && group === 'running'
+const emptyHintOf = (group: AlwaysShownGroup) => {
+  if (hasWaitingElsewhere(group)) return null
+  return isPhone.value && group === 'running'
     ? t('sidebar.group_empty.running.hint_phone')
     : t(`sidebar.group_empty.${group}.hint`, { key: labelOf(NEW_SESSION_CHORD) })
+}
 // On a phone the list is the whole screen; its whole-list empty states get the large tile.
 const emptySize = computed(() => (isPhone.value ? 'md' : 'sm'))
 // A whole-list state waits until the list it replaces has mostly faded (100 ms), otherwise both
@@ -183,6 +201,27 @@ watch(
 
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col">
+    <!-- Out of reach with chats in the list: they are only what the app last knew. -->
+    <div
+      v-if="isError && hasRows"
+      role="status"
+      class="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-2.5 text-meta text-muted-foreground"
+    >
+      <Unplug class="size-3.5 shrink-0" aria-hidden="true" />
+      <span class="min-w-0 flex-1 truncate">{{
+        t('sidebar.offline_title', { machine: machineLabel })
+      }}</span>
+      <Button
+        variant="ghost"
+        size="xs"
+        class="shrink-0 pointer-coarse:h-9"
+        :disabled="isFetching"
+        @click="emit('retry')"
+      >
+        <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
+        {{ t('sidebar.retry') }}
+      </Button>
+    </div>
     <!-- The one scroll area of the sidebar: group headings stick to its top. `relative` makes it
          the sections' offset parent, which tells the stuck heading. -->
     <div
@@ -202,14 +241,14 @@ watch(
       >
         <NchEmpty
           v-if="!hasRows && isError"
-          :icon="ServerOff"
+          :icon="Unplug"
           :title="t('sidebar.offline_title', { machine: machineLabel })"
           :hint="t('sidebar.offline_hint')"
           :size="emptySize"
           :class="EMPTY_ENTER"
         >
-          <Button variant="outline" size="sm" @click="emit('retry')">
-            <RefreshCw aria-hidden="true" />
+          <Button variant="outline" size="sm" :disabled="isFetching" @click="emit('retry')">
+            <RefreshCw :class="{ 'animate-spin': isFetching }" aria-hidden="true" />
             {{ t('sidebar.retry') }}
           </Button>
         </NchEmpty>
@@ -225,6 +264,11 @@ watch(
               <Plus aria-hidden="true" />
               {{ t('sidebar.new_session') }}
             </Button>
+            <SessionWaitingElsewhere
+              :machines="waitingElsewhere"
+              class="justify-center"
+              @show="emit('showMachine', $event)"
+            />
           </NchClawdEmpty>
         </div>
         <!-- No sessions at all: one state for the whole list, not an empty line per group. -->
@@ -240,6 +284,11 @@ watch(
             <Plus aria-hidden="true" />
             {{ t('sidebar.new_session') }}
           </Button>
+          <SessionWaitingElsewhere
+            :machines="waitingElsewhere"
+            class="justify-center"
+            @show="emit('showMachine', $event)"
+          />
         </NchEmpty>
         <NchEmpty
           v-else-if="!groups.length"
@@ -274,11 +323,18 @@ watch(
             <NchSectionEmpty
               v-if="!entry.allRows.length && isAlwaysShownGroup(entry.group)"
               :icon="EMPTY_ICON[entry.group]"
-              :title="t(`sidebar.group_empty.${entry.group}.title`)"
+              :title="emptyTitleOf(entry.group)"
               :hint="emptyHintOf(entry.group)"
               class="py-2 pr-2.5 pl-3"
               :class="{ 'motion-fade-in': isEntering }"
-            />
+            >
+              <SessionWaitingElsewhere
+                v-if="hasWaitingElsewhere(entry.group)"
+                :machines="waitingElsewhere"
+                class="pt-1"
+                @show="emit('showMachine', $event)"
+              />
+            </NchSectionEmpty>
             <!-- The group follows the status; inside "needs" and "running" the user's drag order
              holds. Finished groups stay in the order they finished. -->
             <VueDraggable

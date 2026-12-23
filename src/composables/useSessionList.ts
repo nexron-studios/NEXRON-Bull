@@ -90,6 +90,7 @@ export const useSessionList = (
     // it decides between skeleton, an empty list and "not reachable".
     isPending: recent.isPending,
     isError: recent.isError,
+    isFetching: recent.isFetching,
     refetch: recent.refetch,
     reorder
   }

@@ -413,9 +413,10 @@ export default {
     new_session: 'New session',
     search: 'Search sessions',
     search_placeholder: 'Title, folder or account',
-    tab_count: '{n} open tab | {n} open tabs',
     machine_state: { needs: 'needs you', running: 'working', done: 'done' },
-    other_machines_state: 'On another computer: {state}',
+    unreachable: 'not reachable',
+    waiting_elsewhere: '{machine} needs you',
+    group_empty_elsewhere: 'Nothing here is waiting for you',
     groups: {
       needs: 'Needs you',
       running: 'Running',

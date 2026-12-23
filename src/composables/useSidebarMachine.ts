@@ -1,28 +1,26 @@
 import { computed, watch } from 'vue'
-import { StorageSerializers, createSharedComposable, useStorage } from '@vueuse/core'
+import {
+  StorageSerializers,
+  createSharedComposable,
+  tryOnScopeDispose,
+  useStorage
+} from '@vueuse/core'
 import { storeToRefs } from 'pinia'
+import { agentdService, type Machine } from '@/api/services/agentd.service'
 import { useMachines } from '@/composables/useAgentdCatalog'
+import { useAllRecentSessions } from '@/composables/useAllRecentSessions'
 import { useMachineNames } from '@/composables/useMachineNames'
 import { useChatStore } from '@/stores/chat'
 import type { ChatTabState } from '@/utils/chatTab'
+import type { MachineSegment } from '@/utils/machineTabs'
 
 /** Tab value for this computer; Reka tabs cannot hold null. */
 export const THIS_MACHINE = 'this'
 const MACHINE_STORAGE_KEY = 'bull.sidebar.machine'
 const KNOWN_HOSTS_STORAGE_KEY = 'bull.sidebar.knownHosts'
-// Two machines share the row as segments; from three on, the names would shrink to identical
-// server icons, so the switch becomes a picker that names the shown machine. Also when the panel
-// is wide: the switch should not change shape with the panel width.
-const MAX_MACHINE_SEGMENTS = 2
 
 /** What stands where the machine switch goes: nothing while there is only this computer. */
-export type SwitcherKind = 'pending' | 'segments' | 'picker' | 'none'
-
-export interface MachineSegment {
-  key: string
-  machine: string | null
-  label: string
-}
+export type SwitcherKind = 'pending' | 'tabs' | 'none'
 
 /**
  * Which machine the sidebar shows. Shared: panel and rail ask at the same time, and the hosts,
@@ -66,9 +64,22 @@ export const useSidebarMachine = createSharedComposable(() => {
   const switcherKind = computed<SwitcherKind>(() => {
     const count = segments.value.length
     if (machines.isPending.value && knownHosts.value === null && count < 2) return 'pending'
-    if (count > MAX_MACHINE_SEGMENTS) return 'picker'
-    return count > 1 ? 'segments' : 'none'
+    return count > 1 ? 'tabs' : 'none'
   })
+  // Asked in the background, so a machine that is off says so before anyone taps it. The quota
+  // polls every machine as well, so this opens no connection of its own.
+  const recents = useAllRecentSessions()
+  const unreachable = computed(
+    () =>
+      new Set<Machine>([...recents.failedMachines.value, ...(recents.isError.value ? [null] : [])])
+  )
+  // A phone's socket that dropped failed every question on it: ask again once it is back, not only
+  // at the next poll.
+  tryOnScopeDispose(
+    agentdService.onReady(() => {
+      if (unreachable.value.size) void recents.refetch()
+    })
+  )
   // One pass over the tabs for all segments; it runs on every streamed token.
   const tabsByMachine = computed(() => {
     const byMachine = new Map<string | null, ChatTabState[]>()
@@ -112,6 +123,7 @@ export const useSidebarMachine = createSharedComposable(() => {
     machineLabel,
     segments,
     tabsByMachine,
+    unreachable,
     switcherKind
   }
 })

@@ -40,15 +40,24 @@ export const usePerMachineQueries = <T>(queryOf: (machine: Machine) => PerMachin
       return data === undefined ? [] : [{ machine, data }]
     })
   )
-  const remoteWhere = (has: (index: number) => boolean | undefined) =>
-    machines.value.filter((machine, index): machine is string => machine !== null && !!has(index))
+  const remoteWhere = (has: (index: number) => boolean) =>
+    machines.value.filter((machine, index): machine is string => machine !== null && has(index))
 
-  const isPending = computed(() => queries.value[0]?.isPending ?? true)
-  const isError = computed(() => queries.value[0]?.isError ?? false)
+  // A machine that never answered goes back to pending with every new try; it stays failed until
+  // one succeeds, or its note would come and go with each poll.
+  const hasFailed = (index: number) => {
+    const query = queries.value[index]
+    return !!query && (query.isError || (query.isPending && query.errorUpdateCount > 0))
+  }
+  const isLoading = (index: number) =>
+    (queries.value[index]?.isPending ?? true) && !hasFailed(index)
+
+  const isPending = computed(() => isLoading(0))
+  const isError = computed(() => hasFailed(0))
   const isFetching = computed(() => queries.value.some((query) => query.isFetching))
   const isPlaceholder = computed(() => queries.value.some((query) => query.isPlaceholderData))
-  const loadingMachines = computed(() => remoteWhere((i) => queries.value[i]?.isPending))
-  const failedMachines = computed(() => remoteWhere((i) => queries.value[i]?.isError))
+  const loadingMachines = computed(() => remoteWhere(isLoading))
+  const failedMachines = computed(() => remoteWhere(hasFailed))
   /** Every machine, this computer included, whose query runs right now (first load or refetch). */
   const fetchingMachines = computed(() =>
     machines.value.filter((_, index) => queries.value[index]?.isFetching)

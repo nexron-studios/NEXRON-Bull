@@ -419,9 +419,10 @@ export default {
     new_session: 'Neue Session',
     search: 'Sessions durchsuchen',
     search_placeholder: 'Titel, Ordner oder Account',
-    tab_count: '{n} offener Tab | {n} offene Tabs',
     machine_state: { needs: 'braucht dich', running: 'arbeitet', done: 'fertig' },
-    other_machines_state: 'Auf einem anderen Rechner: {state}',
+    unreachable: 'nicht erreichbar',
+    waiting_elsewhere: '{machine} braucht dich',
+    group_empty_elsewhere: 'Hier wartet nichts auf dich',
     groups: {
       needs: 'Braucht dich',
       running: 'Läuft',

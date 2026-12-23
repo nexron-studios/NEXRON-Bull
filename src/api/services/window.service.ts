@@ -11,7 +11,8 @@ export interface LogicalWindowSize {
 export const windowService = {
   /**
    * Title bar and taskbar icon from one PNG. Tauri's own `setIcon` changes only the title bar on
-   * Windows, so `src-tauri/src/window_icon.rs` sets the taskbar's big icon as well.
+   * Windows and nothing on a Mac, so `src-tauri/src/window_icon.rs` also sets the taskbar's big
+   * icon and the Dock icon.
    */
   setIcon: (png: Uint8Array): Promise<void> =>
     // A plain array: a typed array would cross as an object with numbered keys.

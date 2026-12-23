@@ -67,13 +67,9 @@ def fitted_size(font: TTFont, text: str, size: float, max_width: float) -> float
     return size if width <= max_width else size * max_width / width
 
 
-def embedded_image(path: Path, x: float, y: float, width: float, height: float, recolor: "tuple[str, str] | None" = None) -> str:
-    """The mark as an image; an SVG swaps `recolor`, so a pale brand stays visible on the light banner."""
+def embedded_image(path: Path, x: float, y: float, width: float, height: float) -> str:
     mime = mimetypes.guess_type(path.name)[0] or "image/svg+xml"
-    source = path.read_bytes()
-    if recolor and path.suffix == ".svg":
-        source = source.replace(recolor[0].encode(), recolor[1].encode())
-    data = base64.b64encode(source).decode()
+    data = base64.b64encode(path.read_bytes()).decode()
     return (f'<image x="{x:.1f}" y="{y:.1f}" width="{width:.1f}" height="{height:.1f}" '
             f'preserveAspectRatio="xMidYMid meet" href="data:{mime};base64,{data}"/>')
 
@@ -161,7 +157,7 @@ def banner(config: dict, base: Path, glyph: Path, variant: str) -> str:
 <rect width="{WIDTH}" height="{HEIGHT}" fill="url(#glow)"/>
 </g>
 <rect x="0.75" y="0.75" width="{WIDTH - 1.5}" height="{HEIGHT - 1.5}" rx="{CORNER_RADIUS}" fill="none" stroke="{surface["border"]}" stroke-width="1.5"/>
-{embedded_image(glyph, left, ROW_BASELINE - 97, GLYPH_SIZE, GLYPH_SIZE, (config["brand"], brand))}
+{embedded_image(glyph, left, ROW_BASELINE - 97, GLYPH_SIZE, GLYPH_SIZE)}
 <path d="{wordmark}" fill="{surface["ink"]}"/>
 <rect x="{divider_x:.1f}" y="92" width="2" height="88" rx="1" fill="{surface["border"]}"/>
 {embedded_image(NEXRON_LOGO, divider_x + 2 + GAP, 100, nexron_width(), LOGO_HEIGHT)}

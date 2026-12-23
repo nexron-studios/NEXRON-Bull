@@ -1227,7 +1227,7 @@ export default {
     },
     appearance: {
       description:
-        'Hell oder dunkel, und die Farbe, in der Bull akzentuiert. Die Bulle und die Claude-Marke färben sich sofort mit, auch im Browser-Tab und in der Taskleiste oder im Dock, solange Bull läuft. Das installierte Icon behält seine Farbe.',
+        'Hell oder dunkel, und die Farbe, in der Bull akzentuiert. Die Bulle und die Claude-Marke färben sich sofort mit, auch im Browser-Tab und in der Taskleiste oder im Dock, solange Bull läuft. Das installierte Icon bleibt blau.',
       theme: 'Design',
       themes: { auto: 'System', light: 'Hell', dark: 'Dunkel' },
       zoom: 'Größe',

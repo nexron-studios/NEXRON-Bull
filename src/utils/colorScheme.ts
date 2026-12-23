@@ -55,7 +55,6 @@ export const brandTokensOf = (accent: string, mode: ThemeMode): Record<string, s
       : shiftUntilContrast(accent, WHITE, background, TEXT_CONTRAST)
   return {
     brand: accent,
-    logo: accent,
     'brand-foreground': WHITE,
     'brand-strong': strong,
     'brand-strong-hover': mixHex(strong, BLACK, HOVER_DEEPER),

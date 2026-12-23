@@ -8,12 +8,12 @@
 
 <br><br>
 
-<img src="https://img.shields.io/badge/Tauri-2-484ad7?style=flat-square&labelColor=19191a&logo=tauri&logoColor=f0efec" alt="Tauri 2">
-<img src="https://img.shields.io/badge/Vue-3-484ad7?style=flat-square&labelColor=19191a&logo=vuedotjs&logoColor=f0efec" alt="Vue 3">
-<img src="https://img.shields.io/badge/Windows-11-484ad7?style=flat-square&labelColor=19191a" alt="Windows 11">
-<img src="https://img.shields.io/badge/macOS-universal-484ad7?style=flat-square&labelColor=19191a" alt="macOS, Apple silicon and Intel">
-<img src="https://img.shields.io/badge/Rust-1.90-484ad7?style=flat-square&labelColor=19191a&logo=rust&logoColor=f0efec" alt="Rust 1.90">
-<img src="https://img.shields.io/badge/Claude_Code-headless-484ad7?style=flat-square&labelColor=19191a&logo=anthropic&logoColor=f0efec" alt="Drives Claude Code headless">
+<img src="https://img.shields.io/badge/Tauri-2-4d7cff?style=flat-square&labelColor=19191a&logo=tauri&logoColor=f0efec" alt="Tauri 2">
+<img src="https://img.shields.io/badge/Vue-3-4d7cff?style=flat-square&labelColor=19191a&logo=vuedotjs&logoColor=f0efec" alt="Vue 3">
+<img src="https://img.shields.io/badge/Windows-11-4d7cff?style=flat-square&labelColor=19191a" alt="Windows 11">
+<img src="https://img.shields.io/badge/macOS-universal-4d7cff?style=flat-square&labelColor=19191a" alt="macOS, Apple silicon and Intel">
+<img src="https://img.shields.io/badge/Rust-1.90-4d7cff?style=flat-square&labelColor=19191a&logo=rust&logoColor=f0efec" alt="Rust 1.90">
+<img src="https://img.shields.io/badge/Claude_Code-headless-4d7cff?style=flat-square&labelColor=19191a&logo=anthropic&logoColor=f0efec" alt="Drives Claude Code headless">
 
 </div>
 

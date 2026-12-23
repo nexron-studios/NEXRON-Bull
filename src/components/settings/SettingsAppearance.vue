@@ -9,7 +9,6 @@ import { useColorScheme } from '@/composables/useColorScheme'
 import { themeChoiceList, useThemeChoice, type ThemeChoice } from '@/composables/useThemeToggle'
 import {
   COLOR_SCHEME_SWATCHES,
-  DEFAULT_COLOR_SCHEME_PRESET,
   colorSchemePresetList,
   type ColorSchemePreset
 } from '@/theme/colorSchemes'
@@ -81,7 +80,6 @@ const pickTheme = (event: MouseEvent, value: ThemeChoice) => void chooseTheme(ev
             :label="t(`settings.appearance.presets.${preset}`)"
             :note="NOTE_KEYS[preset] ? t(NOTE_KEYS[preset]) : ''"
             :accent="COLOR_SCHEME_SWATCHES[preset].accent"
-            :logo="preset === DEFAULT_COLOR_SCHEME_PRESET ? 'var(--logo-night-desk)' : undefined"
             :side="COLOR_SCHEME_SWATCHES[preset].side"
             :is-selected="scheme === preset"
             @pick="scheme = preset"

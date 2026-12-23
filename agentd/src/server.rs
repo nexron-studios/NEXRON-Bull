@@ -222,7 +222,8 @@ pub fn serve() -> io::Result<()> {
     let (idle_daemon, idle_clients) = (Arc::clone(&daemon), clients.clone());
     thread::spawn(move || loop {
         thread::sleep(IDLE_CHECK);
-        if idle_daemon.is_idle() && idle_clients.lock().streams.is_empty() {
+        // A Claude in a terminal keeps the Mac awake through this process, see `power`.
+        if idle_daemon.is_idle() && !idle_daemon.power().is_holding_awake() && idle_clients.lock().streams.is_empty() {
             std::process::exit(0);
         }
     });

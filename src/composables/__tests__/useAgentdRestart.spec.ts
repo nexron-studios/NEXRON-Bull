@@ -71,6 +71,18 @@ describe('useAgentdRestart', () => {
     restartLocalAgentd.mockReset().mockResolvedValue(undefined)
   })
 
+  it('should leave the server alone while it is about to shut the Mac down', async () => {
+    ask.mockImplementation(async ({ op }: { op: string }) =>
+      op === 'power'
+        ? { type: 'power', id: 2, is_shutdown_armed: true }
+        : { type: 'running', tabs: [] }
+    )
+    mountRestart()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    expect(chat.stopAndWait).not.toHaveBeenCalled()
+    expect(restartLocalAgentd).not.toHaveBeenCalled()
+  })
+
   afterEach(() => {
     vi.useRealTimers()
   })

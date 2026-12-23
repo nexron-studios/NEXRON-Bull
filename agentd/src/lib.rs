@@ -15,6 +15,7 @@ pub mod removal;
 pub mod rewind;
 pub mod partial_reply;
 pub mod paths;
+pub mod power;
 pub mod profile_setup;
 pub mod server;
 pub mod session_move;

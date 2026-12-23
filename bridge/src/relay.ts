@@ -39,8 +39,8 @@ export interface BridgeOptions {
   isAuthorized: (token: string) => Promise<boolean>
   /** The bridge's own machine by name; a device shows it for the machine without a name. */
   host: string
-  /** The other machines a device may reach, told to it once it is in. */
-  machines: readonly string[]
+  /** The other machines a device may reach right now, told to it once it is in. */
+  machines: () => readonly string[]
   /** Starts `agentd connect` for the machine; throws for one the bridge does not know. */
   spawnAgentd: (machine: Machine) => AgentdProcess
   /** Without it the bridge offers no push (`pushKey: null`). */
@@ -196,7 +196,7 @@ const signIn = async (device: Device, token: string) => {
   device.token = token
   const pushKey = device.options.push?.publicKey ?? null
   const { host, machines } = device.options
-  send(device, { type: 'ready', host, machines: [...machines], pushKey })
+  send(device, { type: 'ready', host, machines: [...machines()], pushKey })
 }
 
 /** A device turns its pushes on or off; the answer says whether that is saved. */

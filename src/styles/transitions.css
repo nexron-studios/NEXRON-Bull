@@ -434,3 +434,90 @@ html[data-search-morph] [data-search-field] {
 .row-grow-leave-from {
   grid-template-rows: 1fr;
 }
+
+/* The phone's chat over its list (ChatView), like an iOS push: the chat slides in over the full
+   width on the smooth spring while the list steps back a quarter behind it, and back runs the same
+   way in reverse. Transforms only, so the slide keeps running while the messages still render.
+   The list stays visible until it is covered, and is there again from the first frame back. */
+.phone-push-enter-active {
+  transition: transform var(--duration-spring-smooth) var(--ease-spring-smooth);
+}
+.phone-push-leave-active {
+  transition: transform 250ms var(--ease-out-soft);
+}
+.phone-push-enter-from,
+.phone-push-leave-to {
+  transform: translateX(100%);
+}
+.phone-under {
+  transition:
+    transform var(--duration-spring-smooth) var(--ease-spring-smooth),
+    visibility 0s;
+}
+.phone-under.is-covered {
+  visibility: hidden;
+  transform: translateX(-25%);
+  transition-delay: 0s, var(--duration-spring-smooth);
+}
+/* The finger moves the chat, and the list with it. */
+.phone-under.is-dragged {
+  visibility: visible;
+  transform: translateX(calc(-25% * (1 - var(--push-progress, 0))));
+  transition: none;
+}
+/* A system swipe already moved the screens; ours would play a second time. */
+.phone-under.is-instant {
+  transition: none;
+}
+
+/* A bottom sheet comes up from under the edge and goes back down there. `to` only, so it leaves
+   from where a finger let go of it. */
+.phone-sheet[data-state='open'] {
+  animation: sheet-up var(--duration-spring-smooth) var(--ease-spring-smooth);
+}
+.phone-sheet[data-state='closed'] {
+  animation: sheet-down 200ms var(--ease-out-soft) forwards;
+}
+.phone-sheet.is-dismissed[data-state='closed'] {
+  animation: none;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+/* Blurring the whole screen anew for every frame of a slide is what a phone cannot keep up with;
+   the scrim alone separates the sheet there. */
+@media (max-width: 640px) {
+  [data-slot='sheet-overlay'] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Reduced motion: screens and sheets fade where they stand. */
+@media (prefers-reduced-motion: reduce) {
+  .phone-push-enter-active,
+  .phone-push-leave-active {
+    transition: opacity var(--duration-fade) var(--ease-out-soft);
+  }
+  .phone-push-enter-from,
+  .phone-push-leave-to {
+    opacity: 0;
+    transform: none;
+  }
+  .phone-under.is-covered,
+  .phone-under.is-dragged {
+    transform: none;
+  }
+  .phone-sheet[data-state='open'] {
+    animation: message-fade var(--duration-fade) var(--ease-out-soft) !important;
+  }
+  .phone-sheet[data-state='closed'] {
+    animation: route-out 100ms var(--ease-out-soft) forwards !important;
+  }
+}

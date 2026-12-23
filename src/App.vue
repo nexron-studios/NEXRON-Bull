@@ -17,10 +17,13 @@ import { useCopyOnSelect } from '@/composables/useCopyOnSelect'
 import { usePendingWorktreeTidies } from '@/composables/usePendingWorktreeTidies'
 import { usePushSync } from '@/composables/usePushSetting'
 import { usePushTap } from '@/composables/usePushTap'
+import { useThemeToggle } from '@/composables/useThemeToggle'
 import { useUiZoomApply } from '@/composables/useUiZoom'
+import { isBehindSheet } from '@/composables/useSheetDepth'
 import { useVirtualKeyboard } from '@/composables/useVirtualKeyboard'
 
 useColorSchemeApply()
+useThemeToggle()
 useUiZoomApply()
 useCopyOnSelect()
 usePendingWorktreeTidies()
@@ -60,7 +63,8 @@ const needsToken = computed(() => {
     <!-- On iOS the keyboard covers the bottom of the shell; the padding lifts the composer and
          the rest onto it (0 where the browser resizes the page instead). -->
     <div
-      class="relative flex h-dvh min-h-0 flex-col overflow-clip"
+      class="motion-depth relative flex h-dvh min-h-0 flex-col overflow-clip bg-background"
+      :class="{ 'is-behind': isBehindSheet }"
       :style="{
         paddingBottom: `${pageKeyboardOffset}px`,
         '--safe-bottom': isPageKeyboardOpen ? '0px' : undefined

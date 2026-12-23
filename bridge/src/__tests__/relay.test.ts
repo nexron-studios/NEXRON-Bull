@@ -50,7 +50,7 @@ const server = createBridge({
   origins: new Set([ORIGIN]),
   isAuthorized: async (token) => token === TOKEN,
   host: 'server-box',
-  machines: ['other-box'],
+  machines: () => ['other-box'],
   spawnAgentd: spawnFake,
   push
 })
@@ -180,7 +180,7 @@ describe('who gets in', () => {
       origins: new Set([ORIGIN]),
       isAuthorized: () => Promise.reject(new Error('token file half written')),
       host: 'server-box',
-      machines: [],
+      machines: () => [],
       spawnAgentd: spawnFake
     })
     await new Promise<void>((resolve) => broken.listen(0, '127.0.0.1', resolve))
@@ -200,7 +200,7 @@ describe('who gets in', () => {
       origins: new Set([ORIGIN]),
       isAuthorized: async () => true,
       host: 'server-box',
-      machines: [],
+      machines: () => [],
       spawnAgentd: spawnFake,
       authTimeoutMs: 50
     })

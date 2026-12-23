@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   appendedKeys,
   cssDurationMsOf,
+  dragVelocityOf,
   isAnimatedOnArrival,
+  isDismissedBy,
   isSameMarkerBox,
   layoutLeftOf,
   markerGlideOf,
@@ -155,5 +157,35 @@ describe('cssDurationMsOf', () => {
 
   it('should return null for a value that is no duration', () => {
     expect(cssDurationMsOf('')).toBeNull()
+  })
+})
+
+describe('dragVelocityOf', () => {
+  it('should measure the last moments of the drag only', () => {
+    const samples = [
+      { at: 0, offset: 0 },
+      { at: 420, offset: 100 },
+      { at: 500, offset: 180 }
+    ]
+    expect(dragVelocityOf(samples, 500)).toBe(1)
+  })
+
+  it('should be still when the finger paused before letting go', () => {
+    const samples = [
+      { at: 0, offset: 0 },
+      { at: 50, offset: 100 }
+    ]
+    expect(dragVelocityOf(samples, 400)).toBe(0)
+  })
+})
+
+describe('isDismissedBy', () => {
+  it.each([
+    { name: 'far enough', offset: 130, velocity: 0, expected: true },
+    { name: 'a short flick', offset: 40, velocity: 0.8, expected: true },
+    { name: 'too short and slow', offset: 100, velocity: 0.1, expected: false },
+    { name: 'far, but flicked back', offset: 300, velocity: -0.8, expected: false }
+  ])('should decide on $name', ({ offset, velocity, expected }) => {
+    expect(isDismissedBy(offset, 390, velocity)).toBe(expected)
   })
 })

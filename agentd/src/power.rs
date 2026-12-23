@@ -17,10 +17,10 @@ use serde_json::Value;
 use crate::attach;
 use crate::catalog;
 use crate::daemon::{Daemon, DaemonError};
-use crate::limit_flow::{is_waiting_for_login, now_ms};
+use crate::limit_flow::now_ms;
 use crate::live::{self, Reported};
 use crate::paths::{find_transcript, home, APP_FOLDER};
-use crate::protocol::{Event, ShutdownTexts};
+use crate::protocol::{Event, LimitState, ShutdownTexts, WaitReason};
 
 pub const IS_SUPPORTED: bool = cfg!(target_os = "macos");
 /// Stands in for `osascript` in tests, which must never shut down the machine they run on.
@@ -261,10 +261,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             .is_some_and(|(working_since, idle_since)| idle_since > working_since && now_ms().saturating_sub(idle_since) >= MISSED_END_MS);
         let state = self.with_session(tab, |session| {
             let is_working = session.is_working && !is_end_missed || session.is_handling_limit || session.is_draining;
-            let parked = session.waiting_until.map(|until| {
-                let is_soon = until.saturating_sub(now_ms()) <= LONGEST_RESET_WAIT_MS;
-                if is_soon && !is_waiting_for_login(session) { Activity::Parked } else { Activity::Unfinished }
-            });
+            let parked = session.waiting_until.map(|_| parked_activity(&session.limit, now_ms()));
             (Arc::clone(&session.replayable), is_working, parked)
         });
         // Gone meanwhile.
@@ -296,7 +293,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         for profile in catalog::profiles(&home) {
             for claude in live::reported(&profile.dir) {
                 let mut activity = activity_of(&claude.status);
-                if activity == Activity::Finished && !own.contains(&claude.pid) && has_active_agent(&profile.dir, &claude) {
+                if activity < Activity::Working && !own.contains(&claude.pid) && has_active_agent(&profile.dir, &claude) {
                     activity = Activity::Working;
                 }
                 if activity > most && claude.is_alive() {
@@ -312,11 +309,25 @@ impl<W: Write + Send + 'static> Daemon<W> {
 fn has_active_agent(profile: &Path, claude: &Reported) -> bool {
     let Ok(Some(transcript)) = find_transcript(Some(profile.to_path_buf()), &claude.session_id) else { return false };
     let is_recent = |changed: SystemTime| changed.elapsed().is_ok_and(|age| age < AGENT_REST);
-    std::fs::read_dir(transcript.with_extension("").join("subagents"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|entry| entry.metadata().and_then(|meta| meta.modified()).is_ok_and(is_recent))
+    has_recent_file(&transcript.with_extension("").join("subagents"), &is_recent)
+}
+
+/// Also in the folders below, where a workflow may keep its agents.
+fn has_recent_file(dir: &Path, is_recent: &impl Fn(SystemTime) -> bool) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|entry| match entry.metadata() {
+        Ok(meta) if meta.is_dir() => has_recent_file(&entry.path(), is_recent),
+        Ok(meta) => meta.modified().is_ok_and(is_recent),
+        Err(_) => false,
+    })
+}
+
+/// `waiting_until` alone will not do: without a known reset it is only the next try, for ever.
+fn parked_activity(card: &LimitState, now: u64) -> Activity {
+    match card {
+        LimitState::Waiting { reason: WaitReason::Login, .. } => Activity::Unfinished,
+        LimitState::Waiting { account, .. } if account.resets_at_ms.is_some_and(|at| at.saturating_sub(now) <= LONGEST_RESET_WAIT_MS) => Activity::Parked,
+        _ => Activity::Unfinished,
+    }
 }
 
 fn activity_of(status: &str) -> Activity {
@@ -369,6 +380,7 @@ fn saved_path(home: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::AccountRef;
     use serde_json::json;
 
     fn power(keep_awake: bool, is_armed: bool) -> Power {
@@ -430,7 +442,22 @@ mod tests {
         std::fs::write(&agent, "").unwrap();
         assert!(has_active_agent(&profile, &claude));
 
-        std::fs::File::open(&agent).unwrap().set_modified(SystemTime::now() - AGENT_REST).unwrap();
+        std::fs::File::options().write(true).open(&agent).unwrap().set_modified(SystemTime::now() - AGENT_REST).unwrap();
         assert!(!has_active_agent(&profile, &claude));
+    }
+    #[test]
+    fn waits_only_for_a_known_reset_within_hours() {
+        const HOUR_MS: u64 = 60 * 60 * 1000;
+        let card = |reason, resets_at_ms| LimitState::Waiting {
+            account: AccountRef { profile: PathBuf::new(), label: "work".into(), used_percent: None, resets_at_ms },
+            window: None,
+            reason,
+            candidates: Vec::new(),
+            queue: Vec::new(),
+        };
+        assert_eq!(parked_activity(&card(WaitReason::NoAccount, Some(3 * HOUR_MS)), 0), Activity::Parked);
+        assert_eq!(parked_activity(&card(WaitReason::NoAccount, Some(50 * HOUR_MS)), 0), Activity::Unfinished);
+        assert_eq!(parked_activity(&card(WaitReason::NoAccount, None), 0), Activity::Unfinished);
+        assert_eq!(parked_activity(&card(WaitReason::Login, Some(HOUR_MS)), 0), Activity::Unfinished);
     }
 }

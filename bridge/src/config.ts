@@ -17,6 +17,7 @@ const ALL_APP_MACHINES = '*'
 /** `check_host` and `validated` in src-tauri/src/machines.rs: never something ssh reads as an option */
 const APP_HOST = /^(?!-)[\p{L}\p{N}.\-_:[\]%]+$/u
 const APP_USER = /^(?!-)[\p{L}\p{N}._\-\\]+$/u
+const SSH_PORT = 22
 const VAPID_FILE = 'bridge-vapid.json'
 const PUSH_FILE = 'bridge-push.json'
 /** The contact the push services see in the VAPID token: the project, no person's address. */
@@ -118,19 +119,19 @@ const isAppMachine = (value: unknown): value is AppMachine =>
 
 /**
  * The desktop app's machines.json. Entries this bridge cannot read (a newer app) are left out, so
- * every other machine still works.
+ * every other machine still works; `null` when the file as a whole is no list.
  */
-export const appMachinesOf = (text: string, file: string): AppMachine[] => {
+export const appMachinesOf = (text: string, file: string): AppMachine[] | null => {
   let entries: unknown
   try {
     entries = JSON.parse(text)
   } catch (error) {
     console.warn(`bull-bridge: ${file} is not valid JSON:`, error)
-    return []
+    return null
   }
   if (!Array.isArray(entries)) {
     console.warn(`bull-bridge: ${file} is not a list of machines`)
-    return []
+    return null
   }
   return entries.filter((entry): entry is AppMachine => {
     const isReadable = isAppMachine(entry)
@@ -158,13 +159,15 @@ const appSystemsOf = (entries: readonly AppMachine[]): Map<string, MachineOs> =>
 const isMissingFile = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT'
 
-const appMachinesAt = (file: string): AppMachine[] => {
+/** `null` when it cannot be read right now, e.g. while the app writes it. No file: no machines. */
+const appMachinesAt = (file: string): AppMachine[] | null => {
   let text: string
   try {
     text = readFileSync(file, 'utf8')
   } catch (error) {
-    if (!isMissingFile(error)) console.warn(`bull-bridge: cannot read ${file}:`, error)
-    return []
+    if (isMissingFile(error)) return []
+    console.warn(`bull-bridge: cannot read ${file}:`, error)
+    return null
   }
   return appMachinesOf(text, file)
 }
@@ -236,12 +239,18 @@ export const sshMachinesOf = (
   appMachines: readonly AppMachine[]
 ): SshMachines => {
   const systems = appSystemsOf(appMachines)
+  // Machine and host names have no case, neither in the app nor in DNS.
+  const named = new Set([...machines.keys()].map((alias) => alias.toLowerCase()))
+  const isNamed = ({ name, host, user, port = SSH_PORT }: AppMachine) =>
+    named.has(name.toLowerCase()) ||
+    (user === undefined && port === SSH_PORT && named.has(host.toLowerCase()))
   const reached = new Map<string, readonly string[]>()
   for (const [alias, os] of machines)
     reached.set(alias, [alias, CONNECT_COMMAND[os ?? systems.get(alias) ?? DEFAULT_OS]])
   if (!hasAppMachines) return reached
-  for (const { name, host, user, port, os } of appMachines) {
-    if (reached.has(name) || (port === undefined && machines.has(host))) continue
+  for (const appMachine of appMachines) {
+    if (isNamed(appMachine)) continue
+    const { name, host, user, port, os } = appMachine
     const target = user === undefined ? host : `${user}@${host}`
     const portArgs = port === undefined ? [] : ['-p', String(port)]
     reached.set(name, [...portArgs, target, CONNECT_COMMAND[os ?? DEFAULT_OS]])
@@ -249,9 +258,17 @@ export const sshMachinesOf = (
   return reached
 }
 
-/** Read each time, so a machine added or checked in the app needs no bridge restart. */
-export const readSshMachines = (config: MachineChoice & { appMachinesFile: string }): SshMachines =>
-  sshMachinesOf(config, appMachinesAt(config.appMachinesFile))
+/**
+ * Reads the list each time, so a machine added or checked in the app needs no bridge restart. A
+ * list that cannot be read right now changes nothing: the last good one stays.
+ */
+export const sshMachineReader = (config: MachineChoice & { appMachinesFile: string }) => {
+  let appMachines: readonly AppMachine[] = []
+  return (): SshMachines => {
+    appMachines = appMachinesAt(config.appMachinesFile) ?? appMachines
+    return sshMachinesOf(config, appMachines)
+  }
+}
 
 /** Program and arguments of the connection to a machine; `null` is the bridge's own. */
 export const agentdCommandOf = (

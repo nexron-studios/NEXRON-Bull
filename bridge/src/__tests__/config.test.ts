@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import {
   agentdCommandOf,
   appMachinesOf,
   configOf,
   machinesOf,
+  sshMachineReader,
   sshMachinesOf,
   type AppMachine,
   type MachineOs
@@ -169,7 +173,43 @@ describe('appMachinesOf', () => {
   })
 
   it('should know no machine from a file that is no list of machines', () => {
-    assert.deepEqual(appMachinesOf('{}', 'machines.json'), [])
-    assert.deepEqual(appMachinesOf('[', 'machines.json'), [])
+    assert.equal(appMachinesOf('{}', 'machines.json'), null)
+    assert.equal(appMachinesOf('[', 'machines.json'), null)
+  })
+})
+
+describe('a machine both lists name', () => {
+  const reachedWith = (entry: AppMachine) => [
+    ...sshMachinesOf({ machines: new Map([['main-pc', 'windows']]), hasAppMachines: true }, [
+      entry
+    ]).keys()
+  ]
+
+  it('should be reached once, whatever its case or a spelled out port 22', () => {
+    assert.deepEqual(reachedWith({ name: 'Main-PC', host: '10.0.0.5' }), ['main-pc'])
+    assert.deepEqual(reachedWith({ name: 'Office', host: 'MAIN-PC', port: 22 }), ['main-pc'])
+  })
+
+  it('should stay apart from another user on the same host', () => {
+    assert.deepEqual(reachedWith({ name: 'admin', host: 'main-pc', user: 'admin' }), [
+      'main-pc',
+      'admin'
+    ])
+  })
+})
+
+describe('sshMachineReader', () => {
+  it('should keep the last list while the file cannot be read', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'bull-machines-'))
+    const appMachinesFile = join(folder, 'machines.json')
+    const read = sshMachineReader({ machines: new Map(), hasAppMachines: true, appMachinesFile })
+    assert.deepEqual([...read().keys()], [])
+
+    await writeFile(appMachinesFile, JSON.stringify([{ name: 'nas', host: 'nas' }]))
+    assert.deepEqual([...read().keys()], ['nas'])
+    await writeFile(appMachinesFile, '[{ "name": "n')
+    assert.deepEqual([...read().keys()], ['nas'])
+    await rm(folder, { recursive: true })
+    assert.deepEqual([...read().keys()], [])
   })
 })

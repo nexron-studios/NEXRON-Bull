@@ -57,4 +57,17 @@ describe('watchKeeper', () => {
 
     assert.deepEqual(calls, ['start a', 'start b', 'stop a'])
   })
+
+  it('should start over with a machine that is reached another way', () => {
+    const calls: string[] = []
+    const keep = watchKeeper((machine) => {
+      calls.push(`start ${machine}`)
+      return () => calls.push(`stop ${machine}`)
+    })
+
+    keep(new Map([['a', ['10.0.0.1']]]))
+    keep(new Map([['a', ['10.0.0.2']]]))
+
+    assert.deepEqual(calls, ['start a', 'stop a', 'start a'])
+  })
 })

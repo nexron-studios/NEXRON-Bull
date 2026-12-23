@@ -42,16 +42,20 @@ export const agentdSpawner = (
   }
 }
 
-/** Keeps one watch per machine on the list: starts the new ones, stops those that left it. */
+/**
+ * Keeps one watch per machine on the list: starts the new ones, stops those that left it, and
+ * starts again one that is reached another way, whose watch may be waiting out a long retry pause.
+ */
 export const watchKeeper = (watch: (machine: string) => () => void) => {
-  const stops = new Map<string, () => void>()
+  const watches = new Map<string, { target: string | undefined; stop: () => void }>()
   return (machines: SshMachines) => {
-    for (const [machine, stop] of stops) {
-      if (machines.has(machine)) continue
+    for (const [machine, { target, stop }] of watches) {
+      if (targetOf(machines, machine) === target) continue
       stop()
-      stops.delete(machine)
+      watches.delete(machine)
     }
     for (const machine of machines.keys())
-      if (!stops.has(machine)) stops.set(machine, watch(machine))
+      if (!watches.has(machine))
+        watches.set(machine, { target: targetOf(machines, machine), stop: watch(machine) })
   }
 }

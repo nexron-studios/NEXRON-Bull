@@ -1,6 +1,12 @@
 import { watchFile } from 'node:fs'
 import { hostname } from 'node:os'
-import { configOf, readSshMachines, tokenFileOf, type BridgeConfig } from './config.ts'
+import {
+  configOf,
+  sshMachineReader,
+  tokenFileOf,
+  type BridgeConfig,
+  type SshMachines
+} from './config.ts'
 import { agentdSpawner, watchKeeper } from './machines.ts'
 import { loadVapidKeys, openPushStore, webPushSender, type PushStore } from './push.ts'
 import { payloadOf } from './pushText.ts'
@@ -48,10 +54,12 @@ interface PushService {
 }
 
 /** Keys and subscriptions, and a watch on every machine that tells what to push. */
-const startPush = async (config: BridgeConfig): Promise<PushService> => {
+const startPush = async (
+  config: BridgeConfig,
+  readMachines: () => SshMachines
+): Promise<PushService> => {
   const keys = await loadVapidKeys(config.vapidFile)
   const store = await openPushStore(config.pushFile, webPushSender(keys, config.pushSubject))
-  const readMachines = () => readSshMachines(config)
   const { spawnAgentd, endOutdated } = agentdSpawner(config.agentd, readMachines, true)
   const watch = (machine: Machine) =>
     watchMachine({
@@ -86,9 +94,9 @@ const serve = async () => {
     if (error.code !== 'ENOENT') throw error
     throw new Error(`no device token yet (${config.tokenFile}): run "npm run token -- <device>"`)
   })
-  const readMachines = () => readSshMachines(config)
+  const readMachines = sshMachineReader(config)
   const devices = agentdSpawner(config.agentd, readMachines)
-  const push = await startPush(config)
+  const push = await startPush(config, readMachines)
   const server = createBridge({
     origins: config.origins,
     // Read again for every device, so a removed line locks it out without a restart.

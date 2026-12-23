@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { toast } from '@/lib/toast'
 import { useI18n } from 'vue-i18n'
 import type { useMarkup } from '@/composables/useMarkup'
@@ -27,22 +27,8 @@ export const useLightboxActions = ({
   onApplied
 }: LightboxActionsOptions) => {
   const isApplying = ref(false)
-  // Set once the user was told that leaving drops the markup; the next attempt goes through.
-  const hasWarned = ref(false)
 
   const { t } = useI18n()
-
-  /** Unsaved work holds the first attempt to drop it with a warning; an export in flight all. */
-  const mayDrop = (hasWork: boolean) => {
-    if (isApplying.value) return false
-    if (!hasWork || hasWarned.value) return true
-    hasWarned.value = true
-    toast.warning(t('images.close_warning'))
-    return false
-  }
-
-  /** Closing or paging drops strokes and comment. */
-  const mayLeave = () => mayDrop(markup.isDirty.value)
 
   // A comment alone on a history image brings a copy along, so Claude sees what it is about. An
   // attachment stays where it is for the composer, but a message sent from here needs it along.
@@ -102,10 +88,5 @@ export const useLightboxActions = ({
     downloadImage(image.src, mediaType ? fileNameOf(image.name, mediaType) : image.name)
   }
 
-  // New strokes after the warning deserve a warning of their own.
-  watch([markup.strokes, markup.comment, markup.notes], () => {
-    hasWarned.value = false
-  })
-
-  return { isApplying, mayLeave, apply, copy, download }
+  return { isApplying, apply, copy, download }
 }

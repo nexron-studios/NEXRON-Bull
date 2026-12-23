@@ -46,7 +46,8 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
   asks `isDesktopApp()` in `src/lib/platform.ts`. The bridge
   checks `Origin` and a device token (first message), runs one `agentd connect` per device and
   machine and kills it when the socket goes. Other machines are `BULL_BRIDGE_MACHINES` (ssh
-  aliases, `alias:os` to name the system); without an os it takes the one in `machines.json`
+  aliases, `alias:os` to name the system; `*` adds all of `machines.json` and follows it while
+  running, `bridge/src/machines.ts`); without an os it takes the one in `machines.json`
   (by ssh host without a port, then by name; read at each connection), else Windows, and sends that system's line from `machine_os.rs`. Apps ask `tabs` (`running` only from an older agentd); the
   browser opens the tabs other apps started on every machine; the app window does so for its own machine
   (`adoptsOn` in `src/lib/runningTabs.ts`, attaching in `src/stores/chatAttach.ts`). Removing a

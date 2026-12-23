@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { agentdCommandOf, appSystemsOf, machinesOf, type MachineOs } from '../config.ts'
+import {
+  agentdCommandOf,
+  appMachinesOf,
+  configOf,
+  machinesOf,
+  sshMachinesOf,
+  type AppMachine,
+  type MachineOs
+} from '../config.ts'
 
 const SSH_OPTIONS = [
   '-T',
@@ -13,54 +21,76 @@ const SSH_OPTIONS = [
 ]
 const WINDOWS_LINE = String.raw`cmd /d /c .nexron-chat\agentd.exe connect`
 const UNIX_LINE = `sh -c '"$HOME/.nexron-chat/agentd" connect'`
-const NO_APP_SYSTEMS = () => new Map<string, MachineOs>()
 
-const remoteLineOf = (
-  listed: MachineOs | null,
-  appSystems: ReadonlyMap<string, MachineOs> = new Map()
-) => agentdCommandOf('agentd', new Map([['box', listed]]), 'box', () => appSystems)[1].at(-1)
+const remoteLineOf = (listed: MachineOs | null, appMachines: AppMachine[] = []) =>
+  sshMachinesOf({ machines: new Map([['box', listed]]), hasAppMachines: false }, appMachines)
+    .get('box')
+    ?.at(-1)
 
 describe('agentdCommandOf', () => {
   it('should start the local agentd connect for the bridge machine', () => {
-    assert.deepEqual(agentdCommandOf('agentd.exe', new Map(), null, NO_APP_SYSTEMS), [
-      'agentd.exe',
-      ['connect']
-    ])
+    assert.deepEqual(agentdCommandOf('agentd.exe', new Map(), null), ['agentd.exe', ['connect']])
   })
 
-  it('should reach a Windows machine the way the desktop app does', () => {
-    const [, args] = agentdCommandOf(
-      'agentd.exe',
-      new Map([['main-pc', 'windows']]),
-      'main-pc',
-      NO_APP_SYSTEMS
+  it('should put the ssh options before the machine', () => {
+    const [, args] = agentdCommandOf('agentd.exe', new Map([['pc', ['pc', 'line']]]), 'pc')
+    assert.deepEqual(args, [...SSH_OPTIONS, 'pc', 'line'])
+  })
+
+  it('should refuse a machine that is not in its list', () => {
+    assert.throws(
+      () => agentdCommandOf('agentd.exe', new Map([['pc', ['pc', 'line']]]), 'other'),
+      /unknown machine/
     )
-    assert.deepEqual(args, [...SSH_OPTIONS, 'main-pc', WINDOWS_LINE])
   })
+})
 
-  it('should reach a Mac or Linux machine through sh', () => {
+describe('sshMachinesOf', () => {
+  const APP_MACHINES: AppMachine[] = [
+    { name: 'Main PC', host: 'main-pc', os: 'windows' },
+    { name: 'nas', host: '10.0.0.5', user: 'admin', port: 2222, os: 'linux' }
+  ]
+
+  it('should reach each system the way the desktop app does', () => {
+    assert.equal(remoteLineOf('windows'), WINDOWS_LINE)
     assert.equal(remoteLineOf('macos'), UNIX_LINE)
     assert.equal(remoteLineOf('linux'), UNIX_LINE)
   })
 
   it('should take the system from the list over the app, then the app, then Windows', () => {
-    assert.equal(remoteLineOf('windows', new Map([['box', 'linux']])), WINDOWS_LINE)
-    assert.equal(remoteLineOf(null, new Map([['box', 'macos']])), UNIX_LINE)
+    assert.equal(remoteLineOf('windows', [{ name: 'box', host: 'box', os: 'linux' }]), WINDOWS_LINE)
+    assert.equal(remoteLineOf(null, [{ name: 'box', host: 'box', os: 'macos' }]), UNIX_LINE)
     assert.equal(remoteLineOf(null), WINDOWS_LINE)
   })
 
-  it('should not read the app list for a machine that names its system', () => {
-    const [, args] = agentdCommandOf('agentd', new Map([['nas', 'linux']]), 'nas', () => {
-      throw new Error('machines.json read')
-    })
-    assert.equal(args.at(-1), UNIX_LINE)
+  it('should keep the machines of the app off the phone unless asked for', () => {
+    const reached = sshMachinesOf({ machines: new Map(), hasAppMachines: false }, APP_MACHINES)
+    assert.equal(reached.size, 0)
   })
 
-  it('should refuse a machine that is not in its list', () => {
-    assert.throws(
-      () =>
-        agentdCommandOf('agentd.exe', new Map([['main-pc', 'windows']]), 'other', NO_APP_SYSTEMS),
-      /unknown machine/
+  it('should add the machines of the app with their user and port', () => {
+    const reached = sshMachinesOf({ machines: new Map(), hasAppMachines: true }, APP_MACHINES)
+    assert.deepEqual(
+      [...reached],
+      [
+        ['Main PC', ['main-pc', WINDOWS_LINE]],
+        ['nas', ['-p', '2222', 'admin@10.0.0.5', UNIX_LINE]]
+      ]
+    )
+  })
+
+  it('should leave a machine the first list names as it is written there', () => {
+    const machines = new Map<string, MachineOs | null>([
+      ['main-pc', 'linux'],
+      ['nas', null]
+    ])
+    const reached = sshMachinesOf({ machines, hasAppMachines: true }, APP_MACHINES)
+    assert.deepEqual(
+      [...reached],
+      [
+        ['main-pc', ['main-pc', UNIX_LINE]],
+        ['nas', ['nas', UNIX_LINE]]
+      ]
     )
   })
 })
@@ -74,6 +104,14 @@ describe('machinesOf', () => {
         ['main-pc', null]
       ]
     )
+  })
+
+  it('should ask for the machines of the app only with a *', () => {
+    const configWith = (machines: string) =>
+      configOf({ BULL_BRIDGE_ORIGINS: 'https://bull.example.test', BULL_BRIDGE_MACHINES: machines })
+    assert.equal(configWith('nas').hasAppMachines, false)
+    assert.equal(configWith('nas,*').hasAppMachines, true)
+    assert.deepEqual([...configWith('nas,*').machines.keys()], ['nas'])
   })
 
   it('should refuse a system Bull does not know', () => {
@@ -90,39 +128,48 @@ describe('machinesOf', () => {
   })
 })
 
-describe('appSystemsOf', () => {
+describe('the systems the app found', () => {
+  const lineOf = (alias: string, appMachines: AppMachine[]) =>
+    sshMachinesOf({ machines: new Map([[alias, null]]), hasAppMachines: false }, appMachines)
+      .get(alias)
+      ?.at(-1)
+
   it('should find a machine by ssh host first, then by name', () => {
-    const text = JSON.stringify([
+    const entries: AppMachine[] = [
       { name: 'Mac', host: 'mac-mini', os: 'macos' },
-      { name: 'mac-mini', host: '10.0.0.5', os: 'windows' },
-      { name: 'nas', host: 'nas.local', user: 'jonas', os: 'linux' }
-    ])
-
-    const systems = appSystemsOf(text, 'machines.json')
-
-    assert.equal(systems.get('mac-mini'), 'macos')
-    assert.equal(systems.get('Mac'), 'macos')
-    assert.equal(systems.get('nas.local'), 'linux')
-    assert.equal(systems.get('nas'), 'linux')
+      { name: 'mac-mini', host: '10.0.0.5', os: 'windows' }
+    ]
+    assert.equal(lineOf('mac-mini', entries), UNIX_LINE)
+    assert.equal(lineOf('Mac', entries), UNIX_LINE)
   })
 
   it('should not take the host of a machine behind another port', () => {
-    const text = JSON.stringify([{ name: 'box', host: 'nas.local', port: 2222, os: 'linux' }])
-    assert.equal(appSystemsOf(text, 'machines.json').has('nas.local'), false)
+    const entries: AppMachine[] = [{ name: 'box', host: 'nas.local', port: 2222, os: 'linux' }]
+    assert.equal(lineOf('nas.local', entries), WINDOWS_LINE)
   })
+})
 
-  it('should leave out machines the app never checked or this bridge cannot read', () => {
+describe('appMachinesOf', () => {
+  it('should keep a machine never checked and leave out what this bridge cannot read', () => {
     const text = JSON.stringify([
       { name: 'old-pc', host: 'old-pc' },
       { name: 'freebsd', host: 'freebsd', os: 'freebsd' },
-      'garbage',
-      { name: 'nas', host: 'nas', os: 'linux' }
+      'garbage'
     ])
-    assert.deepEqual([...appSystemsOf(text, 'machines.json')], [['nas', 'linux']])
+    assert.deepEqual(appMachinesOf(text, 'machines.json'), [{ name: 'old-pc', host: 'old-pc' }])
+  })
+
+  it('should leave out anything ssh would read as an option', () => {
+    const text = JSON.stringify([
+      { name: 'a', host: '-oProxyCommand=x' },
+      { name: 'b', host: 'box', user: '-oProxyCommand=x' },
+      { name: 'c', host: 'box', port: '22 -o x' }
+    ])
+    assert.deepEqual(appMachinesOf(text, 'machines.json'), [])
   })
 
   it('should know no machine from a file that is no list of machines', () => {
-    assert.equal(appSystemsOf('{}', 'machines.json').size, 0)
-    assert.equal(appSystemsOf('[', 'machines.json').size, 0)
+    assert.deepEqual(appMachinesOf('{}', 'machines.json'), [])
+    assert.deepEqual(appMachinesOf('[', 'machines.json'), [])
   })
 })

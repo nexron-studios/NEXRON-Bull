@@ -155,9 +155,14 @@ npm run token -- phone      # prints the token once; only its hash is kept
 powershell -File deploy\register-bridge-task.ps1 -Origin https://<host>
 ```
 
-Other machines the phone may reach go in `-Machines a,b` (`BULL_BRIDGE_MACHINES`), as ssh aliases
-of the bridge user. `mac-mini:macos` or `nas:linux` names the system; a machine without one gets
-the system Bull's own machine list found, and Windows when Bull never checked it.
+Other machines the phone may reach go in `-Machines 'a,b'` (`BULL_BRIDGE_MACHINES`, quoted in
+PowerShell), as ssh aliases of the bridge user. `mac-mini:macos` or `nas:linux` names the system; a
+machine without one gets the system Bull's own machine list found, and Windows when Bull never
+checked it. A `*` in the list (`-Machines 'main-pc:windows,*'`) also adds every machine of Bull's own
+list on the server (Settings › Machines there, `machines.json`) and follows it: a machine added there
+reaches the phone when it next opens Bull, one removed there is cut off within seconds, neither needs
+a restart. Without the `*` that list stays off the phone, because it starts with the hosts of
+`~/.ssh/config`. A machine named in both stays as `-Machines` has it.
 
 The token hashes live in `%USERPROFILE%\.nexron-chat\bridge-tokens`; deleting a line locks that
 device out. `bridge/deploy/Caddyfile.bull.template` is the proxy block (tailnet only), and

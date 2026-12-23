@@ -91,6 +91,24 @@ describe('bridgeService', () => {
     expect(localStorage.getItem('bull.bridge.lastKnown')).toBeNull()
   })
 
+  it('should not count as signed in with a new token before the bridge accepts it', async () => {
+    const { service, socket } = await signedIn()
+    const before = service.isSignedIn()
+
+    socket.drop(4401)
+    service.signIn('any text')
+
+    expect([before, service.isSignedIn()]).toEqual([true, false])
+  })
+
+  it('should stay signed in when the socket drops', async () => {
+    const { service, socket } = await signedIn()
+
+    socket.drop(1006)
+
+    expect(service.isSignedIn()).toBe(true)
+  })
+
   it('should wait for a token before it opens a socket', async () => {
     localStorage.clear()
     const service = await loadService()

@@ -10,6 +10,8 @@ import { handleError } from '@/lib/error'
 import type { LastKnownChat } from '@/lib/lastKnown'
 import { isDesktopApp } from '@/lib/platform'
 import { adoptsOn, runningTabsOn } from '@/lib/runningTabs'
+import { useDraftStore } from '@/stores/drafts'
+import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
 import { newTab, type ChatTabState, type SavedTab } from '@/utils/chatTab'
 import { NO_LIVE_BLOCK } from '@/utils/liveStream'
@@ -111,6 +113,9 @@ export const useChatAttach = ({
         update(fields.id, (tab) => ({
           ...tab,
           ...fields,
+          // Empty when the starting app sent none; the tab may know better.
+          title: fields.title || tab.title,
+          account: fields.account || tab.account,
           messages: tab.sessionId === fields.sessionId ? tab.messages : []
         }))
     openAdopted(adopted)
@@ -133,6 +138,22 @@ export const useChatAttach = ({
     })
   }
 
+  const hasUnsent = (id: string) => {
+    const draft = useDraftStore().drafts[id]
+    return (
+      useHeldPromptsStore().heldOf(id).length > 0 ||
+      (!!draft &&
+        (!!draft.text.trim() ||
+          draft.images.length > 0 ||
+          draft.pastes.length > 0 ||
+          draft.readingCount > 0))
+    )
+  }
+
+  /** A kept chat of another app nobody needs here: not the open one, and nothing typed is lost. */
+  const isLeftBehind = (id: string) =>
+    lastKnown.has(id) && isWatchedOnly(id) && id !== activeId.value && !hasUnsent(id)
+
   const attachTo = async (machine: Machine) => {
     const running = await runningOn(machine)
     const notice = disconnectedNoticeOf(machine)
@@ -144,8 +165,8 @@ export const useChatAttach = ({
         // Claude is gone there; a tab that is starting again keeps its queued prompts.
         if (tab.status === 'ended') giveBack(tab.id)
         if (!lastKnown.has(tab.id)) continue
-        // Another app's chat that ended meanwhile goes, unless it is the one being read.
-        if (isWatchedOnly(tab.id) && tab.id !== activeId.value) drop(tab.id)
+        // Another app's chat that ended meanwhile goes.
+        if (isLeftBehind(tab.id)) drop(tab.id)
         else if (tab.messages.length) void refreshHistory(tab.id)
         else lastKnown.delete(tab.id)
         continue
@@ -202,7 +223,11 @@ export const useChatAttach = ({
 
   /** Attaches every machine with tabs here, and `others` besides (see the transport's `onReady`). */
   const attachAll = (others: Machine[]) => {
-    for (const machine of new Set([...tabs.value.map((tab) => tab.machine), ...others]))
+    // The bridge names every machine it reaches; asking it for one it no longer has only fails.
+    const isGone = (machine: Machine) => !isDesktopApp() && !others.includes(machine)
+    for (const { id, machine } of tabs.value) if (isGone(machine) && isLeftBehind(id)) drop(id)
+    const own = tabs.value.map((tab) => tab.machine).filter((machine) => !isGone(machine))
+    for (const machine of new Set([...own, ...others]))
       attach(machine).catch((error: unknown) => {
         // A machine that is not reachable yet is tried again until its tabs can attach.
         if (error instanceof AgentdDisconnectedError) scheduleReconnect(machine)

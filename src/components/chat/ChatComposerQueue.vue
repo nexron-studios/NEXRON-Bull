@@ -15,7 +15,7 @@ import { textPiecesOf } from '@/utils/textPieces'
 // Figma 30: what waits for the turn's end, numbered above the composer: a slash command, which
 // Claude runs only as a turn of its own, and what was sent during an approval. Each one can go into
 // the running turn at once, as Enter does with all of them; a slash command cannot.
-defineProps<{ prompts: HeldPrompt[] }>()
+defineProps<{ prompts: HeldPrompt[]; isOffline: boolean }>()
 const emit = defineEmits<{ edit: [id: string]; remove: [id: string]; sendNow: [id: string] }>()
 
 const { t } = useI18n()
@@ -79,6 +79,7 @@ const openPreview = (prompt: HeldPrompt, n: number) => {
           :label="t('prompt_input.queue_send_now', { n: index + 1 })"
           size="icon-sm"
           class="shrink-0 text-muted-foreground"
+          :disabled="isOffline"
           @click="emit('sendNow', prompt.id)"
         >
           <CornerDownLeft class="size-3.5" aria-hidden="true" />

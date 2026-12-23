@@ -4,8 +4,8 @@
 // `/ws`, and Vite's dev server has neither hashed files nor a page worth keeping.
 const SHELL_CACHE = 'bull-shell-v1'
 const SHELL_URL = '/'
-/** About three builds; the oldest files go first. */
-const MAX_ASSETS = 60
+/** More than one build has; the oldest files go first. */
+const MAX_OLD_ASSETS = 40
 /** A phone waits this long for the server before it opens the kept app. */
 const NAVIGATION_TIMEOUT_MS = 3000
 
@@ -31,37 +31,57 @@ const isAsset = (url) => url.origin === self.location.origin && url.pathname.sta
 // The server answers a missing asset with the page itself, which must never be kept as a script.
 const isHtml = (response) => (response.headers.get('Content-Type') ?? '').includes('text/html')
 
-const keepAsset = async (cache, request, response) => {
-  if (!response.ok || isHtml(response)) return
-  await cache.put(request, response)
-  const assets = (await cache.keys()).filter((kept) => isAsset(new URL(kept.url)))
-  await Promise.all(assets.slice(0, -MAX_ASSETS).map((kept) => cache.delete(kept)))
+const isKept = { cacheName: SHELL_CACHE, ignoreVary: true }
+
+/** The hashed files a page, script or stylesheet names; the entry script lists the lazy routes. */
+const assetPathsOf = (text) =>
+  (text.match(/assets\/[\w.-]+-[\w-]{8}\.\w+/g) ?? []).map((path) => `/${path}`)
+
+/** Keeps every file of the build the page belongs to; throws when one is missing. */
+const keepBuild = async (cache, html) => {
+  const paths = new Set(assetPathsOf(html))
+  // The loop also visits the files it finds on the way.
+  for (const path of paths) {
+    let file = await caches.match(path, isKept)
+    if (!file) {
+      file = await fetch(path)
+      if (!file.ok || isHtml(file)) throw new Error(`${path} is not on the server`)
+      await cache.put(path, file.clone())
+    }
+    if (/\.(js|css)$/.test(path)) assetPathsOf(await file.text()).forEach((p) => paths.add(p))
+  }
+  return paths
 }
 
-/** Keeps the page for a start without the server; Vite's dev page would not run without it. */
+/**
+ * Keeps the page for a start without the server, once all its files are here: until then the last
+ * build stays, which is complete. Vite's dev page would not run without its server.
+ */
 const keepPage = async (response) => {
-  if (!response.ok || response.redirected || !isHtml(response)) return null
+  if (!response.ok || response.redirected || !isHtml(response)) return
   const html = await response.clone().text()
-  if (html.includes('/@vite/client')) return null
+  if (html.includes('/@vite/client')) return
+  const kept = await caches.match(SHELL_URL, isKept)
+  if (kept && (await kept.text()) === html) return
   const cache = await caches.open(SHELL_CACHE)
+  const paths = await keepBuild(cache, html)
   await cache.put(SHELL_URL, response)
-  return html
-}
-
-// The first visit loads its files before the worker runs, so it fetches them once more here.
-const keepShell = async () => {
-  const html = await keepPage(await fetch(SHELL_URL))
-  if (!html) return
-  const cache = await caches.open(SHELL_CACHE)
-  const urls = [...new Set(html.match(/\/assets\/[^"']+/g))]
-  await Promise.all(urls.map(async (url) => keepAsset(cache, url, await fetch(url))))
+  // A window still open on the last build may yet load its routes, so not all old files go.
+  const old = (await cache.keys()).filter((file) => {
+    const url = new URL(file.url)
+    return isAsset(url) && !paths.has(url.pathname)
+  })
+  await Promise.all(old.slice(0, -MAX_OLD_ASSETS).map((file) => cache.delete(file)))
 }
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
   event.waitUntil(
+    // The first visit loads its files before the worker runs, so they are fetched once more here.
     // Without the copy the worker still brings pushes and the offline note.
-    keepShell().catch((error) => console.warn('sw.keep_shell_failed', String(error)))
+    fetch(SHELL_URL)
+      .then(keepPage)
+      .catch((error) => console.warn('sw.keep_page_failed', String(error)))
   )
 })
 
@@ -91,7 +111,7 @@ const answerPage = async (event) => {
       .then((response) => keepPage(response.clone()))
       .catch((error) => console.warn('sw.keep_page_failed', String(error)))
   )
-  const kept = await caches.match(SHELL_URL, { cacheName: SHELL_CACHE, ignoreVary: true })
+  const kept = await caches.match(SHELL_URL, isKept)
   if (!kept) return loading.catch(offlinePage)
   const timeout = new Promise((resolve) => setTimeout(resolve, NAVIGATION_TIMEOUT_MS, kept))
   // A proxy whose app is down answers with a 5xx: the kept app says more than its error page.
@@ -104,23 +124,12 @@ const answerPage = async (event) => {
 
 // Hashed names never change their content, so a kept file is always the right one, also when the
 // server says `Vary: Origin` and the page asks with other headers than the install did.
-const answerAsset = async (event) => {
-  const cache = await caches.open(SHELL_CACHE)
-  const kept = await cache.match(event.request, { ignoreVary: true })
-  if (kept) return kept
-  const response = await fetch(event.request)
-  event.waitUntil(
-    keepAsset(cache, event.request, response.clone()).catch((error) =>
-      console.warn('sw.keep_asset_failed', String(error))
-    )
-  )
-  return response
-}
+const answerAsset = async (request) => (await caches.match(request, isKept)) ?? fetch(request)
 
 self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') event.respondWith(answerPage(event))
   else if (event.request.method === 'GET' && isAsset(new URL(event.request.url)))
-    event.respondWith(answerAsset(event))
+    event.respondWith(answerAsset(event.request))
 })
 
 // Web Push from the bridge: `{ tab, title, body }`. Every push shows a notification, since iOS

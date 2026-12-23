@@ -54,7 +54,7 @@ describe('lastKnown', () => {
     expect(chat.messages[0].blocks).toEqual([{ type: 'text', text: `${'x'.repeat(4000)} …` }])
   })
 
-  it('should keep only the tab of the older chats once the space is used up', () => {
+  it('should keep fewer messages of the older chats once the space is used up', () => {
     const full = (day: string) =>
       Array.from({ length: 40 }, (_, index) =>
         said(`${day}-${index}`, 'x'.repeat(4000), `2026-12-${day}T10:00:00Z`)
@@ -64,8 +64,8 @@ describe('lastKnown', () => {
     const kept = lastKnownOf(days.map((day) => ({ tab: tab(day), messages: full(day) })))
 
     expect(kept.map((chat) => [chat.tab.id, chat.messages.length])).toEqual([
-      ['01', 0],
-      ['02', 0],
+      ['01', 1],
+      ['02', 2],
       ['03', 40],
       ['04', 40],
       ['05', 40],
@@ -73,6 +73,20 @@ describe('lastKnown', () => {
       ['07', 40],
       ['08', 40]
     ])
+  })
+
+  it('should cut down one chat that is too large and still keep the others', () => {
+    const huge: ChatMessage = {
+      ...said('h', '', '2026-12-02T10:00:00Z'),
+      blocks: Array.from({ length: 10 }, () => ({ type: 'text', text: 'x'.repeat(4000) }))
+    }
+
+    const kept = lastKnownOf([
+      { tab: tab('huge'), messages: Array.from({ length: 40 }, () => huge) },
+      { tab: tab('small'), messages: [said('m1')] }
+    ])
+
+    expect(kept.map((chat) => chat.messages.length)).toEqual([20, 1])
   })
 
   it('should not read what another version saved', () => {

@@ -39,16 +39,20 @@ const slimOf = (message: ChatMessage): ChatMessage => ({
 /** The newest message decides which chats keep theirs once the space runs out. */
 const newestAt = ({ messages }: LastKnownChat) => messages.at(-1)?.at ?? ''
 
-/** The chats as they are stored: every tab, messages only while the budget lasts. */
+/** The chats as they are stored: every tab, and as many of its last messages as still fit. */
 export const lastKnownOf = (chats: LastKnownChat[]): LastKnownChat[] => {
   let room = MAX_TOTAL_CHARS
   const kept = new Map<string, ChatMessage[]>()
   for (const { tab, messages } of [...chats].sort((a, b) =>
     newestAt(b).localeCompare(newestAt(a))
   )) {
-    const json = JSON.stringify(messages.slice(-MAX_MESSAGES).map(slimOf), cutText)
+    let last = messages.slice(-MAX_MESSAGES).map(slimOf)
+    let json = JSON.stringify(last, cutText)
+    while (json.length > room && last.length) {
+      last = last.slice(Math.ceil(last.length / 2))
+      json = JSON.stringify(last, cutText)
+    }
     room -= json.length
-    if (room < 0) break
     kept.set(tab.id, JSON.parse(json))
   }
   return chats.map(({ tab }) => ({ tab, messages: kept.get(tab.id) ?? [] }))

@@ -1,10 +1,14 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import type { AgentdEvent, ChatMessage } from '@/types/agentd.type'
 import { useConnectorSetupStore } from '@/stores/connectorSetup'
 import { useSavedTabsStore } from '@/stores/savedTabs'
 import { AgentdDisconnectedError } from '@/api/services/agentd.service'
+import { bridgeService } from '@/api/services/bridge.service'
+import { useDraftStore } from '@/stores/drafts'
+import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { newTab } from '@/utils/chatTab'
 import { useChatStore } from '../chat'
 
@@ -13,7 +17,7 @@ const { ask, send, listeners, runtime, ready } = vi.hoisted(() => ({
   send: vi.fn(() => Promise.resolve()),
   listeners: [] as ((event: AgentdEvent) => void)[],
   /** The app window by default; the browser tests switch it off. */
-  runtime: { isDesktopApp: true },
+  runtime: { isDesktopApp: true, isSignedIn: true },
   /** What the transport calls once the app may attach; the tests decide when. */
   ready: [] as ((machines: (string | null)[]) => void)[]
 }))
@@ -36,6 +40,17 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
     }
   }
 }))
+
+vi.mock('@/api/services/bridge.service', async () => {
+  const { reactive } = await import('vue')
+  return {
+    bridgeService: {
+      state: reactive({ status: 'ready', host: '' }),
+      isSignedIn: () => runtime.isSignedIn
+    }
+  }
+})
+const setBridge = (status: string) => Object.assign(bridgeService.state, { status })
 
 const LOCAL_LOST =
   'Verbindung zu Claude auf diesem PC getrennt. Claude läuft im Hintergrund weiter, die App verbindet sich neu.'
@@ -689,6 +704,8 @@ describe('useChatStore: in a browser through the bridge', () => {
     send.mockClear()
     localStorage.clear()
     runtime.isDesktopApp = false
+    runtime.isSignedIn = true
+    setBridge('ready')
     ask.mockImplementation(async (message: { op: string }, machine: string | null) => {
       if (message.op === 'tabs') return { type: 'tabs', id: 1, tabs: machine ? [] : [running] }
       return { type: 'history', id: 2, messages: [], has_more: false }
@@ -815,14 +832,74 @@ describe('useChatStore: in a browser through the bridge', () => {
     expect(uuids(chat)).toEqual(['m1 m2'])
   })
 
-  /** The app was put away with this chat open and starts again. */
-  const restarted = async () => {
-    localStorage.setItem('bull.bridge.token', 'x')
+  it('should leave no gap when the connection drops again before the history came', async () => {
     answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } })
-    await attached()
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const chat = await attached()
+    let fail = (_error: Error) => {}
+    ask.mockImplementation((message: { op: string }) =>
+      message.op === 'tabs'
+        ? Promise.resolve({ type: 'tabs', id: 1, tabs: [running] })
+        : new Promise((_resolve, reject) => (fail = reject))
+    )
+    reattach()
+    await vi.waitFor(() => expect(chat.tabs[0].history).toBe('loading'))
+    emit({ type: 'message', tab: 't9', message: said('m7') })
+    fail(new AgentdDisconnectedError(null))
+    await vi.waitFor(() => expect(chat.tabs[0].history).toBe('loaded'))
+    answerHistory({
+      end: { uuids: ['m6', 'm7'], has_more: true },
+      m6: { uuids: ['m4', 'm5'], has_more: true },
+      m4: { uuids: ['m2', 'm3'], has_more: true }
+    })
+
+    reattach()
+
+    await vi.waitFor(() => expect(uuids(chat)).toEqual(['m1 m2 m3 m4 m5 m6 m7']))
+  })
+
+  const putAway = () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     document.dispatchEvent(new Event('visibilitychange'))
-    vi.restoreAllMocks()
+    visibility.mockRestore()
+  }
+
+  it('should send nothing while the bridge is away and keep the text in the composer', async () => {
+    const chat = await attached()
+    setBridge('offline')
+    send.mockClear()
+    useHeldPromptsStore().hold('t9', { text: 'held', images: [] })
+    useDraftStore().draftOf('t9').text = 'typed'
+
+    chat.send('t9', 'Yes, do that', [])
+    chat.sendCommand('t9', '/compact')
+    chat.sendAllHeldNow('t9')
+
+    expect([
+      send.mock.calls,
+      useDraftStore().draftOf('t9').text,
+      useHeldPromptsStore()
+        .heldOf('t9')
+        .map((prompt) => prompt.text)
+    ]).toEqual([[], '/compact\n\nYes, do that\n\ntyped', ['held']])
+  })
+
+  it('should drop every chat when the bridge refuses the token, also from the device', async () => {
+    answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } })
+    const chat = await attached()
+
+    runtime.isSignedIn = false
+    setBridge('rejected')
+    await nextTick()
+    putAway()
+
+    expect([chat.tabs, localStorage.getItem('bull.bridge.lastKnown')]).toEqual([[], null])
+  })
+
+  /** The app was put away with this chat open and starts again. */
+  const restarted = async (info = running) => {
+    answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } }, info)
+    await attached()
+    putAway()
     setActivePinia(createPinia())
     listeners.length = 0
     ready.length = 0
@@ -850,6 +927,68 @@ describe('useChatStore: in a browser through the bridge', () => {
     await vi.waitFor(() => expect(uuids(chat)).toEqual(['m1 m2 m3']))
 
     expect([chat.tabs[0].title, chat.tabs[0].notice]).toEqual(['Fix the cart total', null])
+  })
+
+  it('should keep the title and account of a last known chat its machine does not name', async () => {
+    const chat = await restarted()
+    ask.mockImplementation(async (message: { op: string }) =>
+      message.op === 'tabs'
+        ? { type: 'tabs', id: 1, tabs: [{ ...running, title: null, account: null }] }
+        : { type: 'history', id: 2, messages: [], has_more: false }
+    )
+
+    ready.forEach((attach) => attach([null]))
+    await vi.waitFor(() => expect(chat.tabs[0].notice).toBeNull())
+
+    expect([chat.tabs[0].title, chat.tabs[0].account]).toEqual(['Fix the cart', 'office'])
+  })
+
+  it.each([
+    ['text', { text: 'and the total' }],
+    ['a paste', { pastes: [{ id: 'p1', text: 'long' }] }],
+    ['an image', { images: [{ id: 'i1' }] }]
+  ])('should keep a last known chat that ended while its draft has %s', async (_what, draft) => {
+    const chat = await restarted()
+    Object.assign(useDraftStore().draftOf('t9'), draft)
+    ask.mockImplementation(async (message: { op: string }) =>
+      message.op === 'tabs'
+        ? { type: 'tabs', id: 1, tabs: [] }
+        : { type: 'history', id: 2, messages: [], has_more: false }
+    )
+
+    ready.forEach((attach) => attach([null]))
+    await vi.waitFor(() => expect(chat.tabs[0]?.notice).toBeNull())
+
+    expect(useDraftStore().draftOf('t9')).toMatchObject(draft)
+  })
+
+  /** A last known chat of `main-pc`, which the bridge no longer names. */
+  const restartedWithoutPc = async () => {
+    const chat = await restarted()
+    chat.tabs = chat.tabs.map((tab) => ({ ...tab, machine: 'main-pc' }))
+    ask.mockReset()
+    ask.mockResolvedValue({ type: 'tabs', id: 1, tabs: [] })
+    return chat
+  }
+
+  it('should drop a last known chat of a machine the bridge no longer has', async () => {
+    const chat = await restartedWithoutPc()
+
+    ready.forEach((attach) => attach([null]))
+
+    expect([chat.tabs, ask.mock.calls]).toEqual([[], [[{ op: 'tabs' }, null]]])
+  })
+
+  it('should keep it without asking that machine while its draft has text', async () => {
+    const chat = await restartedWithoutPc()
+    useDraftStore().draftOf('t9').text = 'and the total'
+
+    ready.forEach((attach) => attach([null]))
+
+    expect([chat.tabs.map((tab) => tab.id), ask.mock.calls]).toEqual([
+      ['t9'],
+      [[{ op: 'tabs' }, null]]
+    ])
   })
 
   it('should drop a last known chat of another device that no longer runs', async () => {

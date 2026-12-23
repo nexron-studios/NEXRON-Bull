@@ -2,7 +2,6 @@
 import { computed, ref, toRef, useId, useTemplateRef } from 'vue'
 import { ArrowUp, CornerDownLeft, DollarSign, LoaderCircle, Paperclip, Square } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { bridgeService } from '@/api/services/bridge.service'
 import NchIconButton from '@/components/common/NchIconButton.vue'
 import NchKbd from '@/components/common/NchKbd.vue'
 import ChatComposerAttachments from '@/components/chat/ChatComposerAttachments.vue'
@@ -168,17 +167,16 @@ const { handlePaste } = useComposerPaste({ images, pastes, isShell, addFiles: at
 // Images still being read would otherwise miss this message and turn up in the next one. A
 // dictation still running would send its interim words, or leave its transcript behind.
 // Without the bridge the chat is the last known state: the draft stays, nothing goes out.
-const isOffline = computed(() => !isDesktopApp() && bridgeService.state.status !== 'ready')
 const canSend = computed(
   () =>
-    !isOffline.value &&
+    !chat.isOffline &&
     !isReading.value &&
     !dictation.isDictating.value &&
     (!!draft.value.trim() || images.value.length > 0 || pastes.value.length > 0)
 )
 const highlights = computed(() => [...references.highlights.value, ...dictation.highlights.value])
 const heldPrompts = computed(() => held.heldOf(tab.id))
-const isShellReady = computed(() => isShell.value && !isOffline.value && !!draft.value.trim())
+const isShellReady = computed(() => isShell.value && !chat.isOffline && !!draft.value.trim())
 // A chat waiting for its limit to reset says where a message goes meanwhile.
 const placeholder = computed(() => {
   if (isShell.value) return t('prompt_input.shell_placeholder')
@@ -195,7 +193,7 @@ const clearDraft = () => {
 /** A slash command the app handles runs here; everything else goes to Claude. */
 const submitText = (text: string, delivery: Delivery = 'afterTurn') => {
   // Images still being read would otherwise miss this message and turn up in the next one.
-  if (isReading.value || isOffline.value) return
+  if (isReading.value || chat.isOffline) return
   const slash = parseSlashInput(text)
   const isBare = !images.value.length && !pastes.value.length
   if (slash && isBare && slashCommands.run(tab.id, slash.name, slash.args)) return clearDraft()
@@ -210,7 +208,7 @@ const submitText = (text: string, delivery: Delivery = 'afterTurn') => {
 
 const runShell = () => {
   const command = draft.value.trim()
-  if (!command || isOffline.value) return
+  if (!command || chat.isOffline) return
   void shell.start(tab, command)
   draft.value = ''
   isShell.value = false
@@ -328,6 +326,7 @@ const keepFieldFocus = (event: MouseEvent) => {
       :prompts="heldPrompts"
       @edit="editHeld"
       @remove="held.release(tab.id, $event)"
+      :is-offline="chat.isOffline"
       @send-now="chat.sendHeldNow(tab.id, $event)"
     />
     <div class="relative">

@@ -55,6 +55,8 @@ const machines = ref<string[]>([])
 const host = ref(localStorage.getItem(HOST_KEY) ?? '')
 /** The bridge's VAPID key; `null` while unknown or when the bridge sends no push */
 const pushKey = ref<string | null>(null)
+/** The bridge let this device in with the stored token; a dropped socket does not change that. */
+let isTokenAccepted = false
 /** A token was just entered and the bridge has not said yet whether it knows it. */
 const isSigningIn = ref(false)
 /** A stored token has waited too long for the bridge: requests hang until it answers. */
@@ -97,6 +99,7 @@ const onMessage = (message: BridgeMessage) => {
       localStorage.setItem(HOST_KEY, message.host)
       pushKey.value = message.pushKey
       status.value = 'ready'
+      isTokenAccepted = true
       isSigningIn.value = false
       retryDelay = RETRY_FIRST_MS
       clearUnreachable()
@@ -153,6 +156,7 @@ const onClose = (code: number) => {
   if (code === CLOSE_CODE.unauthorized) {
     clearUnreachable()
     isSigningIn.value = false
+    isTokenAccepted = false
     localStorage.removeItem(TOKEN_KEY)
     // Whoever was locked out must not go on reading the chats kept here.
     clearLastKnown()
@@ -218,12 +222,13 @@ export const bridgeService = {
     connect()
   },
 
-  /** This device has a token the bridge did not refuse. */
-  isSignedIn: () => localStorage.getItem(TOKEN_KEY) !== null,
+  /** The bridge accepted the stored token in this run; one only entered so far proves nothing. */
+  isSignedIn: () => isTokenAccepted,
 
   /** Stores the token this device was given and signs in with it. */
   signIn: (token: string) => {
     localStorage.setItem(TOKEN_KEY, token.trim())
+    isTokenAccepted = false
     isSigningIn.value = true
     status.value = 'connecting'
     connect()

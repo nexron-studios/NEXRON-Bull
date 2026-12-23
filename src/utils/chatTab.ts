@@ -662,11 +662,13 @@ export const withFreshHistory = (
 ): ChatTabState => {
   if (!page.length) return tab
   const indexInPage = new Map(page.map((message, index) => [message.uuid, index]))
-  const overlap = tab.messages.findIndex((message) => indexInPage.has(message.uuid))
+  // One that arrived since says nothing about the gap before it.
+  const overlap = tab.messages.findIndex(({ uuid }) => shown.has(uuid) && indexInPage.has(uuid))
   // The page may start a few messages before the first known one: those stand here under other ids.
   const start = overlap < 0 ? 0 : overlap - (indexInPage.get(tab.messages[overlap].uuid) ?? 0)
   const older = tab.messages.slice(0, Math.max(0, start))
-  const arrived = tab.messages.filter(({ uuid }) => !shown.has(uuid) && !indexInPage.has(uuid))
+  const lastShown = tab.messages.findLastIndex(({ uuid }) => shown.has(uuid))
+  const arrived = tab.messages.slice(lastShown + 1).filter(({ uuid }) => !indexInPage.has(uuid))
   return {
     ...tab,
     messages: withAgentTitles([...older, ...page, ...arrived]),

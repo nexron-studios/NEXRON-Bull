@@ -786,6 +786,10 @@ describe('withFreshHistory', () => {
     expect(uuidsAfter(['m1', 'm2'], ['m8', 'm9'], ['m1', 'm2'])).toEqual(['m8 m9', true])
   })
 
+  it('should start over when the page reaches only a message that arrived after the gap', () => {
+    expect(uuidsAfter(['m1', 'm2', 'm9'], ['m8', 'm9'], ['m1', 'm2'])).toEqual(['m8 m9', true])
+  })
+
   it('should keep the chat when the transcript has no messages', () => {
     expect(uuidsAfter(['m1'], [], ['m1'])).toEqual(['m1', false])
   })

@@ -18,7 +18,7 @@ export default {
     token_empty: 'Gib das Token ein.',
     token_rejected:
       'Dieses Token kennt die Brücke nicht. Erzeuge auf dem Server ein neues und gib es hier ein.',
-    unreachable: 'Die Brücke antwortet gerade nicht. Bull versucht es weiter.',
+    unreachable: 'Keine Verbindung. Das ist der letzte Stand.',
     retry: 'Erneut versuchen',
     connect: 'Verbinden'
   },
@@ -215,7 +215,7 @@ export default {
     no_offered_accounts:
       'Auf diesem Rechner ist kein Konto für Bull eingeschaltet. Das geht in den Einstellungen unter Konten.',
     disconnected:
-      'Verbindung zu {machine} getrennt. Claude läuft dort weiter, die App verbindet sich neu.',
+      'Keine Verbindung zu {machine}. Du siehst den letzten Stand, Bull verbindet sich neu.',
     disconnected_local:
       'Verbindung zu Claude auf diesem @:computer getrennt. Claude läuft im Hintergrund weiter, die App verbindet sich neu.',
     ended_hint: 'Session beendet. Deine nächste Nachricht setzt sie fort.',

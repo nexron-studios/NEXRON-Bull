@@ -1,10 +1,14 @@
 import { computed, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { agentdService, type Machine } from '@/api/services/agentd.service'
+import { AgentdDisconnectedError, agentdService, type Machine } from '@/api/services/agentd.service'
+import { bridgeService } from '@/api/services/bridge.service'
 import { useIsPhone } from '@/composables/useViewport'
 import i18n from '@/i18n'
 import { createFrameQueue } from '@/lib/frameQueue'
 import { handleError } from '@/lib/error'
+import { readLastKnown, saveLastKnown } from '@/lib/lastKnown'
+import { isDesktopApp } from '@/lib/platform'
 import { startRefusalNoticeOf } from '@/lib/worktreeText'
 import { queryClient } from '@/lib/queryClient'
 import { disconnectedNoticeOf, isDisconnected, useChatAttach } from '@/stores/chatAttach'
@@ -41,6 +45,7 @@ import {
   stampArrival,
   withAgentNotices,
   withBackgroundTasks,
+  withFreshHistory,
   withHistory,
   withNewSession,
   withoutPending,
@@ -96,6 +101,8 @@ import {
 } from '@/utils/tabInsights'
 
 const HISTORY_PAGE = 40
+/** How far a reattached chat reads back for what is on screen before it starts over at the end. */
+const MAX_REFRESH_PAGES = 5
 const DENIED_MESSAGE = 'The user denied this tool use.'
 /** How image references read in the app's language, for drafts that come back to the composer. */
 const imageRefFormat = () => imageRefFormatOf(i18n.global.t('images.reference', IMAGE_REF_SLOTS))
@@ -160,6 +167,13 @@ export const useChatStore = defineStore(
     // The tabs of the last run; only those Claude had started can reopen.
     const saved = useSavedTabsStore()
     const tabs = ref<ChatTabState[]>(saved.tabs.filter((tab) => tab.sessionId).map(newTab))
+    // Tabs showing the copy a phone kept of its chats, until their machine answers.
+    const lastKnown = new Set<string>()
+    // What a tab showed before a refresh that has not succeeded yet: messages that arrived since
+    // have a gap in front of them, which the next refresh has to close.
+    const unrefreshed = new Map<string, Set<string>>()
+    // A browser without its bridge shows the last known state: nothing goes out.
+    const isOffline = computed(() => !isDesktopApp() && bridgeService.state.status !== 'ready')
     const activeId = ref<string | null>(saved.activeId)
     const isPhone = useIsPhone()
     // Messages typed while Claude was still starting; sent once it reports `started`. Reactive, so
@@ -477,22 +491,71 @@ export const useChatStore = defineStore(
       if (!tab.isWorktreePlanned) start(tab)
     }
 
+    const historyPage = (tab: ChatTabState, before: string | null) =>
+      agentdService.ask<'history'>(
+        {
+          op: 'history',
+          profile: tab.profile,
+          session_id: tab.sessionId ?? '',
+          before,
+          limit: HISTORY_PAGE,
+          is_fresh: tab.isFresh
+        },
+        tab.machine
+      )
+
+    /**
+     * What was said while the connection was gone, without taking the chat off the screen: the
+     * shown messages stay until the transcript's newest pages reach back to them.
+     */
+    const refreshHistory = async (id: string) => {
+      const tab = tabOf(id)
+      if (!tab?.sessionId) return
+      const { sessionId } = tab
+      const before = unrefreshed.get(id)
+      const shown =
+        before && tab.messages.some(({ uuid }) => before.has(uuid))
+          ? before
+          : new Set(tab.messages.map((message) => message.uuid))
+      unrefreshed.set(id, shown)
+      const taken = new Set(tab.pending.map((prompt) => prompt.uuid))
+      // The kept copy has cut messages, so the pages have to cover all of it.
+      const [oldest] = shown
+      const isCovered = (messages: ChatMessage[]) =>
+        !shown.size ||
+        messages.some(({ uuid }) => (lastKnown.has(id) ? uuid === oldest : shown.has(uuid)))
+      let hasFailed = false
+      update(id, (t) => ({ ...t, history: 'loading' }))
+      try {
+        let page = await historyPage(tab, null)
+        let messages = page.messages
+        for (let n = 1; n < MAX_REFRESH_PAGES && page.has_more && !isCovered(messages); n++) {
+          page = await historyPage(tab, messages[0]?.uuid ?? null)
+          messages = [...page.messages, ...messages]
+        }
+        lastKnown.delete(id)
+        unrefreshed.delete(id)
+        if (tabOf(id)?.sessionId === sessionId)
+          update(id, (t) => withFreshHistory(t, messages, page.has_more, shown))
+      } catch (error) {
+        hasFailed = true
+        // Gone again: the next reattach reads it.
+        if (!(error instanceof AgentdDisconnectedError)) handleError(error)
+      } finally {
+        // Claude took these up or echoes them again; the copy sent back then is not theirs.
+        update(id, (t) => ({
+          ...withoutPending(t, taken),
+          history: hasFailed && !t.messages.length ? 'failed' : 'loaded'
+        }))
+      }
+    }
+
     const loadHistory = async (id: string) => {
       const tab = tabOf(id)
       if (!tab?.sessionId) return
       update(id, (t) => ({ ...t, history: 'loading' }))
       try {
-        const page = await agentdService.ask<'history'>(
-          {
-            op: 'history',
-            profile: tab.profile,
-            session_id: tab.sessionId,
-            before: tab.messages[0]?.uuid ?? null,
-            limit: HISTORY_PAGE,
-            is_fresh: tab.isFresh
-          },
-          tab.machine
-        )
+        const page = await historyPage(tab, tab.messages[0]?.uuid ?? null)
         update(id, (t) => ({ ...withHistory(t, page.messages, page.has_more), history: 'loaded' }))
       } catch (error) {
         update(id, (t) => ({ ...t, history: 'failed' }))
@@ -502,13 +565,17 @@ export const useChatStore = defineStore(
 
     const attach = useChatAttach({
       tabs,
+      activeId,
       tabOf,
       update,
       start,
       loadHistory,
+      refreshHistory,
+      lastKnown,
       giveBack,
       forgetDraft,
-      dropRemoved: (id) => dropRemoved(id)
+      dropRemoved: (id) => dropRemoved(id),
+      drop: (id) => drop(id)
     })
 
     const resume = (session: SessionSummaryProps, machine: Machine) => {
@@ -556,6 +623,12 @@ export const useChatStore = defineStore(
       return true
     }
 
+    /** A message that cannot go out now waits in the composer, in front of what is there. */
+    const keepInDraft = (id: string, text: string, images: PendingImage[]) => {
+      const draft = useDraftStore().draftOf(id)
+      Object.assign(draft, draftWithUnsent(draft, [{ text, images }], imageRefFormat()))
+    }
+
     /**
      * `afterTurn` holds the message above the composer, still open to change, and it goes out as
      * the next prompt once the turn ends: Enter during an approval. `intoTurn` (Enter while Claude
@@ -570,6 +643,7 @@ export const useChatStore = defineStore(
     ) => {
       const tab = tabOf(id)
       if (!tab) return
+      if (isOffline.value) return keepInDraft(id, text, images)
       if (queueForLimit(id, text, images)) return
       if (isHeldWhile(tab.status, text, delivery))
         return useHeldPromptsStore().hold(id, { text, images })
@@ -578,6 +652,7 @@ export const useChatStore = defineStore(
 
     /** "Jetzt einwerfen": a held message goes into the running turn without waiting for its end. */
     const sendHeldNow = (id: string, heldId: string) => {
+      if (isOffline.value) return
       const prompt = useHeldPromptsStore().release(id, heldId)
       if (prompt) send(id, prompt.text, prompt.images, 'intoTurn')
     }
@@ -633,6 +708,7 @@ export const useChatStore = defineStore(
     const sendCommand = (id: string, text: string) => {
       const tab = tabOf(id)
       if (!tab) return
+      if (isOffline.value) return keepInDraft(id, text, [])
       const entry = { uuid: crypto.randomUUID(), content: [{ type: 'text' as const, text }] }
       if (tab.status === 'ended' || tab.status === 'starting') {
         queued.value.set(id, [...(queued.value.get(id) ?? []), entry])
@@ -724,8 +800,7 @@ export const useChatStore = defineStore(
         const text = entry.content
           .flatMap((block) => (block.type === 'text' ? [block.text] : []))
           .join('')
-        const draft = useDraftStore().draftOf(id)
-        Object.assign(draft, draftWithUnsent(draft, [{ text, images: [] }], imageRefFormat()))
+        keepInDraft(id, text, [])
       }
       giveBack(id)
     }
@@ -975,6 +1050,8 @@ export const useChatStore = defineStore(
     /** The tab leaves this app only; Claude and the other apps are left alone. */
     const drop = (id: string) => {
       const tab = tabOf(id)
+      lastKnown.delete(id)
+      unrefreshed.delete(id)
       queued.value.delete(id)
       tab?.pending.forEach((prompt) => sentDrafts.delete(prompt.uuid))
       tab?.pending.forEach((prompt) => steering.value.delete(prompt.uuid))
@@ -1032,6 +1109,26 @@ export const useChatStore = defineStore(
       tabs.value = moveItem(tabs.value, from, from + step)
     }
 
+    // A phone starts with its last known chats and keeps them up to date when it is put away.
+    if (!isDesktopApp()) {
+      attach.restoreLastKnown(readLastKnown())
+      useEventListener(document, 'visibilitychange', () => {
+        // Only what the bridge let this device read may stay on it.
+        if (document.visibilityState !== 'hidden' || !bridgeService.isSignedIn()) return
+        // Without a session there is nothing a machine could bring up to date.
+        const started = tabs.value.filter((tab) => tab.sessionId)
+        saveLastKnown(started.map((tab) => ({ tab: savedTabOf(tab), messages: tab.messages })))
+      })
+    }
+
+    // A device that was locked out keeps no chat, neither on screen nor for the next save.
+    watch(
+      () => bridgeService.state.status,
+      (status) => {
+        if (status === 'rejected') for (const { id } of tabs.value) drop(id)
+      }
+    )
+
     agentdService.onEvent(onEvent)
     // Claude outlives the app on every machine; restored tabs pick up where it is now.
     agentdService.onReady(attach.attachAll)
@@ -1065,6 +1162,7 @@ export const useChatStore = defineStore(
       sendCommand,
       sendHeldNow,
       sendAllHeldNow,
+      isOffline,
       isSteering,
       ensureStarted,
       askClaude,

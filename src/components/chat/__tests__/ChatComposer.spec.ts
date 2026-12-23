@@ -13,8 +13,13 @@ import { newTab, type ChatTabState } from '@/utils/chatTab'
 import type { PendingImage } from '@/utils/content'
 import type { Delivery } from '@/utils/pendingPrompts'
 
-const { send } = vi.hoisted(() => ({
-  send: vi.fn((_message: AgentdRequest) => Promise.resolve())
+const { send, bridge } = vi.hoisted(() => ({
+  send: vi.fn((_message: AgentdRequest) => Promise.resolve()),
+  bridge: { status: 'ready', host: 'nexron-server' }
+}))
+
+vi.mock('@/api/services/bridge.service', () => ({
+  bridgeService: { state: bridge, isSignedIn: () => true }
 }))
 
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
@@ -85,6 +90,21 @@ describe('ChatComposer', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     send.mockClear()
+    bridge.status = 'ready'
+  })
+
+  it('should keep the draft and send nothing while the bridge is away', async () => {
+    openTab('ended')
+    bridge.status = 'offline'
+    const wrapper = mountComposer()
+    await wrapper.find('textarea').setValue('and check light mode')
+
+    await wrapper.find('form').trigger('submit')
+
+    expect([sentTexts(), wrapper.find('textarea').element.value]).toEqual([
+      [],
+      'and check light mode'
+    ])
   })
 
   it('should send held messages into the running turn on Enter in the empty field', async () => {

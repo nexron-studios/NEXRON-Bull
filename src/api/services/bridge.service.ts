@@ -10,6 +10,7 @@ import {
 } from '@bridge/protocol'
 import { AgentdDisconnectedError, type Machine } from '@/api/agentdErrors'
 import type { AgentdTransport } from '@/api/agentdTransport'
+import { clearLastKnown } from '@/lib/lastKnown'
 import { parseBridgeMessage } from '@/utils/bridgeMessage'
 
 /**
@@ -28,6 +29,7 @@ export const bridgeStatusList = [
 export type BridgeStatus = (typeof bridgeStatusList)[number]
 
 const TOKEN_KEY = 'bull.bridge.token'
+const HOST_KEY = 'bull.bridge.host'
 const RETRY_FIRST_MS = 1000
 const RETRY_MAX_MS = 30_000
 // How long the app may wait for the bridge before it says so: a dropped socket on a woken phone is
@@ -49,10 +51,12 @@ interface PendingPush {
 
 const status = ref<BridgeStatus>('connecting')
 const machines = ref<string[]>([])
-/** The bridge's own machine by name, the one without `machine`; empty while unknown */
-const host = ref('')
+/** The bridge's own machine by name, the one without `machine`; kept for a start without it */
+const host = ref(localStorage.getItem(HOST_KEY) ?? '')
 /** The bridge's VAPID key; `null` while unknown or when the bridge sends no push */
 const pushKey = ref<string | null>(null)
+/** The bridge let this device in with the stored token; a dropped socket does not change that. */
+let isTokenAccepted = false
 /** A token was just entered and the bridge has not said yet whether it knows it. */
 const isSigningIn = ref(false)
 /** A stored token has waited too long for the bridge: requests hang until it answers. */
@@ -92,8 +96,10 @@ const onMessage = (message: BridgeMessage) => {
     case 'ready':
       machines.value = message.machines
       host.value = message.host
+      localStorage.setItem(HOST_KEY, message.host)
       pushKey.value = message.pushKey
       status.value = 'ready'
+      isTokenAccepted = true
       isSigningIn.value = false
       retryDelay = RETRY_FIRST_MS
       clearUnreachable()
@@ -150,7 +156,10 @@ const onClose = (code: number) => {
   if (code === CLOSE_CODE.unauthorized) {
     clearUnreachable()
     isSigningIn.value = false
+    isTokenAccepted = false
     localStorage.removeItem(TOKEN_KEY)
+    // Whoever was locked out must not go on reading the chats kept here.
+    clearLastKnown()
     status.value = 'rejected'
     return
   }
@@ -213,9 +222,13 @@ export const bridgeService = {
     connect()
   },
 
+  /** The bridge accepted the stored token in this run; one only entered so far proves nothing. */
+  isSignedIn: () => isTokenAccepted,
+
   /** Stores the token this device was given and signs in with it. */
   signIn: (token: string) => {
     localStorage.setItem(TOKEN_KEY, token.trim())
+    isTokenAccepted = false
     isSigningIn.value = true
     status.value = 'connecting'
     connect()

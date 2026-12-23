@@ -1,5 +1,5 @@
 import { nextTick, watch } from 'vue'
-import { useColorMode, useDark } from '@vueuse/core'
+import { createSharedComposable, useColorMode, useDark } from '@vueuse/core'
 import { isSkippedTransition } from '@/utils/viewTransitions'
 
 /** Where the chosen theme is stored. index.html reads the same key before first paint. */
@@ -54,7 +54,11 @@ const revealFrom = async (event: MouseEvent | KeyboardEvent, apply: () => Promis
   )
 }
 
-export const useThemeToggle = () => {
+/**
+ * Shared, and App.vue keeps it alive: `useDark` applies the theme anew each time it is set up, which
+ * restyled the whole page whenever the phone's chat menu opened.
+ */
+export const useThemeToggle = createSharedComposable(() => {
   const isDark = useDark({ storageKey: THEME_STORAGE_KEY }) // `.dark` on <html>, persisted, follows the system until chosen
 
   const toggleTheme = (event: MouseEvent | KeyboardEvent) =>
@@ -67,7 +71,7 @@ export const useThemeToggle = () => {
   watch(isDark, syncThemeColor, { immediate: true, flush: 'post' })
 
   return { isDark, toggleTheme }
-}
+})
 
 /**
  * System, light or dark as a choice (settings page), on the same stored value as the toggle: the

@@ -160,7 +160,11 @@ export const useOlderHistory = (
     },
     { passive: true }
   )
-  onGlideEnd(check)
+  // On a slow device a follow can start and end within one frame, before the observer above sees it.
+  onGlideEnd(() => {
+    release()
+    check()
+  })
 
   // Before the render that adds the page, so the anchor is measured where the reader saw it.
   watch(

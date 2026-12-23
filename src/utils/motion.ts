@@ -117,3 +117,29 @@ export const springStepOf = ({ offset, velocity }: SpringState, elapsedMs: numbe
     velocity: (velocity - SMOOTH_SPRING_OMEGA * pull * t) * decay
   }
 }
+
+/** Where a dragged element was at one moment, in px along the drag. */
+export interface DragSample {
+  at: number
+  offset: number
+}
+
+/** The finger's speed counts over the last moments only: a pause before letting go is no flick. */
+const VELOCITY_WINDOW_MS = 100
+const DISMISS_SHARE = 0.3
+const DISMISS_SPEED = 0.5
+
+/** The speed of a drag in px/ms when it is let go at `now`. */
+export const dragVelocityOf = (samples: DragSample[], now: number): number => {
+  const recent = samples.filter((sample) => now - sample.at <= VELOCITY_WINDOW_MS)
+  const first = recent.at(0)
+  const last = recent.at(-1)
+  if (!first || !last || last.at === first.at) return 0
+  return (last.offset - first.offset) / (last.at - first.at)
+}
+
+/** Whether a drag let go here dismisses: far enough or fast enough, and not on its way back. */
+export const isDismissedBy = (offset: number, size: number, velocity: number): boolean => {
+  if (velocity < -DISMISS_SPEED) return false
+  return offset > size * DISMISS_SHARE || velocity > DISMISS_SPEED
+}

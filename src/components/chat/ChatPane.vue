@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, shallowReactive, watch } from 'vue'
-import { ArrowDown, FileDown, FileWarning, Info, RotateCcw, TriangleAlert } from '@lucide/vue'
+import { ArrowDown, FileDown, FileWarning, RotateCcw } from '@lucide/vue'
 import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import NchClawdEmpty from '@/components/common/NchClawdEmpty.vue'
@@ -17,6 +17,7 @@ import ChatHistorySkeleton from '@/components/chat/ChatHistorySkeleton.vue'
 import ChatLimitNudge from '@/components/chat/ChatLimitNudge.vue'
 import ChatLimitWaitingCard from '@/components/chat/ChatLimitWaitingCard.vue'
 import ChatLiveBlock from '@/components/chat/ChatLiveBlock.vue'
+import ChatNotice from '@/components/chat/ChatNotice.vue'
 import ChatOlderHistory from '@/components/chat/ChatOlderHistory.vue'
 import ChatPermissionCard from '@/components/chat/ChatPermissionCard.vue'
 import ChatPlanCard from '@/components/chat/ChatPlanCard.vue'
@@ -43,6 +44,7 @@ import { provideMarkupTarget } from '@/composables/useMarkupTarget'
 import { useOlderHistory } from '@/composables/useOlderHistory'
 import { useScrollEdges } from '@/composables/useScrollEdges'
 import { useSkipOffscreenWidth } from '@/composables/useSkipOffscreenWidth'
+import { useStagedStream } from '@/composables/useStagedStream'
 import { providePromptEdit, usePromptEditOf } from '@/composables/usePromptEdit'
 import { useChatStore } from '@/stores/chat'
 import { vSkipOffscreen } from '@/lib/skipOffscreen'
@@ -106,6 +108,8 @@ const results = computed(() => resultsByToolId(messages.value))
 const stream = computed(() =>
   buildStream(messages.value, results.value, { outputs: tab.outputs, isRunning: isWorking.value })
 )
+// The phone pushes the chat over the list: its end is there with the first frame of the slide.
+const { shown, isComplete, held } = useStagedStream(stream, scroller, isCompact)
 const search = reactive(useChatSearch(stream, scroller, glideTo))
 // From here on the items keep their keys when older messages load: the scroll anchors.
 const anchorsFrom = computed(() => {
@@ -131,7 +135,12 @@ const hasHistoryFailed = computed(() => tab.history === 'failed' && !messages.va
 const loadOlder = () => chat.loadHistory(tab.id)
 useOlderHistory(
   scroller,
-  () => ({ history: tab.history, hasMore: tab.hasMore, count: tab.messages.length }),
+  () => ({
+    history: tab.history,
+    // Not while the start of what is loaded is still missing: its top is not the real one.
+    hasMore: tab.hasMore && isComplete.value,
+    count: tab.messages.length
+  }),
   { load: loadOlder, isGliding, onGlideEnd }
 )
 const emptyHint = computed(() =>
@@ -223,7 +232,11 @@ const settleArrival = (event: AnimationEvent, key: string) => {
 }
 
 // The newest message, not the count: an older page landing above is no reason to follow.
-watch(() => [messages.value.at(-1)?.uuid, tab.live, ask.value] as const, follow)
+// The first page has nothing to follow from: gliding would fly through the whole chat.
+watch(
+  () => [messages.value.at(-1)?.uuid, tab.live, ask.value] as const,
+  ([newest], [previous]) => (newest && !previous ? scrollToBottom() : follow())
+)
 watch(() => tab.id, scrollToBottom, { immediate: true })
 // Before the render that adds them, so they mount already rising.
 watch(
@@ -276,7 +289,7 @@ const handlePreviewClick = (event: MouseEvent) => {
       <div
         ref="scroller"
         class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none]"
-        :class="isCompact ? 'mask-b-from-[calc(100%-1rem)]' : 'mask-b-from-[calc(100%-1.5rem)]'"
+        :class="{ 'mask-b-from-[calc(100%-1.5rem)]': !isCompact }"
       >
         <!-- data-tab-content: the part that fades in on a tab switch (transitions.css). -->
         <div
@@ -299,19 +312,23 @@ const handlePreviewClick = (event: MouseEvent) => {
               {{ t('chat.history_retry') }}
             </Button>
           </NchEmpty>
-          <ChatOlderHistory v-if="tab.hasMore" :history="tab.history" @load="loadOlder" />
+          <ChatOlderHistory
+            v-if="tab.hasMore && isComplete"
+            :history="tab.history"
+            @load="loadOlder"
+          />
           <ChatHistorySkeleton v-if="tab.history === 'loading' && !messages.length" />
           <!-- The frame the browser skips off screen (`v-skip-offscreen`). Skipping clips what a
                message draws beyond its box, so the frame gives rings and the tool rule room: its
                padding and negative margin of equal size leave the layout as it was. -->
           <div
-            v-for="(item, index) in stream"
+            v-for="(item, index) in shown"
             :key="item.key"
             v-skip-offscreen
             class="-mx-2 -my-1 flex flex-col px-2 py-1"
             :class="arrivals.has(item.key) && 'message-rise'"
             :data-search-key="item.key"
-            :data-scroll-anchor="index >= anchorsFrom ? item.key : undefined"
+            :data-scroll-anchor="index + held >= anchorsFrom ? item.key : undefined"
             @animationend="settleArrival($event, item.key)"
           >
             <ChatStreamItem :item :results :is-running="isWorking" />
@@ -367,6 +384,13 @@ const handlePreviewClick = (event: MouseEvent) => {
         class="relative mx-auto w-full max-w-4xl"
         :class="isCompact ? 'px-3 pb-safe' : 'px-6 pb-5'"
       >
+        <!-- The phone's version of the mask above: masking a scroll area makes WebKit draw all of it
+             again for every scrolled frame, a gradient in the backdrop's colour lies still. -->
+        <div
+          v-if="isCompact"
+          class="pointer-events-none absolute inset-x-0 bottom-full h-4 bg-linear-to-t from-backdrop to-transparent"
+          aria-hidden="true"
+        />
         <!-- After prompt-kit's Scroll Button (MIT): only there while the reader is scrolled up. -->
         <NchIconButton
           v-if="!isAtBottom"
@@ -378,21 +402,7 @@ const handlePreviewClick = (event: MouseEvent) => {
         >
           <ArrowDown class="size-4" aria-hidden="true" />
         </NchIconButton>
-        <p
-          v-if="tab.notice"
-          class="mb-2 flex items-start gap-2 text-small text-critical"
-          role="alert"
-        >
-          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {{ tab.notice }}
-        </p>
-        <p
-          v-else-if="tab.status === 'ended'"
-          class="mb-2 flex items-center gap-2 text-small text-muted-foreground"
-        >
-          <Info class="size-4 shrink-0" aria-hidden="true" />
-          {{ tab.isWorktreePlanned ? t('worktree.planned_hint') : t('chat.ended_hint') }}
-        </p>
+        <ChatNotice :tab />
         <ChatLimitNudge
           v-if="warning"
           :account="warning.account"

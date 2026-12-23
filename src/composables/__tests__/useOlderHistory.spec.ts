@@ -175,6 +175,19 @@ describe('useOlderHistory', () => {
     expect(load).toHaveBeenCalledTimes(1)
   })
 
+  it('should leave the list where a follow took it, even one that ended within a frame', async () => {
+    const { state, glideEnd, scroller } = await mountHistory({ history: 'loading' })
+    scroller.scrollTop = 1500
+    Object.assign(state, { history: 'loaded', count: 42, keys: keysOf(40, 82) })
+    await settle()
+
+    scroller.scrollTop = 1600
+    await glideEnd.trigger()
+    resize()
+
+    expect(scroller.scrollTop).toBe(1600)
+  })
+
   it('should ask for the second page when the first one does not fill the view', async () => {
     const { state, load } = await mountHistory({ history: 'loading', count: 0, keys: [] })
 

@@ -152,6 +152,24 @@ describe('ChatPane', () => {
     expect(scroller.box.top).toBe(9_500)
   })
 
+  it('should open the first page at its end instead of gliding through it', async () => {
+    const wrapper = shallowMount(ChatPane, {
+      props: { tab: { ...tab, history: 'loading' } },
+      global: {
+        plugins: [i18n, createPinia(), [VueQueryPlugin, { queryClient: new QueryClient() }]]
+      }
+    })
+    const scroller = fakeScroller(wrapper.find('.overflow-y-auto').element as HTMLElement, 600)
+    await flushPromises()
+
+    scroller.box.height = 10_000
+    const message = { uuid: 'm1', role: 'assistant' as const, at: null, blocks: [] }
+    await wrapper.setProps({ tab: { ...tab, messages: [message] } })
+    await flushPromises()
+
+    expect(scroller.box.top).toBe(9_400)
+  })
+
   it('should let go of a follow when the reader scrolls up', async () => {
     const wrapper = shallowMount(ChatPane, {
       props: { tab },

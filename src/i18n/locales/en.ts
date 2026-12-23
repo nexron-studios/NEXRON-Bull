@@ -1186,7 +1186,7 @@ export default {
     },
     appearance: {
       description:
-        'Light or dark, and the colour Bull accents with. The bull and the Claude mark follow it at once, in the browser tab and in the taskbar or Dock too while Bull runs. The installed icon stays blue.',
+        'Light or dark, and the colour Bull accents with. The bull and the Claude mark follow it at once, in the browser tab and in the taskbar or Dock too while Bull runs. The installed icon keeps its colour.',
       theme: 'Theme',
       themes: { auto: 'System', light: 'Light', dark: 'Dark' },
       zoom: 'Size',

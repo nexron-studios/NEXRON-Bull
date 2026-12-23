@@ -5,6 +5,9 @@
 //! An installed Bull has a Start menu shortcut to the same exe with the app's AppUserModelID; the
 //! taskbar matches the window to it and shows the shortcut's icon, ignoring the window's. So the
 //! window gets an ID of its own (`<identifier>.window`), which no shortcut carries.
+//!
+//! A Mac has no window icons, so `set_icon` does nothing there: the Dock shows the app's icon, which
+//! AppKit can swap while the app runs. Once Bull quits, the Dock shows the bundled icon again.
 
 use std::sync::Mutex;
 
@@ -20,6 +23,9 @@ pub enum WindowIconError {
     #[cfg(windows)]
     #[error("Windows could not create the taskbar icon: {0}")]
     Os(#[from] windows::core::Error),
+    #[cfg(target_os = "macos")]
+    #[error("macOS could not set the Dock icon")]
+    Dock,
 }
 
 impl Serialize for WindowIconError {
@@ -50,8 +56,25 @@ pub fn set_window_icon(
         imp::set_big_icon(&window, &big_icon, &image)?;
         imp::detach_from_shortcut(&window)?;
     }
+    #[cfg(target_os = "macos")]
+    set_dock_icon(&png)?;
     #[cfg(not(windows))]
     let _ = big_icon; // Only Windows keeps a second, big icon.
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn set_dock_icon(png: &[u8]) -> Result<(), WindowIconError> {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    // Tauri runs a command that is not async on the main thread, where AppKit has to be called.
+    let main_thread = MainThreadMarker::new().ok_or(WindowIconError::Dock)?;
+    let icon = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png))
+        .ok_or(WindowIconError::Dock)?;
+    // SAFETY: called on the main thread with a valid image, which the app retains.
+    unsafe { NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&icon)) };
     Ok(())
 }
 

@@ -232,7 +232,11 @@ const settleArrival = (event: AnimationEvent, key: string) => {
 }
 
 // The newest message, not the count: an older page landing above is no reason to follow.
-watch(() => [messages.value.at(-1)?.uuid, tab.live, ask.value] as const, follow)
+// The first page has nothing to follow from: gliding would fly through the whole chat.
+watch(
+  () => [messages.value.at(-1)?.uuid, tab.live, ask.value] as const,
+  (_, [previous]) => (previous ? follow() : scrollToBottom())
+)
 watch(() => tab.id, scrollToBottom, { immediate: true })
 // Before the render that adds them, so they mount already rising.
 watch(

@@ -14,6 +14,7 @@ use crate::commands::SlashCommand;
 use crate::models::ClaudeModel;
 use crate::daemon::{Daemon, DaemonError};
 use crate::partial_reply::PartialReply;
+use crate::power;
 use crate::protocol::{Event, LimitState, StartParams};
 
 /// What a running tab sends again to an app that attaches. Its pump holds the lock while it takes
@@ -48,6 +49,10 @@ impl Replayable {
             Some("system") if event["subtype"] == "bridge_state" => self.bridge_state = Some(event.clone()),
             _ => {}
         }
+    }
+
+    pub(crate) fn has_background_agents(&self) -> bool {
+        self.background_tasks.as_ref().is_some_and(power::lists_agents)
     }
 }
 

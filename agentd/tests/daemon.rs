@@ -1174,3 +1174,50 @@ fn the_note_of_a_chat_moved_by_hand_outlives_an_agentd_restart() {
     second.send(json!({ "op": "stop", "tab": "t95" }));
     std::fs::remove_dir_all(&home).ok();
 }
+
+/// A stand-in for `osascript`, so no test ever talks to System Events or shuts this Mac down.
+#[cfg(target_os = "macos")]
+fn agentd_with_osascript(name: &str, script: &str) -> (Agentd, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let home = temp_dir(name);
+    let osascript = home.join("osascript");
+    std::fs::write(&osascript, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&osascript, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_agentd"));
+    command.env("HOME", &home).env("AGENTD_OSASCRIPT", &osascript);
+    (Agentd::spawn_with(command), home)
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn arms_a_shutdown_and_remembers_whether_to_stay_awake() {
+    let (mut agentd, home) = agentd_with_osascript("power", "exit 0");
+    let texts = json!({ "message": "m", "cancel": "c", "now": "n" });
+    let state = |keep_awake: bool, is_armed: bool, id: Value| {
+        json!({ "type": "power", "id": id, "is_supported": true, "keep_awake": keep_awake, "is_shutdown_armed": is_armed })
+    };
+
+    agentd.send(json!({ "id": 1, "op": "power" }));
+    assert_eq!(agentd.expect(|e| e["type"] == "power"), state(true, false, json!(1)));
+
+    agentd.send(json!({ "id": 2, "op": "set_keep_awake", "keep_awake": false }));
+    assert_eq!(agentd.expect(|e| e["type"] == "power"), state(false, false, json!(2)));
+    // Every other app shows the change too.
+    assert_eq!(agentd.expect(|e| e["type"] == "power"), state(false, false, Value::Null));
+    assert_eq!(std::fs::read_to_string(home.join(".nexron-chat/power.json")).unwrap(), r#"{"keep_awake":false}"#);
+
+    agentd.send(json!({ "id": 3, "op": "set_shutdown", "texts": texts }));
+    assert_eq!(agentd.expect(|e| e["id"] == 3), state(false, true, json!(3)));
+    agentd.send(json!({ "id": 4, "op": "set_shutdown", "texts": null }));
+    assert_eq!(agentd.expect(|e| e["id"] == 4), state(false, false, json!(4)));
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn arms_no_shutdown_macos_would_refuse() {
+    let (mut agentd, _) = agentd_with_osascript("power-refused", "exit 1");
+    agentd.send(json!({ "id": 1, "op": "set_shutdown", "texts": { "message": "m", "cancel": "c", "now": "n" } }));
+    assert_eq!(agentd.expect(|e| e["id"] == 1)["message"], "shutdown not allowed by macOS");
+    agentd.send(json!({ "id": 2, "op": "power" }));
+    assert_eq!(agentd.expect(|e| e["id"] == 2)["is_shutdown_armed"], false);
+}

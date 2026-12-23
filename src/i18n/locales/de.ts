@@ -538,6 +538,22 @@ export default {
     to_light: 'Zum hellen Design wechseln',
     to_dark: 'Zum dunklen Design wechseln'
   },
+  power: {
+    title: 'Energie',
+    armed: 'Energie: fährt herunter, wenn alles fertig ist',
+    keep_awake: 'Wach bleiben, solange Claude arbeitet',
+    keep_awake_hint:
+      'Gilt auch für Claude im Terminal. Mit zugeklapptem Deckel schläft der Mac trotzdem.',
+    shutdown: 'Herunterfahren, wenn alles fertig ist',
+    shutdown_hint:
+      'Einmalig, mit 60 Sekunden zum Abbrechen. Nicht, solange ein Chat auf dich wartet.',
+    refused:
+      'macOS lässt Bull den Mac nicht herunterfahren. Erlaube „System Events“ für Bull unter Systemeinstellungen › Datenschutz & Sicherheit › Automation.',
+    countdown: {
+      message: 'Alle Claude-Sessions sind fertig. Der Mac fährt in 60 Sekunden herunter.',
+      now: 'Jetzt herunterfahren'
+    }
+  },
   notifications: {
     title: 'Benachrichtigungen',
     description: 'Wann und wie Bull dir Bescheid sagt.',

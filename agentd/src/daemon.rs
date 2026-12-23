@@ -34,6 +34,7 @@ use crate::live;
 use crate::quota::QuotaCache;
 use crate::usage::UsageIndex;
 use crate::paths::{find_transcript, home, profile_dir};
+use crate::power::Power;
 use crate::profile_defaults;
 use crate::session_settings::PendingChange;
 use crate::profile_setup;
@@ -158,6 +159,7 @@ pub struct Daemon<W: Write + Send + 'static> {
     pub(crate) quota: QuotaCache,
     usage: UsageIndex,
     policy: Mutex<LimitPolicy>,
+    pub(crate) power: Mutex<Power>,
     /// Tabs whose Claude is stopped to move it to another account, until it reported `exited`.
     pub(crate) moving: Mutex<HashSet<String>>,
     /// The waiting messages of a moving tab, from its old Claude's exit until the new one starts.
@@ -206,6 +208,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             quota: QuotaCache::default(),
             usage: UsageIndex::default(),
             policy: Mutex::new(policy),
+            power: Mutex::new(Power::load(home().as_deref())),
             moving: Mutex::new(HashSet::new()),
             carried: Mutex::new(HashMap::new()),
             move_turn: Mutex::new(()),
@@ -218,6 +221,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             closed: Mutex::new(VecDeque::new()),
         });
         daemon.start_limit_clock();
+        daemon.start_power_clock();
         daemon
     }
 
@@ -330,6 +334,15 @@ impl<W: Write + Send + 'static> Daemon<W> {
             }),
             // A folder on a slow network drive must not hold up the requests behind it.
             Request::SetLimits { policy } => self.set_limits(id, policy),
+            Request::Power => {
+                self.emit(&self.power_event(id));
+                Ok(())
+            }
+            Request::SetKeepAwake { keep_awake } => self.set_keep_awake(id, keep_awake),
+            Request::SetShutdown { texts } => {
+                self.set_shutdown(id, texts);
+                Ok(())
+            }
             Request::LimitMove { tab, profile, then } => {
                 self.limit_move(&tab, profile, then);
                 Ok(())
@@ -876,11 +889,18 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     /// No Claude left and none on its way; a background server may exit once no app is connected
-    /// either. Exiting during a restart would lose the chat and the messages waiting in it.
+    /// either. Exiting during a restart would lose the chat and the messages waiting in it, and
+    /// before an armed shutdown the shutdown.
     pub fn is_idle(&self) -> bool {
         // One lock at a time: a guard in a longer expression would live until its end.
+        let is_shutdown_armed = self.power().is_shutdown_armed();
+        !is_shutdown_armed && !self.is_starting() && self.sessions().is_empty()
+    }
+
+    /// A Claude is on its way that is in no other map yet.
+    pub(crate) fn is_starting(&self) -> bool {
         let is_making_worktree = !self.creating_worktrees().is_empty();
-        self.starting.load(Ordering::SeqCst) == 0 && !is_making_worktree && self.sessions().is_empty()
+        is_making_worktree || self.starting.load(Ordering::SeqCst) > 0
     }
 
     pub(crate) fn starting(&self) -> Starting<'_> {
@@ -995,6 +1015,9 @@ fn tab_of(request: &Request) -> Option<String> {
         | Request::Usage { .. }
         | Request::Branch { .. }
         | Request::SetLimits { .. }
+        | Request::Power
+        | Request::SetKeepAwake { .. }
+        | Request::SetShutdown { .. }
         | Request::ListFiles { .. }
         | Request::FileDiff { .. }
         | Request::RunShell { .. }

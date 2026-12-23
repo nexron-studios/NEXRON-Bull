@@ -95,6 +95,11 @@ pub enum Request {
     ProfileDefaults { profile: Option<PathBuf> },
     /// What to do when an account hits its plan limit; kept on disk, so it holds without the app.
     SetLimits { policy: LimitPolicy },
+    /// Whether this machine stays awake for Claude and shuts down afterwards, see `power`.
+    Power,
+    SetKeepAwake { keep_awake: bool },
+    /// Shuts this machine down once every session is finished; without `texts` it stays on.
+    SetShutdown { texts: Option<ShutdownTexts> },
     /// Moves the tab's session to `profile` now; `then` says whether Claude goes on or waits there.
     LimitMove { tab: String, profile: PathBuf, then: AfterMove },
     /// Drops one waiting message of a tab (to edit it, the app puts its text back in the composer).
@@ -285,6 +290,14 @@ pub struct TabInfo {
     pub is_fresh: bool,
 }
 
+/// What the countdown before a shutdown says, in the app's language.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ShutdownTexts {
+    pub message: String,
+    pub cancel: String,
+    pub now: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct HistoryParams {
     pub profile: Option<PathBuf>,
@@ -331,6 +344,8 @@ pub enum Event {
     /// The limit card of a tab; sent again to an app that attaches later.
     Limit { tab: String, state: LimitState },
     LimitsSet { id: Option<u64> },
+    /// Answers the three power requests; without id to every app after a change.
+    Power { id: Option<u64>, is_supported: bool, keep_awake: bool, is_shutdown_armed: bool },
     /// A user or assistant message, parsed like a transcript line.
     Message { tab: String, message: ChatMessage },
     /// Any other stdout line of Claude, passed through untouched; an open permission ask sent

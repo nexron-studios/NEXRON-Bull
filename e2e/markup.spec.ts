@@ -52,16 +52,31 @@ test('only a pin or a frame asks for a note, and no mark resizes the image', asy
 
   const list = page.getByRole('button', { name: 'Notes 3' })
   await list.click()
-  await expect(page.getByRole('listitem').getByRole('textbox')).toHaveCount(3)
+  const listed = page.getByRole('listitem').getByRole('textbox')
+  await expect(listed).toHaveCount(3)
+  // Undo brings a removed mark back from inside the list too.
+  await page.getByRole('button', { name: 'Remove mark 1' }).click()
+  await expect(listed).toHaveCount(2)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(listed).toHaveCount(3)
+  await page.getByRole('button', { name: 'Remove mark 1' }).click()
+  await expect(listed).toHaveCount(2)
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('listitem').getByRole('textbox')).toHaveCount(0)
+  await expect(listed).toHaveCount(0)
   await expect(canvas).toBeVisible()
 
   // Leaving works the first time, and the marks are still there afterwards.
   await page.keyboard.press('Escape')
   await expect(canvas).toHaveCount(0)
   await page.getByRole('button', { name: 'View shot.png' }).first().click()
-  await expect(list).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Notes 2' })).toBeVisible()
+
+  // The first hint fades out once the preview is open again.
+  const addThem = page.getByRole('button', { name: 'Add them' })
+  await expect(addThem).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await addThem.click()
+  await expect(page.getByRole('button', { name: 'View shot.png, marked' }).first()).toBeVisible()
 })
 
 test('the phone shows kept marks again', async ({ page, isMobile }, { project }) => {

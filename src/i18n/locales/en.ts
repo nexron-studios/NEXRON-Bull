@@ -399,6 +399,8 @@ export default {
     cancel: 'Cancel',
     comment_line: 'About {ref}: {comment}',
     reference: '[Image {n} ({name})]',
+    unapplied: 'Your marks are not in the message yet.',
+    unapplied_apply: 'Add them',
     too_large: 'The marked image is too large for Claude.',
     marked_limit: 'At most {max} images per message. Remove an image first.',
     send_empty: 'This image cannot be sent, and without a comment there is nothing to send.'

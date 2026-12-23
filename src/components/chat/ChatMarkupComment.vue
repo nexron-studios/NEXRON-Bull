@@ -53,7 +53,7 @@ const markup = useMarkup()
     </template>
     <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
       <div class="mr-auto flex items-center gap-3">
-        <ChatMarkupNotes :is-marking @send="emit('send')" />
+        <ChatMarkupNotes :is-marking />
         <div v-if="isMarking" class="flex items-center gap-2">
           <Checkbox
             id="markup-keep-original"

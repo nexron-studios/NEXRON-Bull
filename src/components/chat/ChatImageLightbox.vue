@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import ChatLightboxHeader from '@/components/chat/ChatLightboxHeader.vue'
@@ -13,6 +13,7 @@ import { useLightboxActions } from '@/composables/useLightboxActions'
 import { useProvideMarkup } from '@/composables/useMarkup'
 import { useMarkupTarget } from '@/composables/useMarkupTarget'
 import { useIsPhone } from '@/composables/useViewport'
+import { toast } from '@/lib/toast'
 import { imageMeta, stepIndex, type LightboxImage } from '@/utils/attachments'
 import { startModeOf, type LightboxMode } from '@/utils/lightbox'
 import type { Size } from '@/utils/markup'
@@ -71,16 +72,38 @@ const { isApplying, apply, copy, download } = useLightboxActions({
 
 const KEY_STEPS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 }
 
-// Each image keeps its own drawing (`markup.load`), so paging and closing never ask. Only the
-// moment the marked copy is being made holds both: its result belongs to the shown image.
+// Leaving an image with unfinished marks goes through at once; it keeps them (`markup.load`), but a
+// message sent from the composer would go without them, so this says so and offers to add them.
+const unappliedToast = ref<string | number | null>(null)
+const hintUnapplied = (canApply: boolean) => {
+  if (!markup.isDirty.value) return
+  unappliedToast.value = toast(t('images.unapplied'), {
+    action: canApply
+      ? { label: t('images.unapplied_apply'), onClick: () => void apply('compose') }
+      : undefined
+  })
+}
+// Its button acts on the shown image, so it goes once another could be shown.
+// A fixed toast id would be shorter, but a toast shown again while it fades out goes with it.
+const dismissHint = () => {
+  if (unappliedToast.value !== null) toast.dismiss(unappliedToast.value)
+  unappliedToast.value = null
+}
+onScopeDispose(dismissHint)
+
+// Only the moment the marked copy is being made holds paging and closing: its result belongs to
+// the shown image.
 const step = (delta: number) => {
   if (isApplying.value) return
+  hintUnapplied(false)
   index.value = stepIndex(index.value, delta, images.length)
 }
 
 // Every way out (Esc, ×, the overlay) comes through here.
 const setOpen = (next: boolean) => {
-  if (next || !isApplying.value) isOpen.value = next
+  if (!next && isApplying.value) return
+  if (!next) hintUnapplied(true)
+  isOpen.value = next
 }
 
 const discard = () => {
@@ -103,7 +126,10 @@ const handleMarkKey = (event: KeyboardEvent) => {
   return true
 }
 
-const handleKeydown = (event: KeyboardEvent) => {
+// On the window, so the keys also work from the teleported list of notes, and once focus dropped
+// to the page because the focused note went.
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (!isOpen.value) return
   // Also from inside a note or the comment, where a plain Enter has its own meaning.
   if (target && isSendShortcut(event)) {
     event.preventDefault()
@@ -118,7 +144,7 @@ const handleKeydown = (event: KeyboardEvent) => {
   if (!delta || !hasSeveral.value) return
   event.preventDefault()
   step(delta)
-}
+})
 
 // Esc closes the preview at once, before Reka hands it to the newest layer: with the pointer
 // resting on a tool, that is the tool's tooltip, and Esc only hid the hint. On the window, as focus
@@ -133,7 +159,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 
 // A marked copy marked again numbers on after what is painted into it already, and its notes
 // from earlier rounds come along to change.
-watch(current, (image) => markup.load(image), { immediate: true })
+watch(current, (image) => markup.load(image, index.value), { immediate: true })
 
 watch(index, () => {
   natural.value = null
@@ -142,6 +168,7 @@ watch(index, () => {
 
 watch(isOpen, (open) => {
   if (open) {
+    dismissHint()
     mode.value = startModeOf(initialMode, !!target)
     return
   }
@@ -164,7 +191,6 @@ watch([isPhone, isOpen, markup.strokes], ([phone, open, strokes]) => {
       :show-close-button="false"
       class="inset-0 flex h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 flex-col rounded-none text-stage-foreground ring-0 sm:max-w-none"
       :class="isPhone ? 'gap-0 bg-stage p-0 pt-safe px-safe' : 'gap-3.5 bg-stage/75 px-10 py-6'"
-      @keydown="handleKeydown"
       @open-auto-focus="focusStage"
     >
       <template v-if="current">

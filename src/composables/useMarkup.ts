@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { createInjectionState } from '@vueuse/core'
 import {
   commitStrokes,
@@ -28,6 +28,12 @@ interface MarkupDraft {
 }
 
 /**
+ * Unfinished drawings of the images no preview shows right now, by attachment id. Outside the
+ * preview, as it goes with its chat when another tab is opened, while the attachment stays.
+ */
+const drafts = new Map<string, MarkupDraft>()
+
+/**
  * Drawing state of the preview: tool, colour, size, strokes with undo, comment, and a note per
  * mark. Provided by the lightbox, read by the canvas, the toolbars and the comment panel. The
  * comment can be written while only viewing; the strokes and notes only while marking.
@@ -53,8 +59,6 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
   /** The attachment's notes from earlier rounds as it has them, and as they are being changed */
   const savedNotes = ref<MarkNote[]>([])
   const earlierNotes = ref<MarkNote[]>([])
-  /** Unfinished drawings of the images not shown right now */
-  const drafts = new Map<string, MarkupDraft>()
   let shownKey: string | null = null
 
   const strokes = computed(() => history.value.present)
@@ -135,11 +139,15 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
       earlierNotes: earlierNotes.value
     })
   }
-  /** The image the preview shows now: its notes from earlier rounds and its unfinished drawing. */
+  /**
+   * The image the preview shows now: its notes from earlier rounds and its unfinished drawing. An
+   * image without an id (sent or waiting) goes by its place too, as a message can hold it twice.
+   */
   const load = (
-    image: { id?: string; src: string; markCount?: number; notes?: MarkNote[] } | null
+    image: { id?: string; src: string; markCount?: number; notes?: MarkNote[] } | null,
+    index = 0
   ) => {
-    const key = image ? (image.id ?? image.src) : null
+    const key = image ? (image.id ?? `${index} ${image.src}`) : null
     const isOther = key !== shownKey
     if (isOther) keepDraft()
     shownKey = key
@@ -157,6 +165,8 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
     isKeepingOriginal.value = draft.isKeepingOriginal
     earlierNotes.value = draft.earlierNotes
   }
+
+  onScopeDispose(keepDraft)
 
   return {
     tool,

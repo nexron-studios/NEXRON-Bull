@@ -404,6 +404,8 @@ export default {
     cancel: 'Abbrechen',
     comment_line: 'Zu {ref}: {comment}',
     reference: '[Bild {n} ({name})]',
+    unapplied: 'Deine Markierungen sind noch nicht im Eingabefeld.',
+    unapplied_apply: 'Übernehmen',
     too_large: 'Das markierte Bild ist zu groß für Claude.',
     marked_limit: 'Höchstens {max} Bilder pro Nachricht. Entferne erst ein Bild.',
     send_empty: 'Das Bild lässt sich nicht mitschicken, und ohne Kommentar bleibt nichts zu senden.'

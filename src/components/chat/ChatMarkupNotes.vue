@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { MessageSquareText, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import NchIconButton from '@/components/common/NchIconButton.vue'
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Textarea } from '@/components/ui/textarea'
 import { useMarkup } from '@/composables/useMarkup'
-import { isRemoveKey, isSendShortcut } from '@/utils/shortcuts'
+import { isRemoveKey } from '@/utils/shortcuts'
 
 // Every note of the image in one list, over the image instead of in the layout, so a new note
 // never makes the image smaller (Jonas, 23.12.2026). Notes are written on the image; this is where
@@ -16,11 +16,11 @@ import { isRemoveKey, isSendShortcut } from '@/utils/shortcuts'
 // A long note wraps and grows up to a few lines, then scrolls. The × removes the mark with its
 // note; Backspace in a pin's empty note does too, as a pin is nothing without it.
 const { isMarking } = defineProps<{ isMarking: boolean }>()
-const emit = defineEmits<{ send: [] }>()
 
 const { t } = useI18n()
 const markup = useMarkup()
 const isOpen = ref(false)
+const list = useTemplateRef('list')
 
 const rowLookOf = (id: string) => {
   const stroke = markup.strokes.value.find((mark) => mark.id === id)
@@ -40,18 +40,21 @@ const handleNoteKeydown = (event: KeyboardEvent, row: { id: string; isPin: boole
   markup.removeMark(row.id)
 }
 
-// The list is teleported out of the preview, so the preview's own keys do not reach it: Esc
-// closes only the list, and Ctrl/Cmd+Enter still sends.
-const handleKeydown = (event: KeyboardEvent) => {
-  if (event.key === 'Escape' && !event.isComposing) {
-    event.preventDefault()
-    event.stopPropagation()
-    isOpen.value = false
-  } else if (isSendShortcut(event)) {
-    event.preventDefault()
-    emit('send')
-  }
+// Esc closes only the list; it stops here, before the preview's listener on the window.
+const handleEscape = (event: KeyboardEvent) => {
+  if (event.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  isOpen.value = false
 }
+
+// A removed note can take the focus with it; the list keeps it, so Esc still means the list.
+watch(count, async (now, before) => {
+  if (!isOpen.value || now >= before) return
+  if (!now) isOpen.value = false
+  await nextTick()
+  if (document.activeElement === document.body) list.value?.focus()
+})
 </script>
 
 <template>
@@ -63,11 +66,13 @@ const handleKeydown = (event: KeyboardEvent) => {
         <span v-if="count" class="text-muted-foreground tabular-nums">{{ count }}</span>
       </Button>
     </PopoverTrigger>
-    <PopoverContent side="top" align="start" class="w-96" @keydown="handleKeydown">
+    <PopoverContent side="top" align="start" class="w-96" @keydown.esc="handleEscape">
       <!-- The padding keeps the focus ring of a note inside the scrolling box. -->
       <ol
+        ref="list"
+        tabindex="-1"
         :aria-label="t('images.notes_title')"
-        class="-m-1 flex max-h-82 flex-col gap-1 overflow-y-auto overscroll-contain p-1"
+        class="-m-1 flex max-h-82 flex-col gap-1 overflow-y-auto overscroll-contain p-1 outline-none"
       >
         <!-- An attachment's notes from earlier rounds: their marks are burnt in, so the number is
              fixed and only the text changes; the × takes the note, not the mark. -->

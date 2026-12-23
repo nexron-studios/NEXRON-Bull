@@ -140,6 +140,16 @@ describe('useLightboxActions', () => {
     expect(markup.comment.value).toBe('note')
   })
 
+  it('should keep the drawings of the same image at two places apart', () => {
+    const { markup } = setup(fromHistory)
+    markup.load(fromHistory, 0)
+    markup.comment.value = 'first'
+
+    markup.load(fromHistory, 1)
+
+    expect(markup.comment.value).toBe('')
+  })
+
   it('should not bring a discarded drawing back', () => {
     const { markup } = setup(attached)
     markup.load(attached)

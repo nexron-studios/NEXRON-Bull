@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
-import type { AgentdEvent } from '@/types/agentd.type'
+import type { AgentdEvent, ChatMessage } from '@/types/agentd.type'
 import { useConnectorSetupStore } from '@/stores/connectorSetup'
 import { useSavedTabsStore } from '@/stores/savedTabs'
 import { AgentdDisconnectedError } from '@/api/services/agentd.service'
@@ -732,6 +732,133 @@ describe('useChatStore: in a browser through the bridge', () => {
       },
       null
     )
+  })
+
+  const said = (uuid: string): ChatMessage => ({
+    uuid,
+    role: 'assistant',
+    at: '2026-12-01T10:00:00Z',
+    blocks: [{ type: 'text', text: uuid }]
+  })
+  const uuids = (chat: ReturnType<typeof useChatStore>) =>
+    chat.tabs.map((tab) => tab.messages.map((message) => message.uuid).join(' '))
+
+  /** Answers `tabs`, and every `history` from `pages`, newest first. */
+  const answerHistory = (
+    pages: Record<string, { uuids: string[]; has_more: boolean }>,
+    info = running
+  ) =>
+    ask.mockImplementation(async (message: { op: string; before?: string | null }) => {
+      if (message.op === 'tabs') return { type: 'tabs', id: 1, tabs: [info] }
+      const page = pages[message.before ?? 'end']
+      return { type: 'history', id: 2, messages: page.uuids.map(said), has_more: page.has_more }
+    })
+
+  const attached = async () => {
+    const chat = useChatStore()
+    ready.forEach((attach) => attach([null]))
+    await vi.waitFor(() => expect(chat.tabs[0]?.history).toBe('loaded'))
+    return chat
+  }
+
+  const reattach = () => {
+    emit({ type: 'disconnected', machine: null, connection: 1 })
+    ready.forEach((attach) => attach([null]))
+  }
+
+  it('should keep the messages on screen while it attaches again', async () => {
+    answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } })
+    const chat = await attached()
+    let answer = (_page: object) => {}
+    ask.mockImplementation((message: { op: string }) =>
+      message.op === 'tabs'
+        ? Promise.resolve({ type: 'tabs', id: 1, tabs: [running] })
+        : new Promise((resolve) => (answer = resolve))
+    )
+
+    reattach()
+    await vi.waitFor(() => expect(chat.tabs[0].history).toBe('loading'))
+    const during = uuids(chat)
+    answer({ type: 'history', id: 2, messages: ['m1', 'm2', 'm3'].map(said), has_more: false })
+    await vi.waitFor(() => expect(chat.tabs[0].history).toBe('loaded'))
+
+    expect([during, uuids(chat)]).toEqual([['m1 m2'], ['m1 m2 m3']])
+  })
+
+  it('should read back until it reaches the shown messages', async () => {
+    answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } })
+    const chat = await attached()
+    answerHistory({
+      end: { uuids: ['m5', 'm6'], has_more: true },
+      m5: { uuids: ['m3', 'm4'], has_more: true },
+      m3: { uuids: ['m1', 'm2'], has_more: false }
+    })
+
+    reattach()
+    await vi.waitFor(() => expect(uuids(chat)).toEqual(['m1 m2 m3 m4 m5 m6']))
+  })
+
+  it('should keep the messages when the history cannot be read', async () => {
+    answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } })
+    const chat = await attached()
+    const failed = vi.fn()
+    ask.mockImplementation(async (message: { op: string }) => {
+      if (message.op === 'tabs') return { type: 'tabs', id: 1, tabs: [running] }
+      failed()
+      throw new AgentdDisconnectedError(null)
+    })
+
+    reattach()
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled())
+    await vi.waitFor(() => expect(chat.tabs[0].history).toBe('loaded'))
+
+    expect(uuids(chat)).toEqual(['m1 m2'])
+  })
+
+  /** The app was put away with this chat open and starts again. */
+  const restarted = async () => {
+    localStorage.setItem('bull.bridge.token', 'x')
+    answerHistory({ end: { uuids: ['m1', 'm2'], has_more: false } })
+    await attached()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.restoreAllMocks()
+    setActivePinia(createPinia())
+    listeners.length = 0
+    ready.length = 0
+    return useChatStore()
+  }
+
+  it('should show the last known chats before the bridge answers', async () => {
+    const chat = await restarted()
+
+    expect([chat.tabs[0].title, chat.tabs[0].status, uuids(chat)]).toEqual([
+      'Fix the cart',
+      'ended',
+      ['m1 m2']
+    ])
+  })
+
+  it('should bring a last known chat up to date once its machine answers', async () => {
+    const chat = await restarted()
+    answerHistory(
+      { end: { uuids: ['m1', 'm2', 'm3'], has_more: false } },
+      { ...running, title: 'Fix the cart total' }
+    )
+
+    ready.forEach((attach) => attach([null]))
+    await vi.waitFor(() => expect(uuids(chat)).toEqual(['m1 m2 m3']))
+
+    expect([chat.tabs[0].title, chat.tabs[0].notice]).toEqual(['Fix the cart total', null])
+  })
+
+  it('should drop a last known chat of another device that no longer runs', async () => {
+    const chat = await restarted()
+    ask.mockImplementation(async () => ({ type: 'tabs', id: 1, tabs: [] }))
+
+    ready.forEach((attach) => attach([null]))
+
+    await vi.waitFor(() => expect(chat.tabs).toEqual([]))
   })
 
   it('should open in the app window the tabs another window runs on this machine only', async () => {

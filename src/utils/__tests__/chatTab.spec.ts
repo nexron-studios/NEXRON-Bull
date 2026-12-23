@@ -8,6 +8,7 @@ import {
   savedTabOf,
   stampArrival,
   withAgentNotices,
+  withFreshHistory,
   withHistory,
   withNewSession,
   withoutPending,
@@ -737,6 +738,56 @@ describe('a subagent report', () => {
     })
     const next = arrived(replied, 'r1')
     expect([next.messages.at(-1)?.is_mid_turn, next.turn?.isAgentReply]).toEqual([true, undefined])
+  })
+})
+
+describe('withFreshHistory', () => {
+  const uuidsAfter = (
+    current: string[],
+    page: string[],
+    shown: string[],
+    hasMore = { tab: false, page: true }
+  ) => {
+    const next = withFreshHistory(
+      {
+        ...tab(),
+        hasMore: hasMore.tab,
+        messages: current.map((uuid) => message(uuid, 'user', uuid))
+      },
+      page.map((uuid) => message(uuid, 'user', uuid)),
+      hasMore.page,
+      new Set(shown)
+    )
+    return [next.messages.map((m) => m.uuid).join(' '), next.hasMore]
+  }
+
+  it('should add what was written meanwhile once and keep the older pages', () => {
+    expect(uuidsAfter(['m1', 'm2', 'm3'], ['m2', 'm3', 'm4'], ['m1', 'm2', 'm3'])).toEqual([
+      'm1 m2 m3 m4',
+      false
+    ])
+  })
+
+  it('should keep what arrived live while the page was loading', () => {
+    expect(uuidsAfter(['m1', 'm2', 'm4'], ['m1', 'm2', 'm3'], ['m1', 'm2'])).toEqual([
+      'm1 m2 m3 m4',
+      true
+    ])
+  })
+
+  it('should take the transcript for a prompt that has another id there', () => {
+    expect(uuidsAfter(['m1', 'local', 'm3'], ['m1', 'm2', 'm3'], ['m1', 'local', 'm3'])).toEqual([
+      'm1 m2 m3',
+      true
+    ])
+  })
+
+  it('should start over at the end when the page does not reach back to the shown ones', () => {
+    expect(uuidsAfter(['m1', 'm2'], ['m8', 'm9'], ['m1', 'm2'])).toEqual(['m8 m9', true])
+  })
+
+  it('should keep the chat when the transcript has no messages', () => {
+    expect(uuidsAfter(['m1'], [], ['m1'])).toEqual(['m1', false])
   })
 })
 

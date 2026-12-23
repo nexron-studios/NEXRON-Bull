@@ -54,6 +54,12 @@ const historyOf = (now: number): ChatMessage[] => [
   }
 ]
 
+let longHistory: ChatMessage[] | null = null
+/** Another transcript for the open chat; `null` brings the short one back. */
+export const setHistory = (messages: ChatMessage[] | null) => {
+  longHistory = messages
+}
+
 type Request = { op: string; days?: number; tab?: string }
 
 export const answerOf = (request: Request, id: number | null, now: number): AgentdEvent | null => {
@@ -116,7 +122,7 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
         cwd: PROJECT
       }
     case 'history':
-      return { type: 'history', id, has_more: false, messages: historyOf(now) }
+      return { type: 'history', id, has_more: false, messages: longHistory ?? historyOf(now) }
     case 'quota':
       return {
         type: 'quota',

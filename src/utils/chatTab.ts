@@ -649,6 +649,32 @@ export const withHistory = (
 }
 
 /**
+ * The newest page of the transcript after a lost connection, swapped in under what is on screen.
+ * `shown` are the messages from before: the transcript is right about those it covers (a prompt the
+ * app settled itself has another uuid there), older ones stay, and what arrived since goes behind.
+ * A page that does not reach back to them replaces them, so the chat never has a gap.
+ */
+export const withFreshHistory = (
+  tab: ChatTabState,
+  page: ChatMessage[],
+  hasMore: boolean,
+  shown: ReadonlySet<string>
+): ChatTabState => {
+  if (!page.length) return tab
+  const indexInPage = new Map(page.map((message, index) => [message.uuid, index]))
+  const overlap = tab.messages.findIndex((message) => indexInPage.has(message.uuid))
+  // The page may start a few messages before the first known one: those stand here under other ids.
+  const start = overlap < 0 ? 0 : overlap - (indexInPage.get(tab.messages[overlap].uuid) ?? 0)
+  const older = tab.messages.slice(0, Math.max(0, start))
+  const arrived = tab.messages.filter(({ uuid }) => !shown.has(uuid) && !indexInPage.has(uuid))
+  return {
+    ...tab,
+    messages: withAgentTitles([...older, ...page, ...arrived]),
+    hasMore: older.length ? tab.hasMore : hasMore
+  }
+}
+
+/**
  * Starts the elapsed-time clock when a turn begins; once Claude is done it clears the clock and,
  * if Claude answered, notes when the turn ended.
  */

@@ -19,6 +19,7 @@ import {
   showOsNotification
 } from '@/lib/osNotification'
 import { playSound, unlockSounds } from '@/lib/soundPlayer'
+import { disconnectedNoticeOf } from '@/stores/chatAttach'
 import { useChatStore } from '@/stores/chat'
 import { useLimitPolicyStore } from '@/stores/limitPolicy'
 import type { AgentdEvent } from '@/types/agentd.type'
@@ -97,14 +98,7 @@ export const useTabNotifications = () => {
 
   // Same array while only streamed text changes, so the watcher below skips those updates.
   const snapshots = computed<TabSnapshot[]>((previous) => {
-    const next = tabs.value.map((tab) =>
-      snapshotOf(
-        tab,
-        tab.machine
-          ? t('chat.disconnected', { machine: tab.machine })
-          : t('chat.disconnected_local')
-      )
-    )
+    const next = tabs.value.map((tab) => snapshotOf(tab, disconnectedNoticeOf(tab.machine)))
     return previous && isSameSnapshots(previous, next) ? previous : next
   })
 

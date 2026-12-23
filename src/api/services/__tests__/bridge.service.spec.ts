@@ -74,6 +74,23 @@ describe('bridgeService', () => {
     expect(service.state.host).toBe('nexron-server')
   })
 
+  it('should still know the name of the bridge machine at the next start', async () => {
+    await signedIn()
+
+    const service = await loadService()
+
+    expect(service.state.host).toBe('nexron-server')
+  })
+
+  it('should delete the chats kept on the device once the token is refused', async () => {
+    localStorage.setItem('bull.bridge.lastKnown', '{}')
+    const { socket } = await signedIn()
+
+    socket.drop(4401)
+
+    expect(localStorage.getItem('bull.bridge.lastKnown')).toBeNull()
+  })
+
   it('should wait for a token before it opens a socket', async () => {
     localStorage.clear()
     const service = await loadService()

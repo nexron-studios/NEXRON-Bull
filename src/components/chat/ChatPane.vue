@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, shallowReactive, watch } from 'vue'
-import { ArrowDown, FileDown, FileWarning, Info, RotateCcw, TriangleAlert } from '@lucide/vue'
+import { ArrowDown, FileDown, FileWarning, RotateCcw } from '@lucide/vue'
 import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import NchClawdEmpty from '@/components/common/NchClawdEmpty.vue'
@@ -17,6 +17,7 @@ import ChatHistorySkeleton from '@/components/chat/ChatHistorySkeleton.vue'
 import ChatLimitNudge from '@/components/chat/ChatLimitNudge.vue'
 import ChatLimitWaitingCard from '@/components/chat/ChatLimitWaitingCard.vue'
 import ChatLiveBlock from '@/components/chat/ChatLiveBlock.vue'
+import ChatNotice from '@/components/chat/ChatNotice.vue'
 import ChatOlderHistory from '@/components/chat/ChatOlderHistory.vue'
 import ChatPermissionCard from '@/components/chat/ChatPermissionCard.vue'
 import ChatPlanCard from '@/components/chat/ChatPlanCard.vue'
@@ -378,21 +379,7 @@ const handlePreviewClick = (event: MouseEvent) => {
         >
           <ArrowDown class="size-4" aria-hidden="true" />
         </NchIconButton>
-        <p
-          v-if="tab.notice"
-          class="mb-2 flex items-start gap-2 text-small text-critical"
-          role="alert"
-        >
-          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {{ tab.notice }}
-        </p>
-        <p
-          v-else-if="tab.status === 'ended'"
-          class="mb-2 flex items-center gap-2 text-small text-muted-foreground"
-        >
-          <Info class="size-4 shrink-0" aria-hidden="true" />
-          {{ tab.isWorktreePlanned ? t('worktree.planned_hint') : t('chat.ended_hint') }}
-        </p>
+        <ChatNotice :tab />
         <ChatLimitNudge
           v-if="warning"
           :account="warning.account"

@@ -17,7 +17,7 @@ export default {
     token_empty: 'Enter the token.',
     token_rejected:
       'The bridge does not know this token. Make a new one on the server and enter it here.',
-    unreachable: 'The bridge does not answer right now. Bull keeps trying.',
+    unreachable: 'No connection. This is the last known state.',
     retry: 'Try again',
     connect: 'Connect'
   },
@@ -212,7 +212,7 @@ export default {
     this_machine: 'This computer',
     no_offered_accounts:
       'No account on this machine is switched on for Bull. Turn one on in the settings under Accounts.',
-    disconnected: 'Connection to {machine} lost. Claude keeps running there; reconnecting.',
+    disconnected: 'No connection to {machine}. You see the last known state; Bull is reconnecting.',
     disconnected_local:
       'Connection to Claude on this computer lost. Claude keeps running in the background; reconnecting.',
     ended_hint: 'Session ended. Your next message continues it.',

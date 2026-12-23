@@ -4,8 +4,10 @@ import {
   AgentdTimeoutError,
   type Machine
 } from '@/api/services/agentd.service'
+import { bridgeService } from '@/api/services/bridge.service'
 import i18n from '@/i18n'
 import { handleError } from '@/lib/error'
+import type { LastKnownChat } from '@/lib/lastKnown'
 import { isDesktopApp } from '@/lib/platform'
 import { adoptsOn, runningTabsOn } from '@/lib/runningTabs'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
@@ -28,22 +30,32 @@ type MachineLink =
 /** What the chat store lends: its tabs and the steps that reopen one. */
 export interface ChatAttachDeps {
   tabs: Ref<ChatTabState[]>
+  activeId: Ref<string | null>
   tabOf: (id: string) => ChatTabState | undefined
   update: (id: string, change: (tab: ChatTabState) => ChatTabState) => void
   start: (tab: ChatTabState) => void
   loadHistory: (id: string) => Promise<void>
+  /** Brings a chat on screen up to date without emptying it first. */
+  refreshHistory: (id: string) => Promise<void>
+  /** Tabs that show the copy a phone kept, until their machine answers. */
+  lastKnown: Set<string>
   /** Prompts that will not reach Claude go back to the composer. */
   giveBack: (id: string) => void
   /** A prompt Claude took up while nobody listened. */
   forgetDraft: (id: string, uuid: string) => void
   /** Another app removed the tab: it leaves this one too. */
   dropRemoved: (id: string) => void
+  /** The tab leaves this app only. */
+  drop: (id: string) => void
 }
 
-export const disconnectedNoticeOf = (machine: Machine) =>
-  machine
-    ? i18n.global.t('chat.disconnected', { machine })
+/** In a browser the machine without a name is the bridge's, not the device in hand. */
+export const disconnectedNoticeOf = (machine: Machine) => {
+  const name = machine ?? bridgeService.state.host
+  return name
+    ? i18n.global.t('chat.disconnected', { machine: name })
     : i18n.global.t('chat.disconnected_local')
+}
 
 /** Ended here only because its machine went away: Claude still runs there. */
 export const isDisconnected = (tab: Pick<ChatTabState, 'status' | 'notice' | 'machine'>) =>
@@ -56,13 +68,17 @@ export const isDisconnected = (tab: Pick<ChatTabState, 'status' | 'notice' | 'ma
  */
 export const useChatAttach = ({
   tabs,
+  activeId,
   tabOf,
   update,
   start,
   loadHistory,
+  refreshHistory,
+  lastKnown,
   giveBack,
   forgetDraft,
-  dropRemoved
+  dropRemoved,
+  drop
 }: ChatAttachDeps) => {
   const links = new Map<Machine, MachineLink>()
 
@@ -86,28 +102,58 @@ export const useChatAttach = ({
    * drops the ones another app removed while this one was away.
    */
   const runningOn = async (machine: Machine): Promise<string[]> => {
-    const known = new Set(tabs.value.map((tab) => tab.id))
+    // A kept copy counts as unknown: its title, session and model may have changed since.
+    const known = new Set(tabs.value.map((tab) => tab.id).filter((id) => !lastKnown.has(id)))
     const { running, adopted, closed } = await runningTabsOn(machine, known)
-    for (const id of closed) if (known.has(id)) dropRemoved(id)
+    for (const id of closed) if (tabOf(id)) dropRemoved(id)
+    for (const fields of adopted)
+      if (lastKnown.has(fields.id))
+        update(fields.id, (tab) => ({
+          ...tab,
+          ...fields,
+          messages: tab.sessionId === fields.sessionId ? tab.messages : []
+        }))
     openAdopted(adopted)
     return running
+  }
+
+  /** Opens the chats a phone kept, read-only until their machine answers. */
+  const restoreLastKnown = (chats: LastKnownChat[]) => {
+    openAdopted(chats.map((chat) => chat.tab))
+    const messagesOf = new Map(chats.map(({ tab, messages }) => [tab.id, messages]))
+    tabs.value = tabs.value.map((tab) => {
+      lastKnown.add(tab.id)
+      const messages = messagesOf.get(tab.id) ?? []
+      return {
+        ...tab,
+        messages,
+        history: messages.length ? 'loaded' : tab.history,
+        notice: disconnectedNoticeOf(tab.machine)
+      }
+    })
   }
 
   const attachTo = async (machine: Machine) => {
     const running = await runningOn(machine)
     const notice = disconnectedNoticeOf(machine)
     for (const tab of tabs.value.filter((t) => t.machine === machine)) {
-      if (tab.notice === notice) update(tab.id, (t) => ({ ...t, notice: null }))
+      // A kept tab may still name the bridge as it was called last time.
+      if (tab.notice === notice || lastKnown.has(tab.id))
+        update(tab.id, (t) => ({ ...t, notice: null }))
       if (!running.includes(tab.id)) {
         // Claude is gone there; a tab that is starting again keeps its queued prompts.
         if (tab.status === 'ended') giveBack(tab.id)
+        if (!lastKnown.has(tab.id)) continue
+        // Another app's chat that ended meanwhile goes, unless it is the one being read.
+        if (isWatchedOnly(tab.id) && tab.id !== activeId.value) drop(tab.id)
+        else if (tab.messages.length) void refreshHistory(tab.id)
+        else lastKnown.delete(tab.id)
         continue
       }
       // Messages written while nobody listened are only in the transcript, with every prompt
       // Claude took up meanwhile; the others it echoes once it gets to them.
       tab.pending.forEach((prompt) => forgetDraft(tab.id, prompt.uuid))
-      update(tab.id, (t) => ({ ...t, messages: [], pending: [], hasMore: false }))
-      void loadHistory(tab.id)
+      void refreshHistory(tab.id)
       start(tab)
     }
   }
@@ -226,5 +272,13 @@ export const useChatAttach = ({
     if (!isDesktopApp() || isWatchedOnly(id)) useWatchedTabsStore().markClosed(id)
   }
 
-  return { attach, attachAll, markDisconnected, adoptStarted, isWatchedOnly, forgetClosed }
+  return {
+    restoreLastKnown,
+    attach,
+    attachAll,
+    markDisconnected,
+    adoptStarted,
+    isWatchedOnly,
+    forgetClosed
+  }
 }

@@ -59,7 +59,7 @@ const counter = computed(() =>
     : null
 )
 
-const { isApplying, mayLeave, apply, copy, download } = useLightboxActions({
+const { isApplying, apply, copy, download } = useLightboxActions({
   current,
   target,
   markup,
@@ -71,16 +71,16 @@ const { isApplying, mayLeave, apply, copy, download } = useLightboxActions({
 
 const KEY_STEPS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 }
 
-// A comment belongs to the image it was written for, so paging asks about it like closing.
+// Each image keeps its own drawing (`markup.load`), so paging and closing never ask. Only the
+// moment the marked copy is being made holds both: its result belongs to the shown image.
 const step = (delta: number) => {
-  if (!mayLeave()) return
-  markup.reset()
+  if (isApplying.value) return
   index.value = stepIndex(index.value, delta, images.length)
 }
 
-// Every way out (Esc, ×, the overlay) comes through here, so unsaved markup is asked about once.
+// Every way out (Esc, ×, the overlay) comes through here.
 const setOpen = (next: boolean) => {
-  if (next || mayLeave()) isOpen.value = next
+  if (next || !isApplying.value) isOpen.value = next
 }
 
 const discard = () => {
@@ -113,8 +113,7 @@ const handleKeydown = (event: KeyboardEvent) => {
   // The comment field keeps its own keys: text undo, and arrows that move the caret.
   if (isTextField(event.target)) return
   if (isMarking.value && handleMarkKey(event)) return
-  // Arrows page while marking too, since the composer's images open ready to mark; unsaved
-  // marks are asked about first, as on closing (`step` goes through `mayLeave`).
+  // Arrows page while marking too, since the composer's images open ready to mark.
   const delta = KEY_STEPS[event.key]
   if (!delta || !hasSeveral.value) return
   event.preventDefault()
@@ -124,7 +123,8 @@ const handleKeydown = (event: KeyboardEvent) => {
 // Esc closes the preview at once, before Reka hands it to the newest layer: with the pointer
 // resting on a tool, that is the tool's tooltip, and Esc only hid the hint. On the window, as focus
 // drops to the page once a note closes. A note being written stops its Esc before it gets here, to
-// cancel the note instead. A held key repeats: that is no second answer to the unsaved-marks warning.
+// cancel the note instead. A held key repeats: the Esc that closed the list of notes must not go
+// on to close the preview.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (!isOpen.value || event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
   event.preventDefault()
@@ -134,12 +134,6 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 // A marked copy marked again numbers on after what is painted into it already, and its notes
 // from earlier rounds come along to change.
 watch(current, (image) => markup.load(image), { immediate: true })
-
-// The desktop draws without switching, so a window narrowed to phone width keeps its strokes in
-// view (and undoable) by switching for it.
-watch(isPhone, (phone) => {
-  if (phone && markup.strokes.value.length) mode.value = 'mark'
-})
 
 watch(index, () => {
   natural.value = null
@@ -151,8 +145,16 @@ watch(isOpen, (open) => {
     mode.value = startModeOf(initialMode, !!target)
     return
   }
-  discard()
+  markup.endNote()
+  mode.value = 'view'
   zoom.value = 1
+})
+
+// The phone shows strokes only while marking, so it switches for the ones that are there already:
+// kept from before the preview was closed, or drawn before a desktop window got this narrow. After
+// the watcher above, which picks the mode to open in.
+watch([isPhone, isOpen, markup.strokes], ([phone, open, strokes]) => {
+  if (phone && open && strokes.length) mode.value = 'mark'
 })
 </script>
 
@@ -235,7 +237,7 @@ watch(isOpen, (open) => {
           />
           <ChatMarkupComment
             v-if="target && (isMarking || !isAttachment || !!current.notes?.length)"
-            class="w-full max-w-180 shrink-0"
+            class="w-full max-w-200 shrink-0"
             :is-marking
             :has-comment="!isAttachment"
             :is-applying

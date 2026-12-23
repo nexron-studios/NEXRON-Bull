@@ -13,7 +13,8 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
 - `npm test` (Vitest), `npm run test:rust` (agentd with the fake Claude),
   `npm run test:bridge` (phone bridge, after `npm ci` in `bridge/`), `npm run build`,
   `npm run format:check`.
-- `npm run test:e2e`: the layout test (`e2e/layout.spec.ts`) at 360, 390, 768, 1280 and 1800 px,
+- `npm run test:e2e`: marking an image (`e2e/markup.spec.ts`) and the layout test
+  (`e2e/layout.spec.ts`) at 360, 390, 768, 1280 and 1800 px,
   Chromium and WebKit. It serves `dist/`, so run `npm run build` first (once per machine:
   `npx playwright install chromium webkit`). A browser tab shows only the token screen without the
   bridge, so `e2e/fixtures/fakeBridge.ts` stands in for it with the answers in

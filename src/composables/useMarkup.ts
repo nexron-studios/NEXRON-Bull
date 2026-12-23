@@ -11,11 +11,21 @@ import {
   withoutMark,
   type MarkNote,
   type MarkupColor,
+  type MarkupHistory,
   type MarkupNotes,
   type MarkupSize,
   type MarkupTool,
   type Stroke
 } from '@/utils/markup'
+
+/** What is on an image and not handed over yet. */
+interface MarkupDraft {
+  history: MarkupHistory
+  comment: string
+  notes: MarkupNotes
+  isKeepingOriginal: boolean
+  earlierNotes: MarkNote[]
+}
 
 /**
  * Drawing state of the preview: tool, colour, size, strokes with undo, comment, and a note per
@@ -24,6 +34,9 @@ import {
  *
  * Notes live beside the undo history, keyed by mark id: typing is not an undo step, and a mark
  * that comes back by redo finds its note again. A note of a mark that is gone is never shown.
+ *
+ * Closing the preview or paging keeps what is not handed over yet: each image gets its own drawing
+ * back when it is shown again (Jonas, 23.12.2026: leaving must never be held up by a warning).
  */
 const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
   const tool = ref<MarkupTool>('pen')
@@ -40,6 +53,9 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
   /** The attachment's notes from earlier rounds as it has them, and as they are being changed */
   const savedNotes = ref<MarkNote[]>([])
   const earlierNotes = ref<MarkNote[]>([])
+  /** Unfinished drawings of the images not shown right now */
+  const drafts = new Map<string, MarkupDraft>()
+  let shownKey: string | null = null
 
   const strokes = computed(() => history.value.present)
   const canUndo = computed(() => history.value.past.length > 0)
@@ -59,12 +75,6 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
     ...markupNotesOf(strokes.value, notes.value, burntIn.value)
   ])
 
-  /** The image the preview shows now, and the notes it brings from earlier rounds. */
-  const load = (image: { markCount?: number; notes?: MarkNote[] } | null) => {
-    burntIn.value = image?.markCount ?? 0
-    savedNotes.value = image?.notes ?? []
-    earlierNotes.value = [...savedNotes.value]
-  }
   /** An earlier note keeps its number, as that is burnt into the image; emptied, it goes on apply. */
   const setEarlierNote = (number: number, text: string) => {
     earlierNotes.value = earlierNotes.value.map((note) =>
@@ -109,6 +119,45 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
     earlierNotes.value = [...savedNotes.value]
   }
 
+  /** Ends the note being written, as leaving its field does. */
+  const endNote = () => {
+    if (editingId.value) settleNote(editingId.value)
+    editingId.value = null
+  }
+  const keepDraft = () => {
+    endNote()
+    if (!shownKey || !isDirty.value) return
+    drafts.set(shownKey, {
+      history: history.value,
+      comment: comment.value,
+      notes: notes.value,
+      isKeepingOriginal: isKeepingOriginal.value,
+      earlierNotes: earlierNotes.value
+    })
+  }
+  /** The image the preview shows now: its notes from earlier rounds and its unfinished drawing. */
+  const load = (
+    image: { id?: string; src: string; markCount?: number; notes?: MarkNote[] } | null
+  ) => {
+    const key = image ? (image.id ?? image.src) : null
+    const isOther = key !== shownKey
+    if (isOther) keepDraft()
+    shownKey = key
+    burntIn.value = image?.markCount ?? 0
+    savedNotes.value = image?.notes ?? []
+    earlierNotes.value = [...savedNotes.value]
+    if (!isOther) return
+    reset()
+    const draft = key ? drafts.get(key) : undefined
+    if (!key || !draft) return
+    drafts.delete(key)
+    history.value = draft.history
+    comment.value = draft.comment
+    notes.value = draft.notes
+    isKeepingOriginal.value = draft.isKeepingOriginal
+    earlierNotes.value = draft.earlierNotes
+  }
+
   return {
     tool,
     color,
@@ -127,6 +176,7 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
     markCount,
     setNote,
     settleNote,
+    endNote,
     canUndo,
     canRedo,
     isDirty,

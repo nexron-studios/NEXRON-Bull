@@ -384,6 +384,7 @@ export default {
     comment_placeholder: 'Was soll Claude hier ändern?',
     comment_placeholder_general: 'Sonst noch etwas? (optional)',
     notes_title: 'Notizen zu den Markierungen',
+    notes_button: 'Notizen',
     marks_title: 'Markierungen',
     note_label: 'Notiz zu dieser Stelle',
     note_placeholder: 'Was soll hier anders sein?',
@@ -403,8 +404,6 @@ export default {
     cancel: 'Abbrechen',
     comment_line: 'Zu {ref}: {comment}',
     reference: '[Bild {n} ({name})]',
-    close_warning:
-      'Kommentar oder Markierung sind noch nicht im Eingabefeld. Beim zweiten Mal werden sie verworfen.',
     too_large: 'Das markierte Bild ist zu groß für Claude.',
     marked_limit: 'Höchstens {max} Bilder pro Nachricht. Entferne erst ein Bild.',
     send_empty: 'Das Bild lässt sich nicht mitschicken, und ohne Kommentar bleibt nichts zu senden.'

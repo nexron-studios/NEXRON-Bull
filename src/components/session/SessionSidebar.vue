@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList } from '@/components/ui/tabs'
 import ChatNotifyToggle from '@/components/chat/ChatNotifyToggle.vue'
 import NavSegments from '@/components/nav/NavSegments.vue'
+import PowerMenu from '@/components/power/PowerMenu.vue'
 import SessionGroupList from '@/components/session/SessionGroupList.vue'
 import SessionMachinePicker from '@/components/session/SessionMachinePicker.vue'
 import SessionMachineTab from '@/components/session/SessionMachineTab.vue'
@@ -102,6 +103,7 @@ onMounted(() => {
       <!-- Only while the sidebar fills the window; otherwise the main toolbar holds these. -->
       <template v-if="isWide">
         <NchThemeToggle class="shrink-0" />
+        <PowerMenu />
         <ChatNotifyToggle />
         <SettingsLink class="shrink-0" />
       </template>

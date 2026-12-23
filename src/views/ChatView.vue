@@ -20,6 +20,7 @@ import ChatTabBar from '@/components/chat/ChatTabBar.vue'
 import NavBottomBar from '@/components/nav/NavBottomBar.vue'
 import NavRoutePage from '@/components/nav/NavRoutePage.vue'
 import PanelToggle from '@/components/panel/PanelToggle.vue'
+import PowerMenu from '@/components/power/PowerMenu.vue'
 import PreviewSheet from '@/components/preview/PreviewSheet.vue'
 import PreviewToggle from '@/components/preview/PreviewToggle.vue'
 import SessionRail from '@/components/session/SessionRail.vue'
@@ -341,6 +342,7 @@ watch(
           @move="chat.moveTab"
         />
         <NchThemeToggle class="shrink-0" />
+        <PowerMenu />
         <ChatNotifyToggle />
         <SettingsLink class="shrink-0" />
         <PreviewToggle

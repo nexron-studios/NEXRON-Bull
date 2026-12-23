@@ -279,6 +279,20 @@ export interface TabInfoProps {
   is_fresh: boolean
 }
 
+/** Whether this computer stays awake for Claude and shuts down afterwards; macOS only */
+export interface PowerState {
+  is_supported: boolean
+  keep_awake: boolean
+  is_shutdown_armed: boolean
+}
+
+/** What the countdown before a shutdown says; agentd has no texts of its own */
+export interface ShutdownTexts {
+  message: string
+  cancel: string
+  now: string
+}
+
 export type AgentdEvent =
   /** An older agentd on another machine leaves `id` out: such a hello answers no request */
   /** `build`: the sources agentd was built from; an agentd from before it leaves it out */
@@ -299,6 +313,8 @@ export type AgentdEvent =
   /** The limit card of a tab, sent again to an app that attaches later */
   | { type: 'limit'; tab: string; state: LimitState }
   | { type: 'limits_set'; id: number | null }
+  /** Without an id after a change, also one agentd made itself (a cancelled countdown) */
+  | ({ type: 'power'; id: number | null } & PowerState)
   | { type: 'message'; tab: string; message: ChatMessage }
   | { type: 'claude'; tab: string; event: ClaudeEvent }
   /**
@@ -477,6 +493,10 @@ export type AgentdRequest =
   | { op: 'profile_defaults'; profile: string | null }
   /** What to do when an account hits its plan limit; agentd keeps it on disk */
   | { op: 'set_limits'; policy: LimitPolicy }
+  | { op: 'power' }
+  | { op: 'set_keep_awake'; keep_awake: boolean }
+  /** Shuts the computer down once every session is finished; `null` calls it off */
+  | { op: 'set_shutdown'; texts: ShutdownTexts | null }
   /** Moves the tab's session to `profile` now; `then` says whether Claude goes on or waits there */
   | { op: 'limit_move'; tab: string; profile: string; then: AfterMove }
   /** Drops one waiting message (to edit it, the app puts its text back into the composer) */

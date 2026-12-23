@@ -13,7 +13,8 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
 - `npm test` (Vitest), `npm run test:rust` (agentd with the fake Claude),
   `npm run test:bridge` (phone bridge, after `npm ci` in `bridge/`), `npm run build`,
   `npm run format:check`.
-- `npm run test:e2e`: the layout test (`e2e/layout.spec.ts`) at 360, 390, 768, 1280 and 1800 px,
+- `npm run test:e2e`: marking an image (`e2e/markup.spec.ts`) and the layout test
+  (`e2e/layout.spec.ts`) at 360, 390, 768, 1280 and 1800 px,
   Chromium and WebKit. It serves `dist/`, so run `npm run build` first (once per machine:
   `npx playwright install chromium webkit`). A browser tab shows only the token screen without the
   bridge, so `e2e/fixtures/fakeBridge.ts` stands in for it with the answers in
@@ -102,6 +103,17 @@ a Mac or Linux machine needs a released version. `powershell -File scripts/deplo
 <host>` does the same from a fresh build (Windows) or from the file given as `-Binary` (macOS,
 Linux; the app installs the release). It lands in `%USERPROFILE%\.nexron-chat\agentd.exe` or `~/.nexron-chat/agentd`.
 
+## Staying awake and shutting down
+
+macOS only (`agentd/src/power.rs`, header button `PowerMenu`). agentd holds `caffeinate -i` while
+any Claude on this Mac works, in Bull or in a terminal (Claude's own `sessions/<pid>.json`; its background agents by their transcripts), and
+lets go once all are finished or wait for the user. A terminal session only counts while agentd
+runs: it exits with Bull closed, no chat left and nothing working. "Shut down when everything is finished" is
+armed once and kept in memory only: after a quiet minute a macOS dialog counts down 60 seconds,
+then System Events shuts down. Arming asks System Events for something harmless first, so the
+Automation prompt comes while the user is there; it needs the usage text in `Info.plist` and the
+entitlement. **Tests set `AGENTD_OSASCRIPT` to a stand-in**, or they would shut down the Mac.
+
 ## Dropping files
 
 The window takes drops natively (`dragDropEnabled` is on, Tauri's default), so a dropped file
@@ -182,7 +194,9 @@ rounded tile like NEXRON-Manta's, built by the script). After
 changing it, run `npm run icons` and
 `uv run --with fonttools --with brotli docs/brand/generate_readme_banner.py docs/brand/banner.json`.
 Eye and cheek line are holes of one `fill-rule="evenodd"` path (masks get lost in Figma), so
-both must stay inside the head outline: a hole that crosses it paints blue outside the bull.
+both must stay inside the head outline: a hole that crosses it paints colour outside the bull.
+The bull is `#9fa9ff` (`--logo`), the colour every NEXRON tool shares, and not the app's accent
+`--brand`, which stays blue (Jonas, 23.12.2026).
 The wordmark font `src/assets/fonts/climate-crisis-latin-400.woff2` is shared with the banner.
 The viewBox is optically centred: halfway between the bull's bounding box and its centre of mass
 (the heavy head sits low, the thin horn high), so it lines up with the wordmark and in the icons.

@@ -29,6 +29,32 @@ pub fn running_session_ids(profile: &Path) -> HashSet<String> {
         .collect()
 }
 
+/// A Claude's own word on its turn: `idle`, `busy`, `waiting` or `shell`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reported {
+    pub session_id: String,
+    pub pid: u32,
+    pub status: String,
+    proc_start: Option<String>,
+}
+
+impl Reported {
+    /// The file outlives a crash. Starts a `ps`, so ask it last.
+    pub fn is_alive(&self) -> bool {
+        process_alive(self.pid, self.proc_start.as_deref())
+    }
+}
+
+pub fn reported(profile: &Path) -> Vec<Reported> {
+    fs::read_dir(profile.join("sessions"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| serde_json::from_str(&fs::read_to_string(entry.path()).ok()?).ok())
+        .collect()
+}
+
 /// Claude's own word on its turn, in the same file: `idle`, `busy` or `waiting` for the user.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

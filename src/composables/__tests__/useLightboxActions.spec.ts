@@ -150,6 +150,21 @@ describe('useLightboxActions', () => {
     expect(markup.comment.value).toBe('')
   })
 
+  it('should keep an attachment drawing for the next preview, a sent image one to itself', () => {
+    const { markup } = setup(attached)
+    markup.load(attached)
+    markup.comment.value = 'on the attachment'
+    markup.load(fromHistory)
+    markup.comment.value = 'on the sent image'
+    markup.load(null)
+
+    const { markup: next } = setup(attached)
+    next.load(fromHistory)
+    expect(next.comment.value).toBe('')
+    next.load(attached)
+    expect(next.comment.value).toBe('on the attachment')
+  })
+
   it('should not bring a discarded drawing back', () => {
     const { markup } = setup(attached)
     markup.load(attached)

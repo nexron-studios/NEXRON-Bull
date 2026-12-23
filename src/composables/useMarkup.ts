@@ -28,10 +28,10 @@ interface MarkupDraft {
 }
 
 /**
- * Unfinished drawings of the images no preview shows right now, by attachment id. Outside the
- * preview, as it goes with its chat when another tab is opened, while the attachment stays.
+ * Unfinished drawings of the attachments no preview shows right now, by id. Outside the preview, as
+ * it goes with its chat when another tab is opened, while the attachment stays.
  */
-const drafts = new Map<string, MarkupDraft>()
+const attachmentDrafts = new Map<string, MarkupDraft>()
 
 /**
  * Drawing state of the preview: tool, colour, size, strokes with undo, comment, and a note per
@@ -59,7 +59,10 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
   /** The attachment's notes from earlier rounds as it has them, and as they are being changed */
   const savedNotes = ref<MarkNote[]>([])
   const earlierNotes = ref<MarkNote[]>([])
+  /** Those of sent images: without an id, only this preview knows which message they belong to */
+  const sentDrafts = new Map<string, MarkupDraft>()
   let shownKey: string | null = null
+  let drafts = sentDrafts
 
   const strokes = computed(() => history.value.present)
   const canUndo = computed(() => history.value.past.length > 0)
@@ -141,7 +144,7 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
   }
   /**
    * The image the preview shows now: its notes from earlier rounds and its unfinished drawing. An
-   * image without an id (sent or waiting) goes by its place too, as a message can hold it twice.
+   * image without an id goes by its place too, as a message can hold it twice.
    */
   const load = (
     image: { id?: string; src: string; markCount?: number; notes?: MarkNote[] } | null,
@@ -151,6 +154,7 @@ const [useProvideMarkup, useInjectedMarkup] = createInjectionState(() => {
     const isOther = key !== shownKey
     if (isOther) keepDraft()
     shownKey = key
+    drafts = image?.id ? attachmentDrafts : sentDrafts
     burntIn.value = image?.markCount ?? 0
     savedNotes.value = image?.notes ?? []
     earlierNotes.value = [...savedNotes.value]

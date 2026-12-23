@@ -1221,3 +1221,12 @@ fn arms_no_shutdown_macos_would_refuse() {
     agentd.send(json!({ "id": 2, "op": "power" }));
     assert_eq!(agentd.expect(|e| e["id"] == 2)["is_shutdown_armed"], false);
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn keeps_a_shutdown_off_that_was_called_off_during_the_permission_prompt() {
+    let (mut agentd, _) = agentd_with_osascript("power-late", "sleep 1");
+    agentd.send(json!({ "id": 1, "op": "set_shutdown", "texts": { "message": "m", "cancel": "c", "now": "n" } }));
+    agentd.send(json!({ "id": 2, "op": "set_shutdown", "texts": null }));
+    assert_eq!(agentd.expect(|e| e["id"] == 1)["is_shutdown_armed"], false);
+}

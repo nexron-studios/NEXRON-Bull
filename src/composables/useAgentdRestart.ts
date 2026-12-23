@@ -60,6 +60,13 @@ export const useAgentdRestart = () => {
     return tabs.some((id) => !stoppable.has(id))
   }
 
+  /** The armed shutdown lives in the server only; an agentd from before `power` has none. */
+  const isShutdownArmed = () =>
+    agentdService.ask<'power'>({ op: 'power' }, null, HELLO_TIMEOUT_MS).then(
+      (power) => power.is_shutdown_armed,
+      () => false
+    )
+
   const stopIdle = async () => {
     for (const { id } of localTabs.value) {
       // Read again for each: a prompt held or sent meanwhile keeps the chat as it is.
@@ -80,6 +87,7 @@ export const useAgentdRestart = () => {
     try {
       // Stopping the chats here would gain nothing while a chat it cannot stop keeps the server.
       if (await hasUnstoppableChats()) return
+      if (await isShutdownArmed()) return
       await stopIdle()
       await machineService.restartLocalAgentd()
       await chat.reattach(null)

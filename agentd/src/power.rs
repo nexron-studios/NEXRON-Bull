@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, MutexGuard, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,8 +17,9 @@ use serde_json::Value;
 use crate::attach;
 use crate::catalog;
 use crate::daemon::{Daemon, DaemonError};
-use crate::live;
-use crate::paths::{home, APP_FOLDER};
+use crate::limit_flow::{is_waiting_for_login, now_ms};
+use crate::live::{self, Reported};
+use crate::paths::{find_transcript, home, APP_FOLDER};
 use crate::protocol::{Event, ShutdownTexts};
 
 pub const IS_SUPPORTED: bool = cfg!(target_os = "macos");
@@ -27,6 +28,14 @@ const OSASCRIPT_VAR: &str = "AGENTD_OSASCRIPT";
 const TICK: Duration = Duration::from_secs(5);
 /// Everything must have been finished this long: Claude often goes on by itself a moment later.
 const QUIET: Duration = Duration::from_secs(60);
+/// A tab counts as working although its Claude says idle: agentd missed the end of the turn. Long,
+/// because a Claude still starting up may say idle before it reads its first message.
+const MISSED_END_MS: u64 = 60_000;
+/// Staying awake for a limit's reset pays off for the 5-hour window, not for a weekly one.
+const LONGEST_RESET_WAIT_MS: u64 = 6 * 60 * 60 * 1000;
+/// shortcut: a terminal's background agent shows only in its transcript, which rests during a long
+/// command (10 min at most); so a finished one counts this long too. Better once Claude reports it.
+const AGENT_REST: Duration = Duration::from_secs(10 * 60);
 const COUNTDOWN_SECONDS: &str = "60";
 const COUNTDOWN_POLL: Duration = Duration::from_secs(1);
 
@@ -44,8 +53,10 @@ end run"#;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Activity {
     Finished,
-    /// Waits for the user or for a limit's reset: nothing to stay awake for, but not done either.
+    /// Waits for the user: nothing to stay awake for, but not done either.
     Unfinished,
+    /// Goes on by itself once a limit resets, which only an awake Mac notices.
+    Parked,
     Working,
 }
 
@@ -58,6 +69,9 @@ pub(crate) struct Power {
     keep_awake: bool,
     /// Set while the Mac shuts down once everything is finished; gone with this process.
     shutdown: Option<ShutdownTexts>,
+    /// Counts the arming and disarming, so an arming that waited for macOS' prompt cannot undo a
+    /// later disarming.
+    shutdown_request: u64,
     finished_since: Option<Instant>,
     caffeinate: Option<Child>,
 }
@@ -65,7 +79,11 @@ pub(crate) struct Power {
 impl Power {
     pub(crate) fn load(home: Option<&Path>) -> Self {
         let saved = home.and_then(|home| std::fs::read(saved_path(home)).ok()).and_then(|text| serde_json::from_slice::<Saved>(&text).ok());
-        Self { keep_awake: saved.is_none_or(|saved| saved.keep_awake), shutdown: None, finished_since: None, caffeinate: None }
+        Self { keep_awake: saved.is_none_or(|saved| saved.keep_awake), shutdown: None, shutdown_request: 0, finished_since: None, caffeinate: None }
+    }
+
+    pub(crate) fn is_holding_awake(&self) -> bool {
+        self.caffeinate.is_some()
     }
 
     pub(crate) fn is_shutdown_armed(&self) -> bool {
@@ -77,7 +95,7 @@ impl Power {
         match activity {
             Activity::Working => self.keep_awake || self.is_shutdown_armed(),
             Activity::Unfinished => false,
-            Activity::Finished => self.is_shutdown_armed(),
+            Activity::Parked | Activity::Finished => self.is_shutdown_armed(),
         }
     }
 
@@ -144,6 +162,11 @@ impl<W: Write + Send + 'static> Daemon<W> {
     /// `texts`: what the countdown says, in the app's language; `None` calls the shutdown off.
     pub(crate) fn set_shutdown(self: &Arc<Self>, id: Option<u64>, texts: Option<ShutdownTexts>) {
         let daemon = Arc::clone(self);
+        let request = {
+            let mut power = self.power();
+            power.shutdown_request += 1;
+            power.shutdown_request
+        };
         // The permission prompt waits for the user; the requests behind it must not.
         thread::spawn(move || {
             if texts.is_some() && !is_shutdown_allowed() {
@@ -152,8 +175,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
             }
             {
                 let mut power = daemon.power();
-                power.shutdown = texts;
-                power.finished_since = None;
+                if power.shutdown_request == request {
+                    power.shutdown = texts;
+                    power.finished_since = None;
+                }
             }
             daemon.report_power(id);
         });
@@ -216,7 +241,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     pub(crate) fn activity(&self) -> Activity {
-        self.tabs_activity().max(reported_activity())
+        self.tabs_activity().max(self.reported_activity())
     }
 
     /// What only agentd knows of its own tabs: starts and moves under way, chats parked at a limit,
@@ -230,33 +255,68 @@ impl<W: Write + Send + 'static> Daemon<W> {
     }
 
     fn tab_activity(&self, tab: &str) -> Activity {
-        // A result agentd missed would keep the Mac awake for good.
-        self.settle_missed_turn_end(tab);
+        // Only judged, not settled: a wrong guess here must not change the chat.
+        let is_end_missed = self
+            .idle_despite_turn(tab)
+            .is_some_and(|(working_since, idle_since)| idle_since > working_since && now_ms().saturating_sub(idle_since) >= MISSED_END_MS);
         let state = self.with_session(tab, |session| {
-            (Arc::clone(&session.replayable), session.is_working || session.is_handling_limit || session.is_draining, session.waiting_until.is_some())
+            let is_working = session.is_working && !is_end_missed || session.is_handling_limit || session.is_draining;
+            let parked = session.waiting_until.map(|until| {
+                let is_soon = until.saturating_sub(now_ms()) <= LONGEST_RESET_WAIT_MS;
+                if is_soon && !is_waiting_for_login(session) { Activity::Parked } else { Activity::Unfinished }
+            });
+            (Arc::clone(&session.replayable), is_working, parked)
         });
         // Gone meanwhile.
-        let Some((replayable, is_working, is_parked)) = state else { return Activity::Finished };
+        let Some((replayable, is_working, parked)) = state else { return Activity::Finished };
         // After the sessions lock, never inside it: the pump takes the two the other way round.
         let (has_agents, has_ask) = {
             let replayable = attach::locked(&replayable);
             (replayable.has_background_agents(), !replayable.asks.is_empty())
         };
-        match (has_agents, is_parked || has_ask, is_working) {
-            (true, _, _) => Activity::Working,
-            (_, true, _) => Activity::Unfinished,
-            (_, _, true) => Activity::Working,
-            _ => Activity::Finished,
+        if has_agents {
+            return Activity::Working;
         }
+        if let Some(parked) = parked {
+            return parked;
+        }
+        if has_ask {
+            return Activity::Unfinished;
+        }
+        if is_working { Activity::Working } else { Activity::Finished }
+    }
+
+    /// What every Claude on this machine says about itself, in Bull and in a terminal. It also
+    /// covers the turns Claude starts by itself in a tab, which agentd does not count as working.
+    fn reported_activity(&self) -> Activity {
+        let Some(home) = home() else { return Activity::Finished };
+        // Their background agents are known from the stream (`tab_activity`).
+        let own: Vec<u32> = self.sessions().values().map(|session| session.child.id()).collect();
+        let mut most = Activity::Finished;
+        for profile in catalog::profiles(&home) {
+            for claude in live::reported(&profile.dir) {
+                let mut activity = activity_of(&claude.status);
+                if activity == Activity::Finished && !own.contains(&claude.pid) && has_active_agent(&profile.dir, &claude) {
+                    activity = Activity::Working;
+                }
+                if activity > most && claude.is_alive() {
+                    most = activity;
+                }
+            }
+        }
+        most
     }
 }
 
-/// What every Claude on this machine says about itself, in Bull and in a terminal. It also covers
-/// the turns Claude starts by itself in a tab, which agentd does not count as working.
-fn reported_activity() -> Activity {
-    let Some(home) = home() else { return Activity::Finished };
-    let profiles = catalog::profiles(&home);
-    profiles.iter().flat_map(|profile| live::open_statuses(&profile.dir)).map(|status| activity_of(&status)).max().unwrap_or(Activity::Finished)
+/// Whether a subagent of this session wrote to its transcript lately.
+fn has_active_agent(profile: &Path, claude: &Reported) -> bool {
+    let Ok(Some(transcript)) = find_transcript(Some(profile.to_path_buf()), &claude.session_id) else { return false };
+    let is_recent = |changed: SystemTime| changed.elapsed().is_ok_and(|age| age < AGENT_REST);
+    std::fs::read_dir(transcript.with_extension("").join("subagents"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| entry.metadata().and_then(|meta| meta.modified()).is_ok_and(is_recent))
 }
 
 fn activity_of(status: &str) -> Activity {
@@ -273,7 +333,8 @@ fn activity_of(status: &str) -> Activity {
 const AGENT_TASK_TYPES: [&str; 4] = ["local_agent", "remote_agent", "in_process_teammate", "local_workflow"];
 
 pub(crate) fn lists_agents(background_tasks: &Value) -> bool {
-    let is_agent = |task: &Value| task["task_type"].as_str().is_some_and(|kind| AGENT_TASK_TYPES.contains(&kind));
+    // `ambient`: Claude's own housekeeping, which never ends and is no activity.
+    let is_agent = |task: &Value| task["ambient"] != true && task["task_type"].as_str().is_some_and(|kind| AGENT_TASK_TYPES.contains(&kind));
     background_tasks["tasks"].as_array().is_some_and(|tasks| tasks.iter().any(is_agent))
 }
 
@@ -312,16 +373,16 @@ mod tests {
 
     fn power(keep_awake: bool, is_armed: bool) -> Power {
         let texts = ShutdownTexts { message: "m".into(), cancel: "c".into(), now: "n".into() };
-        Power { keep_awake, shutdown: is_armed.then_some(texts), finished_since: None, caffeinate: None }
+        Power { keep_awake, shutdown: is_armed.then_some(texts), shutdown_request: 0, finished_since: None, caffeinate: None }
     }
 
     #[test]
     fn stays_awake_for_work_and_for_a_shutdown_ahead_but_not_for_the_user() {
-        let needs = |power: Power| [Activity::Working, Activity::Unfinished, Activity::Finished].map(|activity| power.needs_awake(activity));
+        let needs = |power: Power| [Activity::Working, Activity::Parked, Activity::Unfinished, Activity::Finished].map(|activity| power.needs_awake(activity));
 
-        assert_eq!(needs(power(true, false)), [true, false, false]);
-        assert_eq!(needs(power(false, true)), [true, false, true]);
-        assert_eq!(needs(power(false, false)), [false, false, false]);
+        assert_eq!(needs(power(true, false)), [true, false, false, false]);
+        assert_eq!(needs(power(false, true)), [true, true, false, true]);
+        assert_eq!(needs(power(false, false)), [false, false, false, false]);
     }
 
     #[test]
@@ -353,6 +414,23 @@ mod tests {
         let tasks = |kind: &str| json!({ "tasks": [{ "task_id": "b1", "task_type": kind }] });
         assert!(lists_agents(&tasks("local_agent")));
         assert!(!lists_agents(&tasks("local_bash")));
+        assert!(!lists_agents(&json!({ "tasks": [{ "task_type": "local_agent", "ambient": true }] })));
         assert_eq!(["busy", "waiting", "idle", "shell"].map(activity_of), [Activity::Working, Activity::Unfinished, Activity::Finished, Activity::Finished]);
+    }
+    #[test]
+    fn sees_a_background_agent_of_a_terminal_session_by_its_transcript() {
+        let profile = std::env::temp_dir().join(format!("agentd-power-agents-{}", std::process::id()));
+        let project = profile.join("projects").join("p");
+        std::fs::create_dir_all(project.join("s1").join("subagents")).unwrap();
+        std::fs::write(project.join("s1.jsonl"), "").unwrap();
+        let claude: Reported = serde_json::from_value(json!({ "sessionId": "s1", "pid": 1, "status": "idle" })).unwrap();
+        assert!(!has_active_agent(&profile, &claude));
+
+        let agent = project.join("s1").join("subagents").join("agent-a.jsonl");
+        std::fs::write(&agent, "").unwrap();
+        assert!(has_active_agent(&profile, &claude));
+
+        std::fs::File::open(&agent).unwrap().set_modified(SystemTime::now() - AGENT_REST).unwrap();
+        assert!(!has_active_agent(&profile, &claude));
     }
 }

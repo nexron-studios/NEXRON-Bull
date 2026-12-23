@@ -29,25 +29,29 @@ pub fn running_session_ids(profile: &Path) -> HashSet<String> {
         .collect()
 }
 
-/// What the running Claudes of this profile say about their turn, except the idle ones: `busy`,
-/// `waiting` or `shell`.
-pub fn open_statuses(profile: &Path) -> Vec<String> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct OpenFile {
-        pid: u32,
-        proc_start: Option<String>,
-        status: String,
+/// A Claude's own word on its turn: `idle`, `busy`, `waiting` or `shell`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reported {
+    pub session_id: String,
+    pub pid: u32,
+    pub status: String,
+    proc_start: Option<String>,
+}
+
+impl Reported {
+    /// The file outlives a crash. Starts a `ps`, so ask it last.
+    pub fn is_alive(&self) -> bool {
+        process_alive(self.pid, self.proc_start.as_deref())
     }
+}
+
+pub fn reported(profile: &Path) -> Vec<Reported> {
     fs::read_dir(profile.join("sessions"))
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|entry| serde_json::from_str::<OpenFile>(&fs::read_to_string(entry.path()).ok()?).ok())
-        // Before the process check, which starts a `ps`.
-        .filter(|file| file.status != "idle")
-        .filter(|file| process_alive(file.pid, file.proc_start.as_deref()))
-        .map(|file| file.status)
+        .filter_map(|entry| serde_json::from_str(&fs::read_to_string(entry.path()).ok()?).ok())
         .collect()
 }
 
@@ -150,19 +154,6 @@ mod tests {
         fs::write(sessions.join("2.json"), r#"{"sessionId":"gone","pid":4294967291}"#).unwrap();
 
         assert_eq!(running_session_ids(&profile), HashSet::from(["running".to_string()]));
-    }
-
-    #[test]
-    fn lists_what_running_claudes_do_but_no_idle_or_crashed_one() {
-        let profile = std::env::temp_dir().join(format!("agentd-live-open-{}", std::process::id()));
-        let sessions = profile.join("sessions");
-        fs::create_dir_all(&sessions).unwrap();
-        let own = std::process::id();
-        fs::write(sessions.join("1.json"), format!(r#"{{"pid":{own},"status":"busy"}}"#)).unwrap();
-        fs::write(sessions.join("2.json"), format!(r#"{{"pid":{own},"status":"idle"}}"#)).unwrap();
-        fs::write(sessions.join("3.json"), r#"{"pid":4294967291,"status":"busy"}"#).unwrap();
-
-        assert_eq!(open_statuses(&profile), ["busy"]);
     }
 
     #[test]

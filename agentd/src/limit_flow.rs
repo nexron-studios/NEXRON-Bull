@@ -618,7 +618,7 @@ fn note_rate(session: &mut Session, policy: &LimitPolicy, rate: RateInfo) -> boo
     should_warn
 }
 
-fn is_waiting_for_login(session: &Session) -> bool {
+pub(crate) fn is_waiting_for_login(session: &Session) -> bool {
     matches!(session.limit, LimitState::Waiting { reason: WaitReason::Login, .. })
 }
 

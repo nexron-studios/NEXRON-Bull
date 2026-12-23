@@ -82,9 +82,28 @@ describe('usePower', () => {
     ask.mockResolvedValue({ ...STATE, is_shutdown_armed: true })
     const power = await mountPower()
     expect(power.isShutdownArmed.value).toBe(true)
+    ask.mockResolvedValue(STATE)
     listeners.forEach((listener) => listener({ ...STATE, id: null }))
     await flushPromises()
     expect(power.isShutdownArmed.value).toBe(false)
+  })
+
+  it('should not take over what another Mac reports', async () => {
+    const power = await mountPower()
+    listeners.forEach((listener) => listener({ ...STATE, id: null, is_shutdown_armed: true }))
+    await flushPromises()
+    expect(power.isShutdownArmed.value).toBe(false)
+  })
+
+  it('should keep the other switch as it is when the shutdown is refused late', async () => {
+    const power = await mountPower()
+    let refuse = (_: Error) => {}
+    ask.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)))
+    power.isShutdownArmed.value = true
+    power.keepAwake.value = false
+    refuse(new Error('shutdown not allowed by macOS'))
+    await flushPromises()
+    expect([power.isShutdownArmed.value, power.keepAwake.value]).toEqual([false, false])
   })
 
   it('should stay hidden with an agentd that does not know power yet', async () => {

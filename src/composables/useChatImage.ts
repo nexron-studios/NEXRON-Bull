@@ -58,7 +58,11 @@ export const useChatImage = (
       }
     },
     // The finished message replaces the one that streamed: its picture stays until the new read.
-    placeholderData: () => queryClient.getQueryData<LightboxImage>(keyOf(null)),
+    // Only there: an older message can mean another file of the same name.
+    placeholderData: () =>
+      tab.value?.messages.at(-1)?.uuid === toValue(messageId)
+        ? queryClient.getQueryData<LightboxImage>(keyOf(null))
+        : undefined,
     enabled: () => toValue(isWanted) && !!tab.value,
     // Claude renders the same file again under the same name, so each new answer reads it anew.
     staleTime: 0,

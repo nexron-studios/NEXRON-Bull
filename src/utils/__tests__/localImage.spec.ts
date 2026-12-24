@@ -36,6 +36,9 @@ describe('embedAt', () => {
       label: 'Shot',
       length: 35
     })
+    expect(embedAt('![x](C:\\my%20out\\a.png)', 0)?.path).toBe('C:\\my out\\a.png')
+    // No drive: the backslash is a markdown escape, which markdown-it resolves.
+    expect(embedAt('![x](out/side\\_view.png)', 0)).toBeNull()
     expect(embedAt('![x](\\\\host\\a.png)', 0)).toBeNull()
   })
 })

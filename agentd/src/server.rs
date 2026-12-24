@@ -37,6 +37,10 @@ const MAX_OPEN_ASKS: usize = 4096;
 /// reattaches once it reads again, so memory stays bounded.
 const APP_BACKLOG: usize = 8 * 1024 * 1024;
 
+/// Pictures an app asked for wait on their own account: some megabytes each and several at once,
+/// they would pass for a stall next to the few bytes Claude streams.
+const PICTURE_BACKLOG: usize = 96 * 1024 * 1024;
+
 /// Every connected app. An answer goes back only to the app that asked, under the id it asked
 /// with: every app counts its request ids from 1, so the server hands agentd ids of its own.
 /// Any other event goes to all of them.
@@ -99,25 +103,24 @@ struct Ask {
     is_start: bool,
 }
 
-/// One connected app; its writer thread takes the lines from `lines` and counts them off `backlog`.
+/// One connected app; its writer thread takes the lines from `lines` and counts them off their backlog.
 struct App {
     id: u64,
-    /// Each line with the bytes it counts in `backlog`
-    lines: Sender<(Arc<[u8]>, usize)>,
+    /// Each line with the backlog it counts in
+    lines: Sender<(Arc<[u8]>, Arc<AtomicUsize>)>,
     backlog: Arc<AtomicUsize>,
+    pictures: Arc<AtomicUsize>,
     stream: TcpStream,
 }
 
 impl App {
     fn new(id: u64, stream: TcpStream) -> io::Result<Self> {
         let mut writer = stream.try_clone()?;
-        let (lines, queued) = mpsc::channel::<(Arc<[u8]>, usize)>();
-        let backlog = Arc::new(AtomicUsize::new(0));
-        let written = Arc::clone(&backlog);
+        let (lines, queued) = mpsc::channel::<(Arc<[u8]>, Arc<AtomicUsize>)>();
         thread::spawn(move || {
-            for (line, counted) in queued {
+            for (line, backlog) in queued {
                 let is_written = writer.write_all(&line).is_ok();
-                written.fetch_sub(counted, Ordering::SeqCst);
+                backlog.fetch_sub(line.len(), Ordering::SeqCst);
                 if !is_written {
                     break;
                 }
@@ -125,18 +128,19 @@ impl App {
             // Also ends the app's reading thread, which then takes it off the list.
             let _ = writer.shutdown(Shutdown::Both);
         });
-        Ok(Self { id, lines, backlog, stream })
+        Ok(Self { id, lines, backlog: Arc::default(), pictures: Arc::default(), stream })
     }
 
     /// False once the app is gone or too far behind; its connection is closed then.
-    /// `counted` is what the line adds to the backlog; 0 never makes the app count as behind.
-    fn deliver(&self, line: &Arc<[u8]>, counted: usize) -> bool {
-        let backlog = self.backlog.load(Ordering::SeqCst);
+    fn deliver(&self, line: &Arc<[u8]>, is_picture: bool) -> bool {
+        let (backlog, limit) =
+            if is_picture { (&self.pictures, PICTURE_BACKLOG) } else { (&self.backlog, APP_BACKLOG) };
+        let waiting = backlog.load(Ordering::SeqCst);
         // A single line always goes, however long: a large answer (a history) is no stall.
-        let is_behind = counted > 0 && backlog > 0 && backlog + counted > APP_BACKLOG;
+        let is_behind = waiting > 0 && waiting + line.len() > limit;
         if !is_behind {
-            self.backlog.fetch_add(counted, Ordering::SeqCst);
-            if self.lines.send((Arc::clone(line), counted)).is_ok() {
+            backlog.fetch_add(line.len(), Ordering::SeqCst);
+            if self.lines.send((Arc::clone(line), Arc::clone(backlog))).is_ok() {
                 return true;
             }
         }
@@ -165,13 +169,11 @@ impl Routes {
         if let Some(Ask { client, own, is_start }) = self.asked.remove(&id) {
             event["id"] = Value::from(own);
             let line: Arc<[u8]> = format!("{event}\n").into_bytes().into();
-            // Some megabytes each and several at once: they would pass for a stall, though the app
-            // asks only for the pictures on its screen.
-            let counted = if event["type"] == "chat_image" { 0 } else { line.len() };
+            let is_picture = event["type"] == "chat_image";
             let mut is_delivered = false;
             self.streams.retain(|app| {
                 app.id != client || {
-                    is_delivered = app.deliver(&line, counted);
+                    is_delivered = app.deliver(&line, is_picture);
                     is_delivered
                 }
             });
@@ -194,7 +196,7 @@ impl Routes {
     fn broadcast(&mut self, line: &[u8]) {
         // An app that went away is dropped; the others still get the event.
         let line: Arc<[u8]> = line.into();
-        self.streams.retain(|app| app.deliver(&line, line.len()));
+        self.streams.retain(|app| app.deliver(&line, false));
     }
 }
 

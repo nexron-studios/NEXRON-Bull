@@ -95,7 +95,7 @@ const { isChatRoute, shownChatId, openChat } = useChatNavigation()
 const { dragProgress, isInstant, underClass, underStyle, leaveSwiped } = usePhonePush(
   () => isChatRoute.value
 )
-const { here, openHere, toggleDrawer } = useTerminals()
+const { here, openHere, toggleDrawer } = useTerminals(machine)
 
 const isChatShown = computed(() => isNarrow.value || layout.value !== 'full')
 // The drawer covers the chat on a narrow window: what finishes under it is not seen.
@@ -225,11 +225,13 @@ watch(savedLayout, (next) => {
   if (next === 'full' && !isChatRoute.value) void router.push({ name: 'chat' })
 })
 // "No chat open" is the phone's list, and it is saved with the tabs. Wider, the tab bar is back and
-// one of its tabs is shown, as after closing a tab there: also when the app starts wide.
+// one of its tabs is shown, as after closing a tab there: also when the app starts wide. A machine
+// without a chat keeps the empty view.
 watch(
   isPhone,
   (isNowPhone) => {
-    if (!isNowPhone && !activeId.value) activeId.value = tabs.value.at(-1)?.id ?? null
+    if (!isNowPhone && !activeId.value)
+      activeId.value = tabsByMachine.value.get(machine.value)?.at(-1)?.id ?? null
   },
   { immediate: true }
 )

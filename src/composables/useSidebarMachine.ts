@@ -34,11 +34,17 @@ export type SwitcherKind = 'pending' | 'tabs' | 'none'
 export const useSidebarMachine = createSharedComposable(() => {
   const { nameOf } = useMachineNames()
   const { tabs, activeId, activeTab } = storeToRefs(useChatStore())
-  const { activeTabId: activeTerminalId, activeTab: activeTerminal } =
-    storeToRefs(useTerminalStore())
+  const {
+    tabs: terminalTabs,
+    activeTabId: activeTerminalId,
+    activeTab: activeTerminal
+  } = storeToRefs(useTerminalStore())
   const isPhone = useIsPhone()
   const machines = useMachines()
-  const storedMachine = useStorage(MACHINE_STORAGE_KEY, THIS_MACHINE)
+  // Not followed from another browser tab: that would swap the tab bar under the chat shown here.
+  const storedMachine = useStorage(MACHINE_STORAGE_KEY, THIS_MACHINE, undefined, {
+    listenToStorageChanges: false
+  })
   // The hosts of the last list that arrived; `null` until one ever did. While the list loads or
   // after it failed, the switcher shows these, so it neither jumps in nor vanishes.
   const knownHosts = useStorage<string[] | null>(KNOWN_HOSTS_STORAGE_KEY, null, undefined, {
@@ -48,12 +54,12 @@ export const useSidebarMachine = createSharedComposable(() => {
   /** The chat last on screen on each machine, to come back to. */
   const lastChats = new Map<Machine, string>()
 
-  // Hosts from ~/.ssh/config (or the last known ones) plus every host a tab runs on, so a remote
-  // tab always keeps its segment and the switcher never hides the way back.
+  // Hosts from ~/.ssh/config (or the last known ones) plus every host a chat or terminal runs on, so
+  // a remote tab always keeps its segment and the switcher never hides the way back.
   const hosts = computed(() => [
     ...new Set([
       ...(machines.data.value ?? knownHosts.value ?? []),
-      ...tabs.value.flatMap((tab) => (tab.machine ? [tab.machine] : []))
+      ...[...tabs.value, ...terminalTabs.value].flatMap((tab) => (tab.machine ? [tab.machine] : []))
     ])
   ])
   // A stored host that is not known (yet, or any more) shows this computer instead.
@@ -147,11 +153,18 @@ export const useSidebarMachine = createSharedComposable(() => {
   )
 
   // A chat or terminal opened from anywhere (overview, notification, settings) brings its machine
-  // along, also right after opening.
+  // along, also right after opening. A terminal that was closed leaves its machine in place: the
+  // chat behind it may be one of another.
   watch(
     [() => activeTab.value?.id, () => activeTerminal.value?.id],
-    () => {
+    (_ids, [, oldTerminalId]) => {
       const tab = activeTab.value
+      const isTerminalClosed =
+        !!oldTerminalId && !terminalTabs.value.some((entry) => entry.id === oldTerminalId)
+      if (isTerminalClosed && !activeTerminal.value && !isPhone.value) {
+        if (tab?.machine !== machine.value) showLastChat()
+        return
+      }
       if (tab) lastChats.set(tab.machine, tab.id)
       const shown = activeTerminal.value ?? tab
       if (shown) storedMachine.value = shown.machine ?? THIS_MACHINE

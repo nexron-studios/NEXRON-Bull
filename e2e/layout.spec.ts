@@ -78,6 +78,16 @@ test.describe('with five machines', () => {
     await expect(bar.getByText(OPEN_CHAT_TITLE)).toHaveCount(0)
     await expect(page.getByText(ANSWER_TEXT)).toHaveCount(0)
 
+    // Still so after a restart: no other machine's chat fills the empty view.
+    await page.goto('/')
+    const offline = page.getByRole('tab', { name: OFFLINE_MACHINE })
+    await expect(offline).toHaveAttribute('aria-selected', 'true')
+    await expect(bar.getByText(OPEN_CHAT_TITLE)).toHaveCount(0)
+
+    // Focus alone, as when the window comes back, picks nothing.
+    await page.getByRole('tab').first().focus()
+    await expect(offline).toHaveAttribute('aria-selected', 'true')
+
     await page.getByRole('tab').first().click()
     await expect(bar.getByText(OPEN_CHAT_TITLE)).toBeVisible()
     await expect(page.getByText(ANSWER_TEXT)).toBeVisible()

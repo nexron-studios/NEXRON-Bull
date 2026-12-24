@@ -224,5 +224,54 @@ describe('useSidebarMachine', () => {
         'here'
       ])
     })
+
+    it('should stay on the machine of a terminal that was closed', async () => {
+      const { machineKey, chat } = await withChats()
+      const terminals = useTerminalStore()
+
+      const id = terminals.openTab({ machine: 'pc', cwd: '' })
+      await flushPromises()
+      terminals.close(id)
+      await flushPromises()
+
+      expect([machineKey.value, chat.activeId]).toEqual(['pc', 'pc2'])
+    })
+
+    it('should follow the chat that was behind a terminal still open', async () => {
+      const { machineKey, chat } = await withChats()
+      const terminals = useTerminalStore()
+
+      terminals.openTab({ machine: 'pc', cwd: '' })
+      await flushPromises()
+      terminals.activeTabId = null
+      await flushPromises()
+
+      expect([machineKey.value, chat.activeId]).toEqual(['this', 'here'])
+    })
+
+    it('should keep a machine off the list while a terminal is open there', async () => {
+      const { machineKey, segments } = await withChats()
+
+      useTerminalStore().openTab({ machine: 'gone', cwd: '' })
+      await flushPromises()
+
+      expect(machineKey.value).toBe('gone')
+      expect(segments.value.map((segment) => segment.key)).toContain('gone')
+    })
+
+    it('should ignore a pick made in another browser tab', async () => {
+      const { machineKey } = await withChats()
+
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'bull.sidebar.machine',
+          newValue: 'pc',
+          storageArea: localStorage
+        })
+      )
+      await flushPromises()
+
+      expect(machineKey.value).toBe('this')
+    })
   })
 })

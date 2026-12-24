@@ -51,6 +51,8 @@ export default {
     tab_new: 'Neu',
     tab_resume: 'Fortsetzen',
     account: 'Account',
+    account_skipped_hint:
+      'Dein Standard-Konto {account} ist gerade leer. Bull hat eins mit Kontingent gewählt.',
     folder: 'Ordner',
     folder_hint: 'Voller Pfad, in dem Claude arbeiten soll.',
     model: 'Modell',

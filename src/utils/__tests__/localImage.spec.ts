@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest'
+import { embedAt, localImagePathOf } from '../localImage'
+
+describe('localImagePathOf', () => {
+  it('should decode the path markdown-it encoded', () => {
+    expect(localImagePathOf('C:%5Cme%5Cb%C3%A4r%20%231.png')).toBe('C:\\me\\bär #1.png')
+    expect(localImagePathOf('out/100%.webp')).toBe('out/100%.webp')
+  })
+
+  it('should refuse web addresses, network shares and other files', () => {
+    const refused = [
+      'https://x.test/a.png',
+      'data:image/png;base64,a.png',
+      '//x.test/a.png',
+      '%5C%5Chost%5Ca.png',
+      'a.md'
+    ]
+    expect(refused.map(localImagePathOf)).toEqual([null, null, null, null, null])
+  })
+})
+
+describe('embedAt', () => {
+  it('should read the embed at that position and take a size for no label', () => {
+    expect(embedAt('ab ![[x/a.png|300]] c', 3)).toEqual({
+      path: 'x/a.png',
+      label: 'a.png',
+      length: 16
+    })
+    expect(embedAt('ab ![[a.png]]', 0)).toBeNull()
+  })
+})

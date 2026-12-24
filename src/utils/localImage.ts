@@ -1,4 +1,5 @@
 import { IMAGE_EXTENSION } from '@/utils/attachments'
+import { fileNameOf } from '@/utils/rewind'
 
 // `![[path]]` or `![[path|label]]`, as Obsidian writes an embed.
 const EMBED = /!\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]/y
@@ -20,9 +21,6 @@ const decoded = (src: string): string => {
     return src
   }
 }
-
-/** The part of a path after its last folder. */
-export const fileNameOfPath = (path: string): string => path.split(/[\\/]/).at(-1) ?? path
 
 const isLocalImage = (path: string): boolean =>
   IMAGE_EXTENSION.test(path) && !URL_SCHEME.test(path) && !DOUBLE_SLASH.test(path)
@@ -51,7 +49,7 @@ export const embedAt = (
   const label = (embed?.[2] ?? windowsImage?.[1])?.trim() ?? ''
   return {
     path,
-    label: label && !EMBED_SIZE.test(label) ? label : fileNameOfPath(path),
+    label: label && !EMBED_SIZE.test(label) ? label : fileNameOf(path),
     length: match[0].length
   }
 }

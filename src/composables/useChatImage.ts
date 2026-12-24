@@ -4,7 +4,7 @@ import { agentdService } from '@/api/services/agentd.service'
 import { useImageNameScope } from '@/composables/useImageNameScope'
 import { useChatStore } from '@/stores/chat'
 import { base64Bytes, toDataUrl, type LightboxImage } from '@/utils/attachments'
-import { fileNameOfPath } from '@/utils/localImage'
+import { fileNameOf } from '@/utils/rewind'
 
 /** Some megabytes over SSH take a while; an offline machine never answers. */
 const CHAT_IMAGE_TIMEOUT_MS = 60 * 1000
@@ -53,7 +53,7 @@ export const useChatImage = (
       )
       return {
         src: toDataUrl(media_type, data),
-        name: fileNameOfPath(toValue(path)),
+        name: fileNameOf(toValue(path)),
         bytes: base64Bytes(data)
       }
     },

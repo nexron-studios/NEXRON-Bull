@@ -9,7 +9,7 @@ import i18n from '@/i18n'
 import { handleError } from '@/lib/error'
 import type { LastKnownChat } from '@/lib/lastKnown'
 import { isDesktopApp } from '@/lib/platform'
-import { adoptsOn, runningTabsOn } from '@/lib/runningTabs'
+import { runningTabsOn } from '@/lib/runningTabs'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
@@ -65,8 +65,8 @@ export const isDisconnected = (tab: Pick<ChatTabState, 'status' | 'notice' | 'ma
 
 /**
  * Attaching to the tabs whose Claude runs on a machine: on start, after a lost connection, and
- * also to the tabs other apps started there (see `adoptsOn`). Claude outlives the app on every
- * machine, so a tab here is only a view onto it.
+ * also to the tabs other apps started there. Claude outlives the app on every machine, so a tab here
+ * is only a view onto it.
  */
 export const useChatAttach = ({
   tabs,
@@ -83,6 +83,8 @@ export const useChatAttach = ({
   drop
 }: ChatAttachDeps) => {
   const links = new Map<Machine, MachineLink>()
+  /** The app window's other machines: kept attached without a tab there, to show what starts. */
+  const watched = new Set<Machine>()
 
   /**
    * Opens the tabs another app started; a tab opened meanwhile by a second ask is left out, since
@@ -100,8 +102,8 @@ export const useChatAttach = ({
   }
 
   /**
-   * The tabs whose Claude still runs on the machine; where this app adopts, it opens new ones and
-   * drops the ones another app removed while this one was away.
+   * The tabs whose Claude still runs on the machine; opens the ones new here and drops the ones
+   * another app removed while this one was away.
    */
   const runningOn = async (machine: Machine): Promise<string[]> => {
     // A kept copy counts as unknown: its title, session and model may have changed since.
@@ -206,10 +208,12 @@ export const useChatAttach = ({
     return link.state !== 'attaching' || link.delay !== null
   }
 
+  const hasTabsOn = (machine: Machine) => tabs.value.some((tab) => tab.machine === machine)
+
   // A try still running decides by its own outcome; one already waiting keeps its time.
   const scheduleReconnect = (machine: Machine) => {
     const link = links.get(machine)
-    if (!tabs.value.some((tab) => tab.machine === machine)) {
+    if (!watched.has(machine) && !hasTabsOn(machine)) {
       if (link?.state === 'waiting') clearTimeout(link.timer)
       if (link?.state !== 'attaching') links.delete(machine)
       return
@@ -235,6 +239,25 @@ export const useChatAttach = ({
       })
   }
 
+  /**
+   * The app window's machine list: attaches to each new one, and leaves one taken off the list
+   * along with the tabs only watched there. Their Claude keeps running.
+   */
+  const watchMachines = (machines: Machine[]) => {
+    for (const machine of [...watched].filter((known) => !machines.includes(known))) {
+      watched.delete(machine)
+      const left = tabs.value.filter((tab) => tab.machine === machine && isWatchedOnly(tab.id))
+      left.forEach((tab) => drop(tab.id))
+      if (!hasTabsOn(machine)) scheduleReconnect(machine)
+    }
+    for (const machine of machines.filter((name) => !watched.has(name))) {
+      watched.add(machine)
+      // Its tabs may have attached it already. One that is off is tried again until it answers;
+      // the sidebar says so meanwhile.
+      if (!links.has(machine)) attach(machine).catch(() => scheduleReconnect(machine))
+    }
+  }
+
   /** Claude keeps running on that machine; the app attaches again once it reaches it. */
   const markDisconnected = (machine: Machine) => {
     const wasRetrying = isRetrying(machine)
@@ -254,7 +277,7 @@ export const useChatAttach = ({
           }
         : tab
     )
-    if (wasLive || wasRetrying) scheduleReconnect(machine)
+    if (wasLive || wasRetrying || watched.has(machine)) scheduleReconnect(machine)
   }
 
   const adoptStartedOn = async (machine: Machine) => {
@@ -274,7 +297,7 @@ export const useChatAttach = ({
    */
   const adoptStarted = async () => {
     const attached = [...links].flatMap(([machine, link]) =>
-      link.state === 'attached' && adoptsOn(machine) ? [machine] : []
+      link.state === 'attached' ? [machine] : []
     )
     const results = await Promise.allSettled(attached.map(adoptStartedOn))
     for (const result of results) {
@@ -301,6 +324,7 @@ export const useChatAttach = ({
     restoreLastKnown,
     attach,
     attachAll,
+    watchMachines,
     markDisconnected,
     adoptStarted,
     isWatchedOnly,

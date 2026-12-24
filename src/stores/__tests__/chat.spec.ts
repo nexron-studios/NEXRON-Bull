@@ -1000,20 +1000,65 @@ describe('useChatStore: in a browser through the bridge', () => {
     await vi.waitFor(() => expect(chat.tabs).toEqual([]))
   })
 
-  it('should open in the app window the tabs another window runs on this machine only', async () => {
+  /** The app window watching `main-pc`, which runs `tabsThere()`; `null` while it is off. */
+  const watchingWindow = (tabsThere: () => (typeof running)[] | null) => {
     runtime.isDesktopApp = true
-    ask.mockImplementation(async (message: { op: string }) => {
-      if (message.op === 'tabs') return { type: 'tabs', id: 1, tabs: [running] }
-      if (message.op === 'running') return { type: 'running', id: 3, tabs: [] }
-      return { type: 'history', id: 2, messages: [], has_more: false }
+    ask.mockImplementation(async (message: { op: string }, machine: string | null) => {
+      if (message.op !== 'tabs') return { type: 'history', id: 2, messages: [], has_more: false }
+      const tabs = machine ? tabsThere() : []
+      if (!tabs) throw new AgentdDisconnectedError(machine)
+      return { type: 'tabs', id: 1, tabs }
     })
     const chat = useChatStore()
+    ready.forEach((attach) => attach([null]))
+    chat.watchMachines(['main-pc'])
+    return chat
+  }
+  const placesOf = (chat: ReturnType<typeof useChatStore>) =>
+    chat.tabs.map((tab) => [tab.id, tab.machine])
+  const asksOnMainPc = () => ask.mock.calls.filter(([, machine]) => machine === 'main-pc').length
 
-    ready.forEach((attach) => attach([null, 'main-pc']))
-    await vi.waitFor(() => expect(send).toHaveBeenCalled())
+  it('should open in the app window the tabs that run on another machine', async () => {
+    const chat = watchingWindow(() => [running])
 
-    expect(ask).toHaveBeenCalledWith({ op: 'tabs' }, 'main-pc')
-    expect(chat.tabs.map((tab) => [tab.id, tab.machine])).toEqual([['t9', null]])
+    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+
+    expect(useSavedTabsStore().tabs).toEqual([])
+  })
+
+  it('should open them once a machine that was off at the start answers', async () => {
+    let tabs: (typeof running)[] | null = null
+    const chat = watchingWindow(() => tabs)
+    await vi.waitFor(() => expect(asksOnMainPc()).toBe(1))
+    expect(chat.tabs).toEqual([])
+
+    tabs = [running]
+
+    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+  })
+
+  it('should attach again to a machine without tabs here after its connection dropped', async () => {
+    let tabs: (typeof running)[] = []
+    const chat = watchingWindow(() => tabs)
+    await vi.waitFor(() => expect(asksOnMainPc()).toBe(1))
+    // Lets the attach settle: only an attached machine loses its connection.
+    await new Promise((resolve) => setTimeout(resolve))
+    tabs = [running]
+
+    emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
+
+    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+  })
+
+  it('should drop the watched tabs of a machine taken off the list and leave Claude alone', async () => {
+    const chat = watchingWindow(() => [running])
+    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+    ask.mockClear()
+
+    chat.watchMachines([])
+    emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
+
+    expect([chat.tabs, ask.mock.calls]).toEqual([[], []])
   })
 
   it('should not save in the app window a tab another window started', async () => {

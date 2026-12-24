@@ -102,7 +102,8 @@ struct Ask {
 /// One connected app; its writer thread takes the lines from `lines` and counts them off `backlog`.
 struct App {
     id: u64,
-    lines: Sender<Arc<[u8]>>,
+    /// Each line with the bytes it counts in `backlog`
+    lines: Sender<(Arc<[u8]>, usize)>,
     backlog: Arc<AtomicUsize>,
     stream: TcpStream,
 }
@@ -110,13 +111,13 @@ struct App {
 impl App {
     fn new(id: u64, stream: TcpStream) -> io::Result<Self> {
         let mut writer = stream.try_clone()?;
-        let (lines, queued) = mpsc::channel::<Arc<[u8]>>();
+        let (lines, queued) = mpsc::channel::<(Arc<[u8]>, usize)>();
         let backlog = Arc::new(AtomicUsize::new(0));
         let written = Arc::clone(&backlog);
         thread::spawn(move || {
-            for line in queued {
+            for (line, counted) in queued {
                 let is_written = writer.write_all(&line).is_ok();
-                written.fetch_sub(line.len(), Ordering::SeqCst);
+                written.fetch_sub(counted, Ordering::SeqCst);
                 if !is_written {
                     break;
                 }
@@ -128,13 +129,14 @@ impl App {
     }
 
     /// False once the app is gone or too far behind; its connection is closed then.
-    fn deliver(&self, line: &Arc<[u8]>) -> bool {
+    /// `counted` is what the line adds to the backlog; 0 never makes the app count as behind.
+    fn deliver(&self, line: &Arc<[u8]>, counted: usize) -> bool {
         let backlog = self.backlog.load(Ordering::SeqCst);
         // A single line always goes, however long: a large answer (a history) is no stall.
-        let is_behind = backlog > 0 && backlog + line.len() > APP_BACKLOG;
+        let is_behind = counted > 0 && backlog > 0 && backlog + counted > APP_BACKLOG;
         if !is_behind {
-            self.backlog.fetch_add(line.len(), Ordering::SeqCst);
-            if self.lines.send(Arc::clone(line)).is_ok() {
+            self.backlog.fetch_add(counted, Ordering::SeqCst);
+            if self.lines.send((Arc::clone(line), counted)).is_ok() {
                 return true;
             }
         }
@@ -163,10 +165,13 @@ impl Routes {
         if let Some(Ask { client, own, is_start }) = self.asked.remove(&id) {
             event["id"] = Value::from(own);
             let line: Arc<[u8]> = format!("{event}\n").into_bytes().into();
+            // Some megabytes each and several at once: they would pass for a stall, though the app
+            // asks only for the pictures on its screen.
+            let counted = if event["type"] == "chat_image" { 0 } else { line.len() };
             let mut is_delivered = false;
             self.streams.retain(|app| {
                 app.id != client || {
-                    is_delivered = app.deliver(&line);
+                    is_delivered = app.deliver(&line, counted);
                     is_delivered
                 }
             });
@@ -189,7 +194,7 @@ impl Routes {
     fn broadcast(&mut self, line: &[u8]) {
         // An app that went away is dropped; the others still get the event.
         let line: Arc<[u8]> = line.into();
-        self.streams.retain(|app| app.deliver(&line));
+        self.streams.retain(|app| app.deliver(&line, line.len()));
     }
 }
 
@@ -417,6 +422,23 @@ mod tests {
         }
 
         assert_eq!(clients.lock().asked.len(), MAX_OPEN_ASKS);
+    }
+
+    #[test]
+    fn pictures_an_app_asked_for_are_no_stall() {
+        let clients = Clients::default();
+        // Nobody reads the other end, so everything written stays in the backlog.
+        let (stream, _unread) = app();
+        clients.lock().streams.push(App::new(1, stream).unwrap());
+        let picture = "A".repeat(APP_BACKLOG);
+        for own in 0..3 {
+            let asked: Value =
+                serde_json::from_str(&clients.assign_id(1, &format!(r#"{{"id":{own},"op":"chat_image"}}"#))).unwrap();
+            let answer = serde_json::json!({ "type": "chat_image", "id": asked["id"], "data": picture });
+            clients.clone().write_all(format!("{answer}\n").as_bytes()).unwrap();
+        }
+        clients.clone().write_all(b"{\"type\":\"delta\"}\n").unwrap();
+        assert_eq!(clients.lock().streams.len(), 1);
     }
 
     fn json_line(id: &Value) -> String {

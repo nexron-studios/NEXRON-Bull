@@ -28,4 +28,14 @@ describe('embedAt', () => {
     })
     expect(embedAt('ab ![[a.png]]', 0)).toBeNull()
   })
+
+  it('should keep every backslash of a Windows path', () => {
+    expect(embedAt('![Shot](C:\\me\\.claude\\_out (1).png)', 0)).toBeNull()
+    expect(embedAt('![Shot](C:\\me\\.claude\\_out\\a b.png) c', 0)).toEqual({
+      path: 'C:\\me\\.claude\\_out\\a b.png',
+      label: 'Shot',
+      length: 35
+    })
+    expect(embedAt('![x](\\\\host\\a.png)', 0)).toBeNull()
+  })
 })

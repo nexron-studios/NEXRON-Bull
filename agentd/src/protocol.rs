@@ -139,8 +139,14 @@ pub enum Request {
     /// A file's changes in the working tree against `HEAD`; `path` may be relative to `cwd`.
     FileDiff { cwd: String, path: String },
     /// An image file Claude embeds in its answer. A relative `path` is looked up in the folders the
-    /// session worked in, then in `cwd`.
-    ChatImage { profile: Option<PathBuf>, session_id: Option<String>, cwd: String, path: String },
+    /// session worked in, starting at the message that shows it, then in `cwd`.
+    ChatImage {
+        profile: Option<PathBuf>,
+        session_id: Option<String>,
+        message_id: Option<String>,
+        cwd: String,
+        path: String,
+    },
 }
 
 /// The app's limit settings, the same on every machine. Accounts are named by their label

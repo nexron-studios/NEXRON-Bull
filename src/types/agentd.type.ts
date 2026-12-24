@@ -509,11 +509,15 @@ export type AgentdRequest =
   | { op: 'list_files'; cwd: string; limit: number }
   /** A file's changes in the working tree against `HEAD`; `path` may be relative to `cwd` */
   | { op: 'file_diff'; cwd: string; path: string }
-  /** An image Claude embeds; a relative `path` is looked up where the session worked, then in `cwd` */
+  /**
+   * An image Claude embeds; a relative `path` is looked up where the session worked, starting at the
+   * message that shows it (`null` while it streams), then in `cwd`
+   */
   | {
       op: 'chat_image'
       profile: string | null
       session_id: string | null
+      message_id: string | null
       cwd: string
       path: string
     }

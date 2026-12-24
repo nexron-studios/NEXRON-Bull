@@ -17,16 +17,19 @@ import { systemNameOf } from '@/utils/platform'
 // `small`: inside a compact card (the plan), where headings stay at body size.
 // `hasCalloutActions`: the last answer of a finished turn, whose callouts get their buttons.
 // `isStreaming`: the reply Claude is still writing.
+// `messageId`: the message this text stands in; its pictures are the ones from back then.
 const {
   text,
   size = 'body',
   hasCalloutActions = false,
-  isStreaming = false
+  isStreaming = false,
+  messageId = null
 } = defineProps<{
   text: string
   size?: 'body' | 'small'
   hasCalloutActions?: boolean
   isStreaming?: boolean
+  messageId?: string | null
 }>()
 
 const SIZE_CLASSES = {
@@ -124,7 +127,11 @@ const handleClick = (event: MouseEvent) => {
       />
     </template>
     <Teleport v-for="(place, index) in imagePlaces" :key="index" :to="place">
-      <ChatEmbeddedImage :path="place.dataset.image ?? ''" :label="place.dataset.label ?? ''" />
+      <ChatEmbeddedImage
+        :path="place.dataset.image ?? ''"
+        :label="place.dataset.label ?? ''"
+        :message-id
+      />
     </Teleport>
   </div>
 </template>

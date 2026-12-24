@@ -1,6 +1,6 @@
 //! An image file Claude embeds in its answer (`![[render.png]]`), read on the machine the chat runs
 //! on. Claude often gives only the file's name, so it is looked up in the folders the chat worked
-//! in, the newest first.
+//! in: from the message that shows it backwards, then in the later ones.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -38,9 +38,10 @@ pub enum ChatImageError {
     Read(PathBuf, io::Error),
 }
 
-/// `transcript` is the chat's, empty while there is none.
-pub fn read(path: &str, cwd: &str, transcript: &str) -> Result<ChatImage, ChatImageError> {
-    let file = find(path, cwd, transcript)?;
+/// `transcript` is the chat's, empty while there is none; `message_id` is the line that shows the
+/// image, `None` while Claude still writes it.
+pub fn read(path: &str, cwd: &str, transcript: &str, message_id: Option<&str>) -> Result<ChatImage, ChatImageError> {
+    let file = find(path, cwd, transcript, message_id)?;
     let read_error = |err| ChatImageError::Read(file.clone(), err);
     let mut bytes = Vec::new();
     // One byte more than allowed tells a file that is too big, even one still being written.
@@ -55,22 +56,31 @@ pub fn read(path: &str, cwd: &str, transcript: &str) -> Result<ChatImage, ChatIm
     }
 }
 
-fn find(path: &str, cwd: &str, transcript: &str) -> Result<PathBuf, ChatImageError> {
-    if is_network_path(path) {
+fn find(path: &str, cwd: &str, transcript: &str, message_id: Option<&str>) -> Result<PathBuf, ChatImageError> {
+    let in_home = path.strip_prefix("~/").or_else(|| path.strip_prefix(r"~\"));
+    // Joining `\\server\…` to the home folder would replace it.
+    if is_network_path(in_home.unwrap_or(path)) {
         return Err(ChatImageError::NetworkPath(path.to_string()));
     }
     let missing = || ChatImageError::Missing(path.to_string());
-    let file = match path.strip_prefix("~/").or_else(|| path.strip_prefix(r"~\")) {
+    let file = match in_home {
         Some(rest) => home().ok_or_else(missing)?.join(rest),
         None => native_path(path),
     };
     if file.is_absolute() {
         return if file.is_file() { Ok(file) } else { Err(missing()) };
     }
+    let lines: Vec<&str> = transcript.lines().collect();
+    let is_shown_at = |line: &&str, id: &str| {
+        line.contains(id) && serde_json::from_str::<Value>(line).is_ok_and(|line| line["uuid"] == id)
+    };
+    let shown_at = message_id.and_then(|id| lines.iter().rposition(|line| is_shown_at(line, id)));
+    let (before, after) = lines.split_at(shown_at.map_or(lines.len(), |at| at + 1));
     let mut seen = HashSet::new();
-    transcript
-        .lines()
+    before
+        .iter()
         .rev()
+        .chain(after)
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .flat_map(|line| folders_of(&line))
         .chain([native_path(cwd)])
@@ -158,7 +168,7 @@ mod tests {
         fs::write(read.join("b.png"), PNG).unwrap();
         let tool = json!([{ "type": "tool_use", "input": { "file_path": read.join("b.png") } }]);
         let transcript = [
-            json!({ "cwd": old }),
+            json!({ "uuid": "m1", "cwd": old }),
             json!({ "cwd": chat, "message": { "content": tool } }),
             json!({ "cwd": new, "message": { "content": "text" } }),
         ]
@@ -166,14 +176,17 @@ mod tests {
         .join("\n");
 
         assert_eq!(read_type("a.png", &chat, &transcript), "image/gif");
+        // An older answer shows its own picture, not the newer one of the same name.
+        let older = super::read("a.png", &text(&chat), &transcript, Some("m1")).unwrap();
+        assert_eq!(older.media_type, "image/png");
         assert_eq!(read_type("b.png", &chat, &transcript), "image/png");
         // Without a transcript only the chat's own folder is left.
         assert_eq!(read_type("old/a.png", &chat, ""), "image/png");
-        assert!(matches!(super::read("a.png", &text(&chat), ""), Err(ChatImageError::Missing(_))));
+        assert!(matches!(super::read("a.png", &text(&chat), "", None), Err(ChatImageError::Missing(_))));
     }
 
     fn read_type(path: &str, cwd: &Path, transcript: &str) -> &'static str {
-        super::read(path, &text(cwd), transcript).unwrap().media_type
+        super::read(path, &text(cwd), transcript, None).unwrap().media_type
     }
 
     #[test]
@@ -182,7 +195,7 @@ mod tests {
         fs::write(dir.join("a.png"), PNG).unwrap();
         fs::write(dir.join("secret.png"), "password").unwrap();
         File::create(dir.join("big.png")).unwrap().set_len(MAX_IMAGE_BYTES + 1).unwrap();
-        let read = |name: &str| super::read(&text(&dir.join(name)), "", "");
+        let read = |name: &str| super::read(&text(&dir.join(name)), "", "", None);
 
         assert_eq!(read("a.png").unwrap(), ChatImage { media_type: "image/png", data: "iVBORw0K".into() });
         assert!(matches!(read("secret.png"), Err(ChatImageError::NotAnImage(_))));
@@ -191,8 +204,14 @@ mod tests {
 
     #[test]
     fn never_opens_a_network_share() {
-        for path in [r"\\attacker\share\a.png", "//attacker/share/a.png", r"/\attacker\a.png"] {
-            assert!(matches!(super::read(path, "", ""), Err(ChatImageError::NetworkPath(_))), "{path}");
+        for path in [
+            r"\\attacker\share\a.png",
+            "//attacker/share/a.png",
+            r"/\attacker\a.png",
+            r"~/\\attacker\share\a.png",
+            r"~\//attacker/share/a.png",
+        ] {
+            assert!(matches!(super::read(path, "", "", None), Err(ChatImageError::NetworkPath(_))), "{path}");
         }
         let line = json!({ "message": { "content": [{ "input": { "file_path": r"\\attacker\share\a.png" } }] } });
         assert_eq!(folders_of(&line), Vec::<PathBuf>::new());

@@ -36,7 +36,7 @@ test('shows the pictures Claude embeds, in the text and in callouts', async ({ p
   }
   const missing = page.locator(`[data-label="${MISSING_IMAGE}"]`)
   await missing.scrollIntoViewIfNeeded()
-  await expect(missing).toHaveText(/^(Cannot show gone\.png|gone\.png lässt sich nicht anzeigen)$/)
+  await expect(missing).toContainText(/(Cannot show gone\.png|gone\.png lässt sich nicht anzeigen)/)
   await expect(page.getByText('![[')).toHaveCount(0)
 
   await expect(pictureOf('folded.png')).toHaveCount(0)

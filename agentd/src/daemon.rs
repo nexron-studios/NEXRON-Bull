@@ -403,8 +403,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 self.answer_later(move || Event::FileDiff { id, answer: file_diff::file_diff(&cwd, &path) });
                 Ok(())
             }
-            Request::ChatImage { profile, session_id, cwd, path } => {
-                self.answer_later(move || match chat_image(profile, session_id.as_deref(), &cwd, &path) {
+            Request::ChatImage { profile, session_id, message_id, cwd, path } => {
+                self.answer_later(move || match chat_image(profile, session_id.as_deref(), message_id.as_deref(), &cwd, &path) {
                     Ok(image) => Event::ChatImage { id, media_type: image.media_type, data: image.data },
                     Err(err) => Event::Error { id, tab: None, message: err.to_string() },
                 });
@@ -991,13 +991,19 @@ fn rewind_points(profile: Option<PathBuf>, session_id: &str) -> Result<Vec<rewin
     }
 }
 
-fn chat_image(profile: Option<PathBuf>, session_id: Option<&str>, cwd: &str, path: &str) -> Result<chat_image::ChatImage, DaemonError> {
+fn chat_image(
+    profile: Option<PathBuf>,
+    session_id: Option<&str>,
+    message_id: Option<&str>,
+    cwd: &str,
+    path: &str,
+) -> Result<chat_image::ChatImage, DaemonError> {
     let transcript = match session_id {
         Some(session_id) => find_transcript(profile, session_id)?,
         None => None,
     };
     let transcript = transcript.map(std::fs::read).transpose()?.unwrap_or_default();
-    Ok(chat_image::read(path, cwd, &String::from_utf8_lossy(&transcript))?)
+    Ok(chat_image::read(path, cwd, &String::from_utf8_lossy(&transcript), message_id)?)
 }
 
 fn subagent_history(profile: Option<PathBuf>, session_id: &str) -> Result<Vec<subagents::SubagentTranscript>, DaemonError> {

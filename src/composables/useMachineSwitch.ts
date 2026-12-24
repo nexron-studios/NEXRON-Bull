@@ -63,6 +63,19 @@ const easingOf = (style: CSSStyleDeclaration, token: string) => {
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
 
+// Runs from the next frame on. WebKit counts from the last one drawn, and opening the machine's chat
+// in the same go can take longer than the whole fade: it would be over before it was ever seen.
+const animateFromNextFrame = (
+  element: Element,
+  keyframes: Keyframe[],
+  timing: KeyframeAnimationOptions
+) => {
+  const animation = element.animate(keyframes, timing)
+  animation.pause()
+  requestAnimationFrame(() => animation.play())
+  return animation
+}
+
 const whenFinished = (animations: Animation[], then: () => void) =>
   void Promise.allSettled(animations.map((animation) => animation.finished)).then(then)
 
@@ -121,7 +134,8 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
     const scrollArea = element.querySelector(SCROLLER_SELECTOR)
     if (scrollerShift && scrollArea)
       entrances.push(
-        scrollArea.animate(
+        animateFromNextFrame(
+          scrollArea,
           [{ transform: `translateY(${scrollerShift}px)` }, { transform: 'none' }],
           glide
         )
@@ -131,7 +145,8 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
       const from = old.parts.get(key)
       if (!from) {
         entrances.push(
-          part.element.animate(
+          animateFromNextFrame(
+            part.element,
             [
               { opacity: 0, transform: `translateX(${shift}px)` },
               { opacity: 1, transform: 'none' }
@@ -159,14 +174,15 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
       const y = isReduced ? 0 : start - part.top
       if (x || y)
         entrances.push(
-          part.element.animate(
+          animateFromNextFrame(
+            part.element,
             [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }],
             glide
           )
         )
       if (from.opacity < 1)
         entrances.push(
-          part.element.animate([{ opacity: from.opacity }, { opacity: 1 }], {
+          animateFromNextFrame(part.element, [{ opacity: from.opacity }, { opacity: 1 }], {
             duration: fadeMs,
             easing
           })
@@ -179,7 +195,7 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
         return []
       }
       // From wherever it is: it may still have been on its way in.
-      return part.animate([{ opacity: 0, transform: `translateX(${-shift}px)` }], {
+      return animateFromNextFrame(part, [{ opacity: 0, transform: `translateX(${-shift}px)` }], {
         duration: LEAVE_MS,
         easing,
         fill: 'forwards'

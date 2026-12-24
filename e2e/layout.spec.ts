@@ -133,12 +133,15 @@ test.describe('switching between machines with chats', () => {
       }
       let least = 1
       let hasSwitched = false
+      let isDone = false
+      // Until the switch is over, not for a fixed time: a busy machine clicks late.
       const start = performance.now()
-      while (performance.now() - start < 1500) {
+      while (!isDone && performance.now() - start < 10_000) {
         await new Promise(requestAnimationFrame)
         const headings = [...document.querySelectorAll('[data-switch-part="heading-needs"]')]
         // Both lists are there while one replaces the other.
         hasSwitched ||= headings.length > 1
+        isDone = hasSwitched && headings.length === 1
         least = Math.min(least, Math.max(0, ...headings.map(opacityOf)))
       }
       return { least, hasSwitched }
@@ -159,25 +162,26 @@ test.describe('switching between machines with chats', () => {
     await tab('empty-pc').click()
     await expect(headings).toHaveCount(0)
     await expect(page.locator('[data-switch-part="no-sessions"]')).toHaveCount(1)
+    // Held at their first frame from here on, whatever the machine running this test is busy with.
+    await page.evaluate(() => {
+      Animation.prototype.play = () => {}
+    })
     await tab('studio-pc').click()
-    // Held early in its fade, whatever the machine running this test is busy with.
     await headings.evaluate((heading) => {
-      for (const animation of heading.getAnimations()) {
-        animation.pause()
-        animation.currentTime = 90
-      }
+      for (const animation of heading.getAnimations()) animation.currentTime = 90
     })
     await tab('mac').click()
 
-    const starts = await headings.last().evaluate((heading) =>
-      heading.getAnimations().flatMap((animation) => {
-        animation.pause()
-        animation.currentTime = 0
-        return Number(getComputedStyle(heading).opacity)
-      })
-    )
-    expect(Math.min(...starts)).toBeLessThan(0.7)
-    await headings.last().evaluate((heading) => heading.getAnimations().forEach((a) => a.finish()))
+    await expect(headings).toHaveCount(2)
+    const start = await headings
+      .last()
+      .evaluate((heading) => Number(getComputedStyle(heading).opacity))
+    expect(start).toBeGreaterThan(0)
+    expect(start).toBeLessThan(0.7)
+    await page.evaluate(() => {
+      for (const part of document.querySelectorAll('[data-switch-part]'))
+        for (const animation of part.getAnimations()) animation.finish()
+    })
     await expect(headings).toHaveCount(1)
   })
 })

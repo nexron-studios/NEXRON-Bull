@@ -216,6 +216,7 @@ watch(
     <div
       v-if="isError && hasRows"
       role="status"
+      data-switch-part="offline"
       class="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-lg bg-muted py-1 pr-1 pl-2.5 text-meta text-muted-foreground"
     >
       <component :is="failureIcon" class="size-3.5 shrink-0" aria-hidden="true" />
@@ -235,10 +236,11 @@ watch(
          the sections' offset parent, which tells the stuck heading. -->
     <div
       ref="scroller"
+      data-switch-scroller
       class="relative flex min-h-0 flex-1 scroll-pt-10 flex-col overflow-y-auto px-2"
       :class="hasFab ? 'pb-20' : 'pb-3'"
     >
-      <SessionListSkeleton v-if="!hasRows && isPending" />
+      <SessionListSkeleton v-if="!hasRows && isPending" data-switch-part="skeleton" />
       <!-- The state that goes (the groups after the last chat closed, the empty state once one
            opens) fades out on top in half the time while the new one rises in; no out-in wait.
            The skeleton stays outside: it hands over at once. -->
@@ -250,6 +252,7 @@ watch(
       >
         <NchEmpty
           v-if="!hasRows && isError"
+          :data-switch-part="`failed-${machineLabel}`"
           :icon="failureIcon"
           :title="failureTitle"
           :hint="t('sidebar.offline_hint')"
@@ -265,6 +268,7 @@ watch(
          open chat on wider screens a second Clawd would only repeat the one in the chat. -->
         <div
           v-else-if="!hasRows && isPhone"
+          data-switch-part="no-sessions"
           class="flex flex-1 flex-col px-1 pt-2"
           :class="EMPTY_ENTER"
         >
@@ -283,6 +287,7 @@ watch(
         <!-- No sessions at all: one state for the whole list, not an empty line per group. -->
         <NchEmpty
           v-else-if="!hasRows"
+          data-switch-part="no-sessions"
           :icon="MessageSquareDashed"
           :title="t('sidebar.empty_title')"
           :hint="t('sidebar.empty_hint', { key: labelOf(NEW_SESSION_CHORD) })"
@@ -301,6 +306,7 @@ watch(
         </NchEmpty>
         <NchEmpty
           v-else-if="!groups.length"
+          data-switch-part="no-match"
           :icon="SearchX"
           :title="t('sidebar.no_match_title')"
           :hint="t('sidebar.no_match_hint', { query })"
@@ -321,6 +327,7 @@ watch(
             :data-section="entry.group"
           >
             <SessionGroupHeader
+              :data-switch-part="`heading-${entry.group}`"
               :group="entry.group"
               :count="entry.allRows.length"
               :unseen-count="unseenCounts.get(entry.group) ?? 0"
@@ -331,6 +338,7 @@ watch(
             />
             <NchSectionEmpty
               v-if="!entry.allRows.length && isAlwaysShownGroup(entry.group)"
+              :data-switch-part="`empty-${entry.group}`"
               :icon="EMPTY_ICON[entry.group]"
               :title="emptyTitleOf(entry.group)"
               :hint="emptyHintOf(entry.group)"
@@ -365,6 +373,7 @@ watch(
                 <li
                   v-for="(row, index) in entry.rows"
                   :key="row.key"
+                  :data-switch-part="`row-${row.key}`"
                   :class="{ 'motion-stagger': isEntering }"
                   :style="isEntering ? { '--stagger-index': entry.start + index } : undefined"
                 >
@@ -381,7 +390,11 @@ watch(
               </TransitionGroup>
             </VueDraggable>
           </section>
-          <p v-if="isAllShown" class="pt-4 text-center text-meta text-muted-foreground">
+          <p
+            v-if="isAllShown"
+            data-switch-part="all-shown"
+            class="pt-4 text-center text-meta text-muted-foreground"
+          >
             {{ t('sidebar.all_loaded', { n: totalRows }) }}
           </p>
         </div>

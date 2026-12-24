@@ -1,5 +1,6 @@
 import { test as base, type WebSocketRoute } from '@playwright/test'
 import { SOCKET_PATH, type BridgeMessage, type ClientMessage } from '../../bridge/src/protocol'
+import type { AgentdEvent } from '../../src/types/agentd.type'
 import { answerOf } from './agentdAnswers'
 
 /**
@@ -21,11 +22,26 @@ interface FakeBridge {
   isUp: boolean
 }
 
-export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>({
+/** The one open chat runs on the bridge's own machine; another one has none, or its own tab ids. */
+const onMachine = (answer: AgentdEvent, machine: string, hasChats: boolean): AgentdEvent =>
+  answer.type === 'tabs'
+    ? {
+        ...answer,
+        tabs: hasChats ? answer.tabs.map((tab) => ({ ...tab, tab: `${machine}-${tab.tab}` })) : []
+      }
+    : answer
+
+export const test = base.extend<{
+  machines: string[]
+  machinesWithChats: string[]
+  fakeBridge: FakeBridge
+}>({
   /** The bridge's other machines; all answer like its own but without a chat, `OFFLINE_MACHINE` is off */
   machines: [[], { option: true }],
+  /** Those of them with a running chat of their own */
+  machinesWithChats: [[], { option: true }],
   fakeBridge: [
-    async ({ page, machines }, use) => {
+    async ({ page, machines, machinesWithChats }, use) => {
       const now = Date.now()
       let current: WebSocketRoute | null = null
       let connection = 0
@@ -56,9 +72,12 @@ export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>(
           send({ type: 'sent', seq: message.seq, connection: mine })
           const request = JSON.parse(message.line)
           const answer = answerOf(request, request.id ?? null, now)
-          // The one open chat runs on the bridge's own machine; a tab id exists only once.
-          if (answer && 'tabs' in answer && message.machine) answer.tabs = []
-          if (answer) send({ type: 'event', line: JSON.stringify(answer) })
+          if (!answer) return
+          const { machine } = message
+          const sent = machine
+            ? onMachine(answer, machine, machinesWithChats.includes(machine))
+            : answer
+          send({ type: 'event', line: JSON.stringify(sent) })
         })
       })
       await use(bridge)

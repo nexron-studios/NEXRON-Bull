@@ -24,6 +24,7 @@ import { isDesktopApp } from '@/lib/platform'
 import SessionSearchField from '@/components/session/SessionSearchField.vue'
 import SettingsLink from '@/components/settings/SettingsLink.vue'
 import { useChatNavigation } from '@/composables/useChatNavigation'
+import { useMachineSwitch } from '@/composables/useMachineSwitch'
 import { useSessionList } from '@/composables/useSessionList'
 import { useSidebarMachine } from '@/composables/useSidebarMachine'
 import { useShortcutLabels } from '@/composables/useShortcutLabels'
@@ -69,7 +70,7 @@ const { rows, groups, now, isRanked, isPending, error, isFetching, refetch, reor
   useSessionList(machine, query)
 
 const direction = ref<TabDirection>('next')
-const hasSwitched = ref(false)
+const machineSwitch = useMachineSwitch(direction)
 
 const hasListFailed = computed(() => !!error.value || listErrors.value.has(machine.value))
 const isUnreachable = computed(
@@ -109,7 +110,6 @@ watch(
       previous,
       next
     )
-    hasSwitched.value = true
   },
   { flush: 'pre' }
 )
@@ -214,9 +214,8 @@ onMounted(() => {
             : { role: 'region', 'aria-labelledby': undefined, 'aria-label': machineLabel }
         "
       >
-        <!-- Another machine's list comes in from the side of its tab while the old one leaves the
-             other way (transitions.css). -->
-        <Transition :name="`machine-${direction}`">
+        <!-- Another machine's chats come in from the side of its tab; what both lists show stays. -->
+        <Transition :css="false" @enter="machineSwitch.onEnter" @leave="machineSwitch.onLeave">
           <SessionGroupList
             :key="machineKey"
             :groups
@@ -234,7 +233,6 @@ onMounted(() => {
             :waiting-elsewhere="waitingElsewhere"
             :is-wide
             :has-fab="isPhone"
-            :class="{ 'machine-switched': hasSwitched }"
             @open="open"
             @new="emit('new')"
             @reset-search="resetSearch"

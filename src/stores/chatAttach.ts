@@ -12,6 +12,7 @@ import { isDesktopApp } from '@/lib/platform'
 import { runningTabsOn } from '@/lib/runningTabs'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
+import { useShellRunsStore } from '@/stores/shellRuns'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
 import { newTab, type ChatTabState, type SavedTab } from '@/utils/chatTab'
 import { NO_LIVE_BLOCK } from '@/utils/liveStream'
@@ -144,6 +145,7 @@ export const useChatAttach = ({
     const draft = useDraftStore().drafts[id]
     return (
       useHeldPromptsStore().heldOf(id).length > 0 ||
+      useShellRunsStore().runsOf(id).length > 0 ||
       (!!draft &&
         (!!draft.text.trim() ||
           draft.images.length > 0 ||
@@ -152,9 +154,9 @@ export const useChatAttach = ({
     )
   }
 
-  /** A kept chat of another app nobody needs here: not the open one, and nothing typed is lost. */
-  const isLeftBehind = (id: string) =>
-    lastKnown.has(id) && isWatchedOnly(id) && id !== activeId.value && !hasUnsent(id)
+  /** An ended chat of another app nobody needs here: not the open one, nothing typed is lost. */
+  const isLeftBehind = ({ id, status }: Pick<ChatTabState, 'id' | 'status'>) =>
+    status === 'ended' && isWatchedOnly(id) && id !== activeId.value && !hasUnsent(id)
 
   const attachTo = async (machine: Machine) => {
     const running = await runningOn(machine)
@@ -166,9 +168,9 @@ export const useChatAttach = ({
       if (!running.includes(tab.id)) {
         // Claude is gone there; a tab that is starting again keeps its queued prompts.
         if (tab.status === 'ended') giveBack(tab.id)
-        if (!lastKnown.has(tab.id)) continue
         // Another app's chat that ended meanwhile goes.
-        if (isLeftBehind(tab.id)) drop(tab.id)
+        if (isLeftBehind(tab)) drop(tab.id)
+        else if (!lastKnown.has(tab.id)) continue
         else if (tab.messages.length) void refreshHistory(tab.id)
         else lastKnown.delete(tab.id)
         continue
@@ -232,7 +234,7 @@ export const useChatAttach = ({
   const attachAll = (others: Machine[]) => {
     // The bridge names every machine it reaches; asking it for one it no longer has only fails.
     const isGone = (machine: Machine) => !isDesktopApp() && !others.includes(machine)
-    for (const { id, machine } of tabs.value) if (isGone(machine) && isLeftBehind(id)) drop(id)
+    for (const tab of tabs.value) if (isGone(tab.machine) && isLeftBehind(tab)) drop(tab.id)
     const own = tabs.value.map((tab) => tab.machine).filter((machine) => !isGone(machine))
     for (const machine of new Set([...own, ...others]))
       attach(machine).catch((error: unknown) => {

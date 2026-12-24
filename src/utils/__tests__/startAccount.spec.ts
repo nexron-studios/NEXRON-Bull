@@ -114,4 +114,15 @@ describe('startProfileOf', () => {
     expect(startLabel(quotas)).toBe('office')
     expect(startLabel(quotas, { model: 'sonnet' })).toBe('gmail')
   })
+
+  it('should judge a login by the newest numbers of its profiles', () => {
+    const twin = { ...spare, email: office.email }
+    const quotas = [
+      quotaOf('gmail', 100, 20),
+      quotaOf('office', 40, 20, 'expired'),
+      { ...quotaOf('spare', 100, 20), email: office.email, fetched_ms: 2 }
+    ]
+    const context = { quotas, order: [], allowed: null, model: 'opus', now: NOW }
+    expect(startProfileOf(gmail, [gmail, office, twin], context)?.label).toBe('gmail')
+  })
 })

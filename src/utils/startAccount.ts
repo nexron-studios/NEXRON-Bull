@@ -50,8 +50,16 @@ export const startProfileOf = (
   offered: ProfileProps[],
   context: StartContext
 ): ProfileProps | null => {
+  const problemOf = (profile: ProfileProps) =>
+    context.quotas.find((quota) => quota.profile === profile.dir)?.problem
+  // Two profiles on one login share its quota, but only one of them may have fresh numbers.
   const quotaOf = (profile: ProfileProps) =>
-    context.quotas.find((quota) => quota.profile === profile.dir)
+    context.quotas
+      .filter(
+        ({ profile: dir, email }) =>
+          dir === profile.dir || (email !== null && email === profile.email)
+      )
+      .sort((a, b) => b.fetched_ms - a.fetched_ms)[0]
   const preferredQuota = preferred && quotaOf(preferred)
   if (!preferredQuota || !isEmpty(preferredQuota, context)) return preferred
 
@@ -61,10 +69,8 @@ export const startProfileOf = (
     const isSameLogin = profile.email !== null && profile.email === preferred.email
     const isAllowed = context.allowed?.includes(profile.label) ?? true
     if (!quota?.windows.length || isSameLogin || !isAllowed) return false
-    const isLoggedOut = quota.problem === 'no_login' || quota.problem === 'logged_out'
-    return !isLoggedOut && !isEmpty(quota, context)
+    const problem = problemOf(profile)
+    return problem !== 'no_login' && problem !== 'logged_out' && !isEmpty(quota, context)
   })
-  return (
-    withRoom.find((profile) => quotaOf(profile)?.problem !== 'expired') ?? withRoom[0] ?? preferred
-  )
+  return withRoom.find((profile) => problemOf(profile) !== 'expired') ?? withRoom[0] ?? preferred
 }

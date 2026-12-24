@@ -229,12 +229,12 @@ describe('allowedLabelsOf', () => {
     expect(allowedLabelsOf(rules, 'C:\\me')).toBeNull()
   })
 
-  it('should apply the rule of the repository to its subfolders and worktrees', () => {
+  it('should apply the rule of a repository to its worktrees, not to the folders below it', () => {
     const rules = [
       { folder: 'app', accounts: ['gmail'] },
       { folder: 'app-web', accounts: ['office'] }
     ]
-    expect(allowedLabelsOf(rules, '/dev/projects/app/src')).toEqual(['gmail'])
+    expect(allowedLabelsOf(rules, '/app/dev/other')).toBeNull()
     expect(allowedLabelsOf(rules, 'C:\\dev\\worktrees\\app-web-login')).toEqual(['office'])
     expect(allowedLabelsOf(rules, '/dev/projects/app-login')).toBeNull()
   })

@@ -104,24 +104,22 @@ const WORKTREE_FOLDER_NAMES = ['worktrees', '.worktrees']
 const folderKeyOf = (folder: string): string => folder.trim().toLowerCase()
 
 /**
- * The account labels the rule for a working folder allows; `null` when none names it. agentd asks
- * git for the repository; here the path has to tell: the innermost folder with a rule counts, and
- * a worktree (`worktrees/<repo>-<topic>`) belongs to the repository its name starts with.
+ * The account labels the rule for a working folder allows; `null` when none names it. A worktree
+ * (`worktrees/<repo>-<topic>`) belongs to the repository its name starts with.
+ * shortcut: agentd asks git for the repository, this only reads the folder's own name, so a
+ * subfolder of a repository finds no rule; ask agentd once chats start in subfolders.
  */
 export const allowedLabelsOf = (rules: FolderRuleProps[], cwd: string): string[] | null => {
   const parts = cwd.trim().toLowerCase().split(/[\\/]/).filter(Boolean)
-  const matches = (rule: FolderRuleProps, index: number): boolean => {
+  const name = parts.at(-1) ?? ''
+  const isWorktree = WORKTREE_FOLDER_NAMES.includes(parts.at(-2) ?? '')
+  const matches = rules.filter((rule) => {
     const key = folderKeyOf(rule.folder)
-    const isInWorktrees = WORKTREE_FOLDER_NAMES.includes(parts[index - 1] ?? '')
-    return parts[index] === key || (isInWorktrees && !!parts[index]?.startsWith(`${key}-`))
-  }
-  // The longest name first: `app-web-x` is a worktree of `app-web`, not of `app`.
-  const byLength = [...rules].sort((a, b) => b.folder.length - a.folder.length)
-  for (let index = parts.length - 1; index >= 0; index--) {
-    const rule = byLength.find((candidate) => matches(candidate, index))
-    if (rule) return rule.accounts
-  }
-  return null
+    return name === key || (isWorktree && name.startsWith(`${key}-`))
+  })
+  // The longest name wins: `app-web-x` is a worktree of `app-web`, not of `app`.
+  matches.sort((a, b) => b.folder.length - a.folder.length)
+  return matches[0]?.accounts ?? null
 }
 
 export const ruleProblemList = ['empty', 'no_account', 'taken'] as const

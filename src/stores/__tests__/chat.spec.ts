@@ -1050,6 +1050,18 @@ describe('useChatStore: in a browser through the bridge', () => {
     await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
   })
 
+  it('should drop watched tabs that ended while their machine was away, but not the open one', async () => {
+    let tabs = [running, { ...running, tab: 't10', session_id: 's10' }]
+    const chat = watchingWindow(() => tabs)
+    await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9', 't10']))
+    chat.activeId = 't9'
+    tabs = []
+
+    emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
+
+    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+  })
+
   it('should drop the watched tabs of a machine taken off the list and leave Claude alone', async () => {
     const chat = watchingWindow(() => [running])
     await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))

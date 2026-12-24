@@ -9,7 +9,7 @@ import i18n from '@/i18n'
 import { handleError } from '@/lib/error'
 import type { LastKnownChat } from '@/lib/lastKnown'
 import { isDesktopApp } from '@/lib/platform'
-import { adoptsOn, runningTabsOn } from '@/lib/runningTabs'
+import { runningTabsOn } from '@/lib/runningTabs'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
@@ -65,7 +65,7 @@ export const isDisconnected = (tab: Pick<ChatTabState, 'status' | 'notice' | 'ma
 
 /**
  * Attaching to the tabs whose Claude runs on a machine: on start, after a lost connection, and
- * also to the tabs other apps started there (see `adoptsOn`). Claude outlives the app on every
+ * also to the tabs other apps started there. Claude outlives the app on every
  * machine, so a tab here is only a view onto it.
  */
 export const useChatAttach = ({
@@ -100,7 +100,7 @@ export const useChatAttach = ({
   }
 
   /**
-   * The tabs whose Claude still runs on the machine; where this app adopts, it opens new ones and
+   * The tabs whose Claude still runs on the machine; it opens the ones another app started and
    * drops the ones another app removed while this one was away.
    */
   const runningOn = async (machine: Machine): Promise<string[]> => {
@@ -221,18 +221,29 @@ export const useChatAttach = ({
     links.set(machine, { state: 'waiting', delay: Math.min(wait * 2, RECONNECT_MAX_MS), timer })
   }
 
+  const attachOrRetry = (machine: Machine) => {
+    attach(machine).catch((error: unknown) => {
+      // A machine that is not reachable yet is tried again until its tabs can attach.
+      if (error instanceof AgentdDisconnectedError) scheduleReconnect(machine)
+      else handleError(error)
+    })
+  }
+
+  /**
+   * Attaches to a machine that just answered, unless that is done or under way: the chats other
+   * apps run there show up here too, also after it was off or was added while the app is open.
+   */
+  const follow = (machine: Machine) => {
+    if (!links.has(machine)) attachOrRetry(machine)
+  }
+
   /** Attaches every machine with tabs here, and `others` besides (see the transport's `onReady`). */
   const attachAll = (others: Machine[]) => {
     // The bridge names every machine it reaches; asking it for one it no longer has only fails.
     const isGone = (machine: Machine) => !isDesktopApp() && !others.includes(machine)
     for (const { id, machine } of tabs.value) if (isGone(machine) && isLeftBehind(id)) drop(id)
     const own = tabs.value.map((tab) => tab.machine).filter((machine) => !isGone(machine))
-    for (const machine of new Set([...own, ...others]))
-      attach(machine).catch((error: unknown) => {
-        // A machine that is not reachable yet is tried again until its tabs can attach.
-        if (error instanceof AgentdDisconnectedError) scheduleReconnect(machine)
-        else handleError(error)
-      })
+    for (const machine of new Set([...own, ...others])) attachOrRetry(machine)
   }
 
   /** Claude keeps running on that machine; the app attaches again once it reaches it. */
@@ -274,7 +285,7 @@ export const useChatAttach = ({
    */
   const adoptStarted = async () => {
     const attached = [...links].flatMap(([machine, link]) =>
-      link.state === 'attached' && adoptsOn(machine) ? [machine] : []
+      link.state === 'attached' ? [machine] : []
     )
     const results = await Promise.allSettled(attached.map(adoptStartedOn))
     for (const result of results) {
@@ -301,6 +312,7 @@ export const useChatAttach = ({
     restoreLastKnown,
     attach,
     attachAll,
+    follow,
     markDisconnected,
     adoptStarted,
     isWatchedOnly,

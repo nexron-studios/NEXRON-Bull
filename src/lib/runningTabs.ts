@@ -1,4 +1,3 @@
-import { isDesktopApp } from '@/lib/platform'
 import { agentdService, type Machine } from '@/api/services/agentd.service'
 import { adoptedTabsOf } from '@/utils/adoptedTabs'
 import type { SavedTab } from '@/utils/chatTab'
@@ -13,13 +12,6 @@ export interface RunningTabs {
   closed: string[]
 }
 
-/**
- * Where this app opens the tabs another app or device started. A browser opens them everywhere; the
- * app window on its own machine, so a second window or a fresh install shows every chat running
- * there. Other machines it leaves to the tabs it opened there itself.
- */
-export const adoptsOn = (machine: Machine): boolean => !isDesktopApp() || machine === null
-
 /** The tabs still running on a machine, without adopting any. */
 const runningOnly = async (machine: Machine): Promise<RunningTabs> => {
   const { tabs } = await agentdService.ask<'running'>({ op: 'running' }, machine)
@@ -27,9 +19,9 @@ const runningOnly = async (machine: Machine): Promise<RunningTabs> => {
 }
 
 /**
- * The tabs still running on a machine, the ones some app removed there, and where this app adopts,
- * the ones it has none for yet: it learns of those only here (`tabs`, which an older agentd
- * elsewhere does not know).
+ * The tabs still running on a machine, the ones some app removed there, and the ones another app or
+ * device started that this one has none for yet: it learns of those only here (`tabs`, which an
+ * older agentd elsewhere does not know).
  */
 export const runningTabsOn = async (
   machine: Machine,
@@ -39,7 +31,7 @@ export const runningTabsOn = async (
     const { tabs: infos, closed = [] } = await agentdService.ask<'tabs'>({ op: 'tabs' }, machine)
     return {
       running: infos.map((info) => info.tab),
-      adopted: adoptsOn(machine) ? adoptedTabsOf(infos, knownIds, machine) : [],
+      adopted: adoptedTabsOf(infos, knownIds, machine),
       closed
     }
   } catch (error) {

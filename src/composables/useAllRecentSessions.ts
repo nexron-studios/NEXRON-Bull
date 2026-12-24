@@ -15,6 +15,7 @@ const RECENT_STALE_TIME_MS = 15 * 1000
 export const useAllRecentSessions = () => {
   const {
     answers,
+    answeredAt,
     errors,
     isPending,
     isError,
@@ -39,6 +40,7 @@ export const useAllRecentSessions = () => {
 
   return {
     perMachine,
+    answeredAt,
     errors,
     isPending,
     isError,

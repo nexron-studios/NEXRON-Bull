@@ -1185,6 +1185,7 @@ export const useChatStore = defineStore(
       queueSend,
       stopAndWait,
       reattach,
+      follow: attach.follow,
       clearChat,
       setMuted,
       setContextWindow,

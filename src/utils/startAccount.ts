@@ -29,11 +29,10 @@ const stopsModel = ({ key }: QuotaWindow, model: string): boolean => {
       return model.includes('opus')
     case 'seven_day_sonnet':
       return model.includes('sonnet')
-    default: {
-      // A window newer than Bull says nothing about this chat.
-      const unhandled: never = key
-      return unhandled
-    }
+    default:
+      // A window from an agentd newer than this app says nothing about this chat.
+      key satisfies never
+      return false
   }
 }
 

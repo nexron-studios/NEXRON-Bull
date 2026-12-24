@@ -82,13 +82,7 @@ const {
   skippedDefault,
   isSettled: isAccountSettled,
   reset
-} = useStartAccount(
-  machine,
-  () => profiles.data.value ?? [],
-  cwd,
-  model,
-  open
-)
+} = useStartAccount(machine, () => profiles.data.value ?? [], cwd, model, open)
 const isRecentUnreachable = computed(() => isUnreachableError(recent.error.value))
 const { canHaveWorktree, isWorktreeWanted, isWorktreePlanned, isSettled } = useWorktreeOffer(
   cwd,

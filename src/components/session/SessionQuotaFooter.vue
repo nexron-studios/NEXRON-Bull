@@ -128,15 +128,11 @@ const rows = computed(() =>
                     <span
                       v-else
                       class="h-1.5 min-w-4 flex-1 rounded-full"
-                      :class="
-                        meter.isUnlimited
-                          ? 'bg-linear-to-r/oklch from-brand to-plan-ultra'
-                          : 'bg-muted'
-                      "
+                      :class="meter.isUnlimited ? 'bg-brand/40' : 'bg-muted'"
                       aria-hidden="true"
                     />
                     <span v-if="meter.isUnlimited" class="flex w-8 shrink-0 justify-end">
-                      <InfinityIcon class="size-4 text-plan-ultra" aria-hidden="true" />
+                      <InfinityIcon class="size-4 text-muted-foreground" aria-hidden="true" />
                     </span>
                     <span
                       v-else

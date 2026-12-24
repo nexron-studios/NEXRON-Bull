@@ -76,10 +76,17 @@ const hasOtherMachines = useHasOtherMachines()
 const machine = computed(() => (machineChoice.value === THIS_MACHINE ? null : machineChoice.value))
 const profiles = useProfiles(machine)
 const recent = useRecentSessions(machine)
-const { offeredProfiles, profileDir, skippedDefault, reset } = useStartAccount(
+const {
+  offeredProfiles,
+  profileDir,
+  skippedDefault,
+  isSettled: isAccountSettled,
+  reset
+} = useStartAccount(
   machine,
   () => profiles.data.value ?? [],
   cwd,
+  model,
   open
 )
 const isRecentUnreachable = computed(() => isUnreachableError(recent.error.value))
@@ -91,7 +98,9 @@ const { canHaveWorktree, isWorktreeWanted, isWorktreePlanned, isSettled } = useW
 const folders = computed(() => [
   ...new Set((recent.data.value ?? []).map((session) => session.cwd))
 ])
-const canStart = computed(() => !!profileDir.value && !!cwd.value.trim() && isSettled.value)
+const canStart = computed(
+  () => !!profileDir.value && !!cwd.value.trim() && isSettled.value && isAccountSettled.value
+)
 // "Wie im Profil" said nothing to the user: the default option names what will actually run.
 // Only once an account is picked: `null` would ask for the default profile instead.
 const defaults = useAccountDefaultLabels(

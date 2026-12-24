@@ -106,4 +106,26 @@ describe('ChatNewDialog', () => {
     expect(wrapper.get('#account').text()).toContain('gmail@example.com')
     expect(wrapper.text()).not.toContain('is empty right now')
   })
+
+  it('should hold a quick start until the quota answered, but not for long', async () => {
+    vi.useFakeTimers()
+    ask.mockImplementation((request: { op: string }) => {
+      if (request.op === 'quota') return new Promise(() => {})
+      if (request.op === 'branch') return Promise.resolve({ branch: null })
+      if (request.op === 'recent')
+        return Promise.resolve({ sessions: [{ session_id: 's1', cwd: '/dev/app' }] })
+      return Promise.resolve({
+        profiles: ['gmail', 'office'].map((label) => ({ dir: label, label, email: label }))
+      })
+    })
+    const wrapper = mountDialog()
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.get('[type="submit"]').attributes('disabled')).toBeDefined()
+
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(wrapper.get('[type="submit"]').attributes('disabled')).toBeUndefined()
+    vi.useRealTimers()
+  })
 })

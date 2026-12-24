@@ -98,17 +98,30 @@ export const ruleFallbackOf = (accountCount: number, mode: LimitMode): RuleFallb
   }
 }
 
+const WORKTREE_FOLDER_NAMES = ['worktrees', '.worktrees']
+
 /** agentd compares folder names case-insensitively, so `Kramlos` and `kramlos` are one rule. */
 const folderKeyOf = (folder: string): string => folder.trim().toLowerCase()
 
 /**
- * The account labels a folder's rule allows; `null` when no rule names the folder.
- * shortcut: matches the folder's own name, agentd also maps a worktree or subfolder to its
- * repository; ask agentd for the project once rules matter for those here.
+ * The account labels the rule for a working folder allows; `null` when none names it. agentd asks
+ * git for the repository; here the path has to tell: the innermost folder with a rule counts, and
+ * a worktree (`worktrees/<repo>-<topic>`) belongs to the repository its name starts with.
  */
 export const allowedLabelsOf = (rules: FolderRuleProps[], cwd: string): string[] | null => {
-  const key = folderKeyOf(folderNameOf(cwd.trim()))
-  return rules.find((rule) => folderKeyOf(rule.folder) === key)?.accounts ?? null
+  const parts = cwd.trim().toLowerCase().split(/[\\/]/).filter(Boolean)
+  const matches = (rule: FolderRuleProps, index: number): boolean => {
+    const key = folderKeyOf(rule.folder)
+    const isInWorktrees = WORKTREE_FOLDER_NAMES.includes(parts[index - 1] ?? '')
+    return parts[index] === key || (isInWorktrees && !!parts[index]?.startsWith(`${key}-`))
+  }
+  // The longest name first: `app-web-x` is a worktree of `app-web`, not of `app`.
+  const byLength = [...rules].sort((a, b) => b.folder.length - a.folder.length)
+  for (let index = parts.length - 1; index >= 0; index--) {
+    const rule = byLength.find((candidate) => matches(candidate, index))
+    if (rule) return rule.accounts
+  }
+  return null
 }
 
 export const ruleProblemList = ['empty', 'no_account', 'taken'] as const
@@ -149,7 +162,6 @@ export const withRule = (
 export const withoutRule = (rules: FolderRuleProps[], folder: string): FolderRuleProps[] =>
   rules.filter((rule) => rule.folder !== folder)
 
-const WORKTREE_FOLDER_NAMES = ['worktrees', '.worktrees']
 const SCRATCH_FOLDER_NAMES = ['temp', 'tmp']
 /** A folder a tool generated per job; nobody names a project like that. */
 const GENERATED_NAME_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

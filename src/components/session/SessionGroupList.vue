@@ -236,6 +236,7 @@ watch(
          the sections' offset parent, which tells the stuck heading. -->
     <div
       ref="scroller"
+      data-switch-scroller
       class="relative flex min-h-0 flex-1 scroll-pt-10 flex-col overflow-y-auto px-2"
       :class="hasFab ? 'pb-20' : 'pb-3'"
     >

@@ -83,7 +83,7 @@ test.describe('with five machines', () => {
 })
 
 test.describe('switching between machines with chats', () => {
-  test.use({ machines: ['studio-pc'], hasRemoteChats: true })
+  test.use({ machines: ['empty-pc', 'studio-pc', 'mac'], machinesWithChats: ['studio-pc', 'mac'] })
 
   test('the headings both lists show never blink', async ({ page }, { project }) => {
     await page.goto('/')
@@ -120,6 +120,37 @@ test.describe('switching between machines with chats', () => {
     expect(await lowest).toEqual({ least: 1, hasSwitched: true })
     await expect(row).toHaveCount(1)
     await expect(page.locator('[data-switch-part="heading-needs"]')).toHaveCount(1)
+  })
+
+  test('a second tap carries on the fade of the first', async ({ page }, { project }) => {
+    await page.goto('/')
+    if (project.name === 'tablet')
+      await page.getByRole('button', { name: /Open sidebar|Seitenleiste öffnen/ }).click()
+    const tab = (name: string) => page.getByRole('tab', { name }).filter({ visible: true })
+    const headings = page.locator('[data-switch-part="heading-needs"]')
+    await tab('empty-pc').click()
+    await expect(headings).toHaveCount(0)
+    await expect(page.locator('[data-switch-part="no-sessions"]')).toHaveCount(1)
+    await tab('studio-pc').click()
+    // Held early in its fade, whatever the machine running this test is busy with.
+    await headings.evaluate((heading) => {
+      for (const animation of heading.getAnimations()) {
+        animation.pause()
+        animation.currentTime = 90
+      }
+    })
+    await tab('mac').click()
+
+    const starts = await headings.last().evaluate((heading) =>
+      heading.getAnimations().flatMap((animation) => {
+        animation.pause()
+        animation.currentTime = 0
+        return Number(getComputedStyle(heading).opacity)
+      })
+    )
+    expect(Math.min(...starts)).toBeLessThan(0.7)
+    await headings.last().evaluate((heading) => heading.getAnimations().forEach((a) => a.finish()))
+    await expect(headings).toHaveCount(1)
   })
 })
 

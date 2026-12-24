@@ -4,6 +4,8 @@ import { cssDurationMsOf, type TabDirection } from '@/utils/motion'
 
 /** Every part of the list carries it; a part with the same key in both lists is the same thing. */
 const PART_ATTRIBUTE = 'data-switch-part'
+/** The scroll area the parts sit in; it clips whatever glides out of it. */
+const SCROLLER_SELECTOR = '[data-switch-scroller]'
 
 const SHIFT_PX = 8
 const LEAVE_MS = 100
@@ -16,13 +18,18 @@ const FADE_MS_FALLBACK = 150
 const GLIDE_MS_FALLBACK = 280
 const EASING_FALLBACK = 'cubic-bezier(0.2, 0, 0, 1)'
 
+/** A part and how it is drawn right now, also half-way through an earlier switch. */
 interface Part {
   element: HTMLElement
   top: number
+  left: number
+  height: number
+  opacity: number
 }
 
 interface LeavingList {
   parts: Map<string, Part>
+  scrollerTop: number
   done: () => void
 }
 
@@ -35,12 +42,26 @@ const visiblePartsOf = (list: HTMLElement): Map<string, Part> => {
   const area = list.getBoundingClientRect()
   return new Map(
     partsIn(list).flatMap((element) => {
-      const { top, bottom } = element.getBoundingClientRect()
+      const { top, bottom, left, height } = element.getBoundingClientRect()
       if (bottom <= area.top || top >= area.bottom) return []
-      return [[element.getAttribute(PART_ATTRIBUTE) ?? '', { element, top }] as const]
+      const opacity = Number(getComputedStyle(element).opacity)
+      const part: Part = { element, top, left, height, opacity }
+      return [[element.getAttribute(PART_ATTRIBUTE) ?? '', part] as const]
     })
   )
 }
+
+const scrollerRectOf = (list: HTMLElement) =>
+  (list.querySelector(SCROLLER_SELECTOR) ?? list).getBoundingClientRect()
+
+// `animate()` throws on a curve the engine cannot read (`linear()` before Safari 17.2), and the
+// old list would then never be removed.
+const easingOf = (style: CSSStyleDeclaration, token: string) => {
+  const easing = style.getPropertyValue(token).trim()
+  return CSS.supports('transition-timing-function', easing) ? easing : EASING_FALLBACK
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
 
 const whenFinished = (animations: Animation[], then: () => void) =>
   void Promise.allSettled(animations.map((animation) => animation.finished)).then(then)
@@ -60,7 +81,11 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
   // it is known what they share. That is still before the next paint.
   const onLeave = (element: Element, done: () => void) => {
     if (!(element instanceof HTMLElement)) return done()
-    leaving = { parts: visiblePartsOf(element), done }
+    leaving = {
+      parts: visiblePartsOf(element),
+      scrollerTop: scrollerRectOf(element).top,
+      done
+    }
     Object.assign(element.style, { position: 'absolute', inset: '0', pointerEvents: 'none' })
   }
 
@@ -71,12 +96,12 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
     const isReduced = motion.value === 'reduce'
     const shift = isReduced ? 0 : toValue(direction) === 'next' ? SHIFT_PX : -SHIFT_PX
     const style = getComputedStyle(element)
-    const easing = style.getPropertyValue('--ease-out-soft').trim() || EASING_FALLBACK
+    const easing = easingOf(style, '--ease-out-soft')
     const fadeMs = cssDurationMsOf(style.getPropertyValue('--duration-fade')) ?? FADE_MS_FALLBACK
     const glide = {
       duration:
         cssDurationMsOf(style.getPropertyValue('--duration-spring-smooth')) ?? GLIDE_MS_FALLBACK,
-      easing: style.getPropertyValue('--ease-spring-smooth').trim() || EASING_FALLBACK
+      easing: easingOf(style, '--ease-spring-smooth')
     }
 
     // The entrance a part plays on a first load would fade it a second time. For good: taken back
@@ -89,6 +114,18 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
       return isReduced ? 0 : Math.min(index, STAGGER_CAP) * STAGGER_MS
     }
     const entrances: Animation[] = []
+    // A notice above the list pushes the scroll area down. It glides there as a whole: headings
+    // that start above it would be clipped away.
+    const scroller = scrollerRectOf(element)
+    const scrollerShift = isReduced ? 0 : Math.min(0, old.scrollerTop - scroller.top)
+    const scrollArea = element.querySelector(SCROLLER_SELECTOR)
+    if (scrollerShift && scrollArea)
+      entrances.push(
+        scrollArea.animate(
+          [{ transform: `translateY(${scrollerShift}px)` }, { transform: 'none' }],
+          glide
+        )
+      )
     let index = 0
     for (const [key, part] of incoming) {
       const from = old.parts.get(key)
@@ -109,13 +146,27 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
         )
         continue
       }
-      const distance = from.top - part.top
-      if (distance && !isReduced)
+      // Inside the scroll area, or the glide itself would make it scroll and flash its bar.
+      const start = clamp(
+        from.top - scrollerShift,
+        Math.min(scroller.top, part.top),
+        Math.max(scroller.bottom - part.height, part.top)
+      )
+      const x = isReduced ? 0 : from.left - part.left
+      const y = isReduced ? 0 : start - part.top
+      if (x || y)
         entrances.push(
           part.element.animate(
-            [{ transform: `translateY(${distance}px)` }, { transform: 'none' }],
+            [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }],
             glide
           )
+        )
+      if (from.opacity < 1)
+        entrances.push(
+          part.element.animate([{ opacity: from.opacity }, { opacity: 1 }], {
+            duration: fadeMs,
+            easing
+          })
         )
     }
 

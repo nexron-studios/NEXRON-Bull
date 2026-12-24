@@ -30,15 +30,15 @@ const onMachine = (answer: AgentdEvent, machine: string): AgentdEvent =>
 
 export const test = base.extend<{
   machines: string[]
-  hasRemoteChats: boolean
+  machinesWithChats: string[]
   fakeBridge: FakeBridge
 }>({
   /** The bridge's other machines; all answer like its own, `OFFLINE_MACHINE` is off */
   machines: [[], { option: true }],
-  /** Each of them has a running chat of its own */
-  hasRemoteChats: [false, { option: true }],
+  /** Those of them with a running chat of their own */
+  machinesWithChats: [[], { option: true }],
   fakeBridge: [
-    async ({ page, machines, hasRemoteChats }, use) => {
+    async ({ page, machines, machinesWithChats }, use) => {
       const now = Date.now()
       let current: WebSocketRoute | null = null
       let connection = 0
@@ -71,7 +71,9 @@ export const test = base.extend<{
           const answer = answerOf(request, request.id ?? null, now)
           if (!answer) return
           const sent =
-            hasRemoteChats && message.machine ? onMachine(answer, message.machine) : answer
+            message.machine && machinesWithChats.includes(message.machine)
+              ? onMachine(answer, message.machine)
+              : answer
           send({ type: 'event', line: JSON.stringify(sent) })
         })
       })

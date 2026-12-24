@@ -12,6 +12,7 @@ import { isDesktopApp } from '@/lib/platform'
 import { runningTabsOn } from '@/lib/runningTabs'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
+import { useShellRunsStore } from '@/stores/shellRuns'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
 import { newTab, type ChatTabState, type SavedTab } from '@/utils/chatTab'
 import { NO_LIVE_BLOCK } from '@/utils/liveStream'
@@ -144,6 +145,7 @@ export const useChatAttach = ({
     const draft = useDraftStore().drafts[id]
     return (
       useHeldPromptsStore().heldOf(id).length > 0 ||
+      useShellRunsStore().runsOf(id).length > 0 ||
       (!!draft &&
         (!!draft.text.trim() ||
           draft.images.length > 0 ||

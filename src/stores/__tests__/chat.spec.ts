@@ -9,6 +9,7 @@ import { AgentdDisconnectedError } from '@/api/services/agentd.service'
 import { bridgeService } from '@/api/services/bridge.service'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
+import { useShellRunsStore } from '@/stores/shellRuns'
 import { newTab } from '@/utils/chatTab'
 import { useChatStore } from '../chat'
 
@@ -1110,16 +1111,18 @@ describe('useChatStore: in a browser through the bridge', () => {
     expect([chat.isOnlyWatched('t9'), placesOf(chat)]).toEqual([false, [['t9', 'main-pc']]])
   })
 
-  it('should drop watched tabs that ended while their machine was away, but not the open one', async () => {
-    let tabs = [running, { ...running, tab: 't10', session_id: 's10' }]
+  it('should drop watched tabs that ended while their machine was away, unless still needed', async () => {
+    let tabs = ['t9', 't10', 't11'].map((tab) => ({ ...running, tab, session_id: `s-${tab}` }))
     const chat = watchingWindow(() => tabs)
-    await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9', 't10']))
+    await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9', 't10', 't11']))
     chat.activeId = 't9'
+    // A `!` command whose output has not gone to Claude yet.
+    void useShellRunsStore().start(chat.tabs[2], 'npm test')
     tabs = []
 
     emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
 
-    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+    await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9', 't11']))
   })
 
   it('should drop the watched tabs of a machine taken off the list and leave Claude alone', async () => {

@@ -146,12 +146,15 @@ export const useMachineSwitch = (direction: MaybeRefOrGetter<TabDirection>) => {
         )
         continue
       }
-      // Inside the scroll area, or the glide itself would make it scroll and flash its bar.
-      const start = clamp(
-        from.top - scrollerShift,
-        Math.min(scroller.top, part.top),
-        Math.max(scroller.bottom - part.height, part.top)
-      )
+      // Inside the scroll area, or the glide itself would make it scroll and flash its bar. The
+      // notice above it neither moves with it nor is clipped by it.
+      const start = scrollArea?.contains(part.element)
+        ? clamp(
+            from.top - scrollerShift,
+            Math.min(scroller.top, part.top),
+            Math.max(scroller.bottom - part.height, part.top)
+          )
+        : from.top
       const x = isReduced ? 0 : from.left - part.left
       const y = isReduced ? 0 : start - part.top
       if (x || y)

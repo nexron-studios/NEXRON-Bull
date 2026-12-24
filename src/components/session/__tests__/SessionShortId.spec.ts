@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import SessionChatName from '../SessionChatName.vue'
+import SessionShortId from '../SessionShortId.vue'
 import i18n from '@/i18n'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
@@ -24,29 +24,29 @@ const mountInRow = () => {
     setup: () => () =>
       h(TooltipProvider, () =>
         h('button', { type: 'button', onClick: onOpen }, [
-          h(SessionChatName, { cwd: 'C:\\work\\nexron-chat', sessionId: SESSION_ID })
+          h(SessionShortId, { sessionId: SESSION_ID })
         ])
       )
   })
   return { wrapper: mount(Row, { global: { plugins: [i18n] } }), onOpen }
 }
 
-describe('SessionChatName', () => {
+describe('SessionShortId', () => {
   afterEach(() => {
     i18n.global.locale.value = START_LOCALE
   })
 
-  it('should show the folder with the first four characters of the ID', () => {
+  it('should show only the first four characters of the ID', () => {
     const { wrapper } = mountInRow()
 
-    expect(wrapper.text()).toBe('nexron-chat-1a87')
+    expect(wrapper.text()).toBe('1a87')
   })
 
   it('should copy the full session ID on a click without opening the row', async () => {
     i18n.global.locale.value = 'de'
     const { wrapper, onOpen } = mountInRow()
 
-    await wrapper.find('button > span').trigger('click')
+    await wrapper.find('[data-copy-id]').trigger('click')
 
     await vi.waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Kopiert', { id: 'copied' }))
     expect(writeText).toHaveBeenCalledWith(SESSION_ID)

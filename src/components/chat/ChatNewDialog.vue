@@ -43,8 +43,8 @@ import {
 } from '@/composables/useAgentdCatalog'
 import { useMachineNames } from '@/composables/useMachineNames'
 import { useAccountDefaultLabels } from '@/composables/useAccountDefaultLabels'
+import { useStartAccount } from '@/composables/useStartAccount'
 import { useWorktreeOffer } from '@/composables/useWorktreeOffer'
-import { useAccountSettingsStore } from '@/stores/accountSettings'
 import { useChatStore } from '@/stores/chat'
 import { useClaudeModelsStore } from '@/stores/claudeModels'
 import type { SessionSummaryProps } from '@/types/agentd.type'
@@ -61,7 +61,6 @@ const THIS_MACHINE = 'this'
 const open = defineModel<boolean>('open', { required: true })
 
 const machineChoice = ref<string>(THIS_MACHINE)
-const profileDir = ref<string>('')
 const cwd = ref('')
 const model = ref<string>(NEW_CHAT_DEFAULTS.model)
 const mode = ref<PermissionMode | typeof ACCOUNT_DEFAULT>(NEW_CHAT_DEFAULTS.permissionMode)
@@ -71,23 +70,24 @@ const { nameOf } = useMachineNames()
 const chat = useChatStore()
 // No Claude runs yet: the list the last one sent, older versions in their own group.
 const claudeModels = useClaudeModelsStore()
-const accountSettings = useAccountSettingsStore()
 const machines = useMachines()
 // With this computer alone there is nothing to pick, so the row goes away.
 const hasOtherMachines = useHasOtherMachines()
 const machine = computed(() => (machineChoice.value === THIS_MACHINE ? null : machineChoice.value))
 const profiles = useProfiles(machine)
 const recent = useRecentSessions(machine)
+const { offeredProfiles, profileDir, skippedDefault, reset } = useStartAccount(
+  machine,
+  () => profiles.data.value ?? [],
+  cwd,
+  open
+)
 const isRecentUnreachable = computed(() => isUnreachableError(recent.error.value))
 const { canHaveWorktree, isWorktreeWanted, isWorktreePlanned, isSettled } = useWorktreeOffer(
   cwd,
   machine
 )
 
-// Only the accounts switched on in the settings, in agentd's order; `fillDefaults` picks the default.
-const offeredProfiles = computed(() =>
-  accountSettings.offeredOf(machine.value, profiles.data.value ?? [])
-)
 const folders = computed(() => [
   ...new Set((recent.data.value ?? []).map((session) => session.cwd))
 ])
@@ -154,30 +154,25 @@ const resume = (session: SessionSummaryProps) => {
   open.value = false
 }
 
-// Accounts and folders belong to the chosen machine; fill the blanks once its lists arrive.
-const fillDefaults = () => {
-  // The dialog stays mounted: an account switched off in the settings meanwhile is no choice.
-  const isStillOffered = offeredProfiles.value.some((p) => p.dir === profileDir.value)
-  if (!isStillOffered)
-    profileDir.value =
-      accountSettings.defaultOf(machine.value, profiles.data.value ?? [])?.dir ?? ''
+// Folders belong to the chosen machine; fill the blank once its list arrives.
+const fillFolder = () => {
   cwd.value ||= folders.value[0] ?? ''
 }
 
 watch(open, (isOpen) => {
   if (!isOpen) return
   void recent.refetch()
-  // Every new chat starts on the machine's default account (settings › Konten) and the defaults.
-  profileDir.value = ''
+  // Every new chat starts on the suggested account and the defaults.
+  reset()
   model.value = NEW_CHAT_DEFAULTS.model
   mode.value = NEW_CHAT_DEFAULTS.permissionMode
-  fillDefaults()
+  fillFolder()
 })
 watch(machine, () => {
-  profileDir.value = ''
+  reset()
   cwd.value = ''
 })
-watch([offeredProfiles, folders], fillDefaults)
+watch(folders, fillFolder)
 </script>
 
 <template>
@@ -240,6 +235,9 @@ watch([offeredProfiles, folders], fillDefaults)
                 </SelectItem>
               </SelectContent>
             </Select>
+            <p v-if="skippedDefault" role="status" class="text-meta text-muted-foreground">
+              {{ t('chat.account_skipped_hint', { account: skippedDefault.label }) }}
+            </p>
           </div>
           <div class="flex flex-col gap-1.5">
             <Label for="folder"

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AccountCardProps } from '../accountCards'
 import {
   accountKeyOfLabel,
+  allowedLabelsOf,
   folderSuggestionsOf,
   limitAccountsOf,
   orderedAccountsOf,
@@ -218,5 +219,13 @@ describe('folderSuggestionsOf', () => {
 
   it('should keep a repository whose own name only looks like a temp folder', () => {
     expect(folderSuggestionsOf(['C:\\me\\dev\\projects\\temp'], [])).toEqual(['temp'])
+  })
+})
+
+describe('allowedLabelsOf', () => {
+  it('should find the rule by the folder name in any case, and none for other folders', () => {
+    const rules = [{ folder: 'Kramlos', accounts: ['office'] }]
+    expect(allowedLabelsOf(rules, 'C:\\me\\dev\\kramlos\\')).toEqual(['office'])
+    expect(allowedLabelsOf(rules, 'C:\\me')).toBeNull()
   })
 })

@@ -50,6 +50,8 @@ export default {
     tab_new: 'New',
     tab_resume: 'Continue',
     account: 'Account',
+    account_skipped_hint:
+      'Your default account {account} is empty right now. Bull picked one with quota left.',
     folder: 'Folder',
     folder_hint: 'Full path Claude should work in.',
     model: 'Model',

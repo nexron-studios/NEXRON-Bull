@@ -54,7 +54,10 @@ export const accountKeyOfLabel = (accounts: LimitAccount[], label: string): stri
   accounts.find((account) => account.label === label)?.accountKey ?? `:${label}`
 
 /** The accounts in the order a full chat tries them: as arranged, the others after by name. */
-export const orderedAccountsOf = (accounts: LimitAccount[], order: string[]): LimitAccount[] => {
+export const orderedAccountsOf = <T extends { label: string }>(
+  accounts: T[],
+  order: string[]
+): T[] => {
   const position = new Map(order.map((label, index) => [label, index]))
   const placed = accounts
     .filter((account) => position.has(account.label))
@@ -97,6 +100,16 @@ export const ruleFallbackOf = (accountCount: number, mode: LimitMode): RuleFallb
 
 /** agentd compares folder names case-insensitively, so `Kramlos` and `kramlos` are one rule. */
 const folderKeyOf = (folder: string): string => folder.trim().toLowerCase()
+
+/**
+ * The account labels a folder's rule allows; `null` when no rule names the folder.
+ * shortcut: matches the folder's own name, agentd also maps a worktree or subfolder to its
+ * repository; ask agentd for the project once rules matter for those here.
+ */
+export const allowedLabelsOf = (rules: FolderRuleProps[], cwd: string): string[] | null => {
+  const key = folderKeyOf(folderNameOf(cwd.trim()))
+  return rules.find((rule) => folderKeyOf(rule.folder) === key)?.accounts ?? null
+}
 
 export const ruleProblemList = ['empty', 'no_account', 'taken'] as const
 export type RuleProblem = (typeof ruleProblemList)[number]

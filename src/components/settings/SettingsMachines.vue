@@ -34,7 +34,8 @@ const queryClient = useQueryClient()
 const { groups, refetch } = useSettingsAccounts()
 const { versionOf, refetch: refetchVersions } = useAgentdVersions()
 const { data: entries } = useMachineEntries()
-const { tabs } = storeToRefs(useChatStore())
+const chat = useChatStore()
+const { tabs } = storeToRefs(chat)
 const { nameOf, rename } = useMachineNames()
 
 const isRemoveOpen = computed({
@@ -59,6 +60,9 @@ const remove = useMutation({
 const isAddCardAlone = computed(() => groups.value.length % 2 === 0)
 
 const openChatsOn = (machine: Machine) => tabs.value.filter((tab) => tab.machine === machine).length
+// Chats other apps started there only leave this window with the machine, so they block nothing.
+const ownChatsOn = (machine: Machine) =>
+  tabs.value.filter((tab) => tab.machine === machine && !chat.isOnlyWatched(tab.id)).length
 const entryOf = (machine: Machine) =>
   machine === null ? null : (entries.value?.find((entry) => entry.name === machine) ?? null)
 // A host that comes back is asked for its accounts and its version again, not only one of them.
@@ -126,7 +130,7 @@ const addAccountOn = (machine: string) => {
   <SettingsMachineRemoveDialog
     v-model:open="isRemoveOpen"
     :machine="removing ? nameOf(removing) : ''"
-    :open-chats="openChatsOn(removing)"
+    :open-chats="ownChatsOn(removing)"
     :is-working="remove.isPending.value"
     @confirm="removing && remove.mutate(removing)"
   />

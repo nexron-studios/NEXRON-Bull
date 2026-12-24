@@ -9,7 +9,7 @@ import i18n from '@/i18n'
 import { handleError } from '@/lib/error'
 import type { LastKnownChat } from '@/lib/lastKnown'
 import { isDesktopApp } from '@/lib/platform'
-import { adoptsOn, runningTabsOn } from '@/lib/runningTabs'
+import { runningTabsOn } from '@/lib/runningTabs'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { useWatchedTabsStore } from '@/stores/watchedTabs'
@@ -47,8 +47,8 @@ export interface ChatAttachDeps {
   forgetDraft: (id: string, uuid: string) => void
   /** Another app removed the tab: it leaves this one too. */
   dropRemoved: (id: string) => void
-  /** The tab leaves this app only. */
-  drop: (id: string) => void
+  /** The tab leaves this app only; `isMachineGone` asks its machine nothing more. */
+  drop: (id: string, isMachineGone?: boolean) => void
 }
 
 /** In a browser the machine without a name is the bridge's, not the device in hand. */
@@ -65,8 +65,8 @@ export const isDisconnected = (tab: Pick<ChatTabState, 'status' | 'notice' | 'ma
 
 /**
  * Attaching to the tabs whose Claude runs on a machine: on start, after a lost connection, and
- * also to the tabs other apps started there (see `adoptsOn`). Claude outlives the app on every
- * machine, so a tab here is only a view onto it.
+ * also to the tabs other apps started there. Claude outlives the app on every machine, so a tab here
+ * is only a view onto it.
  */
 export const useChatAttach = ({
   tabs,
@@ -83,6 +83,8 @@ export const useChatAttach = ({
   drop
 }: ChatAttachDeps) => {
   const links = new Map<Machine, MachineLink>()
+  /** The app window's other machines: kept attached without a tab there, to show what starts. */
+  const watched = new Set<Machine>()
 
   /**
    * Opens the tabs another app started; a tab opened meanwhile by a second ask is left out, since
@@ -100,8 +102,8 @@ export const useChatAttach = ({
   }
 
   /**
-   * The tabs whose Claude still runs on the machine; where this app adopts, it opens new ones and
-   * drops the ones another app removed while this one was away.
+   * The tabs whose Claude still runs on the machine; opens the ones new here and drops the ones
+   * another app removed while this one was away.
    */
   const runningOn = async (machine: Machine): Promise<string[]> => {
     // A kept copy counts as unknown: its title, session and model may have changed since.
@@ -206,16 +208,21 @@ export const useChatAttach = ({
     return link.state !== 'attaching' || link.delay !== null
   }
 
+  const hasTabsOn = (machine: Machine) => tabs.value.some((tab) => tab.machine === machine)
+
   // A try still running decides by its own outcome; one already waiting keeps its time.
   const scheduleReconnect = (machine: Machine) => {
     const link = links.get(machine)
-    if (!tabs.value.some((tab) => tab.machine === machine)) {
+    if (!watched.has(machine) && !hasTabsOn(machine)) {
       if (link?.state === 'waiting') clearTimeout(link.timer)
       if (link?.state !== 'attaching') links.delete(machine)
       return
     }
     if (link?.state === 'waiting' || link?.state === 'attaching') return
-    const wait = link?.state === 'failed' ? link.delay : RECONNECT_FIRST_MS
+    // Nothing here waits for a machine only watched. Asking at once would also start its old agentd
+    // again while another window replaces it.
+    const firstWait = hasTabsOn(machine) ? RECONNECT_FIRST_MS : RECONNECT_MAX_MS
+    const wait = link?.state === 'failed' ? link.delay : firstWait
     // A failed try is recovered by the next one; the notice already tells the user.
     const timer = setTimeout(() => attach(machine).catch(() => scheduleReconnect(machine)), wait)
     links.set(machine, { state: 'waiting', delay: Math.min(wait * 2, RECONNECT_MAX_MS), timer })
@@ -230,9 +237,29 @@ export const useChatAttach = ({
     for (const machine of new Set([...own, ...others]))
       attach(machine).catch((error: unknown) => {
         // A machine that is not reachable yet is tried again until its tabs can attach.
-        if (error instanceof AgentdDisconnectedError) scheduleReconnect(machine)
+        if (error instanceof AgentdDisconnectedError || watched.has(machine))
+          scheduleReconnect(machine)
         else handleError(error)
       })
+  }
+
+  /**
+   * The app window's machine list: attaches to each new one, and leaves one taken off the list
+   * along with the tabs only watched there (see `isOnlyWatched`). Their Claude keeps running.
+   */
+  const watchMachines = (machines: Machine[]) => {
+    for (const machine of [...watched].filter((known) => !machines.includes(known))) {
+      watched.delete(machine)
+      const left = tabs.value.filter((tab) => tab.machine === machine && isOnlyWatched(tab.id))
+      left.forEach((tab) => drop(tab.id, true))
+      if (!hasTabsOn(machine)) scheduleReconnect(machine)
+    }
+    for (const machine of machines.filter((name) => !watched.has(name))) {
+      watched.add(machine)
+      // Its tabs may have attached it already. One that is off is tried again until it answers;
+      // the sidebar says so meanwhile.
+      if (!links.has(machine)) attach(machine).catch(() => scheduleReconnect(machine))
+    }
   }
 
   /** Claude keeps running on that machine; the app attaches again once it reaches it. */
@@ -254,7 +281,7 @@ export const useChatAttach = ({
           }
         : tab
     )
-    if (wasLive || wasRetrying) scheduleReconnect(machine)
+    if (wasLive || wasRetrying || watched.has(machine)) scheduleReconnect(machine)
   }
 
   const adoptStartedOn = async (machine: Machine) => {
@@ -274,7 +301,7 @@ export const useChatAttach = ({
    */
   const adoptStarted = async () => {
     const attached = [...links].flatMap(([machine, link]) =>
-      link.state === 'attached' && adoptsOn(machine) ? [machine] : []
+      link.state === 'attached' ? [machine] : []
     )
     const results = await Promise.allSettled(attached.map(adoptStartedOn))
     for (const result of results) {
@@ -289,21 +316,28 @@ export const useChatAttach = ({
   /** Another app started this tab; this one only watches it and does not save it. */
   const isWatchedOnly = (id: string) => useWatchedTabsStore().isAdopted(id)
 
+  /** Another app's tab with nothing typed here, so it can leave this app and lose nothing. */
+  const isOnlyWatched = (id: string) => isWatchedOnly(id) && !hasUnsent(id)
+
   /**
-   * Closed here: never opened again while its Claude still runs. The app window marks only a
-   * watched one: it stops its own, and one whose stop failed comes back once agentd answers again.
+   * Closed here: never opened again while its Claude still runs, as it does until the undo is gone.
+   * In the app window one that is undone, or whose stop failed, may come back (`allowAgain`).
    */
-  const forgetClosed = (id: string) => {
-    if (!isDesktopApp() || isWatchedOnly(id)) useWatchedTabsStore().markClosed(id)
+  const forgetClosed = (id: string) => useWatchedTabsStore().markClosed(id)
+  const allowAgain = (id: string) => {
+    if (isDesktopApp()) useWatchedTabsStore().unmarkClosed(id)
   }
 
   return {
     restoreLastKnown,
     attach,
     attachAll,
+    watchMachines,
     markDisconnected,
     adoptStarted,
     isWatchedOnly,
-    forgetClosed
+    isOnlyWatched,
+    forgetClosed,
+    allowAgain
   }
 }

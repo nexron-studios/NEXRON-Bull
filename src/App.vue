@@ -17,6 +17,7 @@ import { useCopyOnSelect } from '@/composables/useCopyOnSelect'
 import { usePendingWorktreeTidies } from '@/composables/usePendingWorktreeTidies'
 import { usePushSync } from '@/composables/usePushSetting'
 import { usePushTap } from '@/composables/usePushTap'
+import { useRemoteChats } from '@/composables/useRemoteChats'
 import { useThemeToggle } from '@/composables/useThemeToggle'
 import { useUiZoomApply } from '@/composables/useUiZoom'
 import { isBehindSheet } from '@/composables/useSheetDepth'
@@ -31,6 +32,7 @@ usePendingWorktreeTidies()
 if (isDesktopApp()) {
   useAppUpdateSchedule()
   useAgentdRestart()
+  useRemoteChats()
 } else {
   // A phone gets pushes from the bridge instead of the app's system notifications.
   usePushSync()

@@ -22,10 +22,13 @@ interface FakeBridge {
   isUp: boolean
 }
 
-/** A tab id is unique over all machines; with its own one, a machine's chat opens as its own. */
-const onMachine = (answer: AgentdEvent, machine: string): AgentdEvent =>
+/** The one open chat runs on the bridge's own machine; another one has none, or its own tab ids. */
+const onMachine = (answer: AgentdEvent, machine: string, hasChats: boolean): AgentdEvent =>
   answer.type === 'tabs'
-    ? { ...answer, tabs: answer.tabs.map((tab) => ({ ...tab, tab: `${machine}-${tab.tab}` })) }
+    ? {
+        ...answer,
+        tabs: hasChats ? answer.tabs.map((tab) => ({ ...tab, tab: `${machine}-${tab.tab}` })) : []
+      }
     : answer
 
 export const test = base.extend<{
@@ -33,7 +36,7 @@ export const test = base.extend<{
   machinesWithChats: string[]
   fakeBridge: FakeBridge
 }>({
-  /** The bridge's other machines; all answer like its own, `OFFLINE_MACHINE` is off */
+  /** The bridge's other machines; all answer like its own but without a chat, `OFFLINE_MACHINE` is off */
   machines: [[], { option: true }],
   /** Those of them with a running chat of their own */
   machinesWithChats: [[], { option: true }],
@@ -70,10 +73,10 @@ export const test = base.extend<{
           const request = JSON.parse(message.line)
           const answer = answerOf(request, request.id ?? null, now)
           if (!answer) return
-          const sent =
-            message.machine && machinesWithChats.includes(message.machine)
-              ? onMachine(answer, message.machine)
-              : answer
+          const { machine } = message
+          const sent = machine
+            ? onMachine(answer, machine, machinesWithChats.includes(machine))
+            : answer
           send({ type: 'event', line: JSON.stringify(sent) })
         })
       })

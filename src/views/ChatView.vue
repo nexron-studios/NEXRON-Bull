@@ -39,6 +39,7 @@ import { useLimitPolicySync } from '@/composables/useLimitPolicySync'
 import { usePhoneChatHistory } from '@/composables/usePhoneChatHistory'
 import { usePhonePush } from '@/composables/usePhonePush'
 import { useSidebarLayout } from '@/composables/useSidebarLayout'
+import { useSidebarMachine } from '@/composables/useSidebarMachine'
 import { useTabNotifications } from '@/composables/useTabNotifications'
 import { useTerminals } from '@/composables/useTerminals'
 import { useIsNarrow, useIsPhone } from '@/composables/useViewport'
@@ -66,7 +67,13 @@ const router = useRouter()
 const chat = useChatStore()
 const { tabs, activeId, activeTab } = storeToRefs(chat)
 const terminals = useTerminalStore()
-const { activeTabId: shownTerminalId, activeTab: shownTerminal } = storeToRefs(terminals)
+const {
+  tabs: terminalTabs,
+  activeTabId: shownTerminalId,
+  activeTab: shownTerminal
+} = storeToRefs(terminals)
+// The tab bar goes with the sidebar: only the chats and terminals of the machine picked there.
+const { machine, machineKey, tabsByMachine } = useSidebarMachine()
 const isNarrow = useIsNarrow()
 const isPhone = useIsPhone()
 const {
@@ -88,7 +95,7 @@ const { isChatRoute, shownChatId, openChat } = useChatNavigation()
 const { dragProgress, isInstant, underClass, underStyle, leaveSwiped } = usePhonePush(
   () => isChatRoute.value
 )
-const { here, openHere, toggleDrawer } = useTerminals()
+const { here, openHere, toggleDrawer } = useTerminals(machine)
 
 const isChatShown = computed(() => isNarrow.value || layout.value !== 'full')
 // The drawer covers the chat on a narrow window: what finishes under it is not seen.
@@ -218,11 +225,13 @@ watch(savedLayout, (next) => {
   if (next === 'full' && !isChatRoute.value) void router.push({ name: 'chat' })
 })
 // "No chat open" is the phone's list, and it is saved with the tabs. Wider, the tab bar is back and
-// one of its tabs is shown, as after closing a tab there: also when the app starts wide.
+// one of its tabs is shown, as after closing a tab there: also when the app starts wide. A machine
+// without a chat keeps the empty view.
 watch(
   isPhone,
   (isNowPhone) => {
-    if (!isNowPhone && !activeId.value) activeId.value = tabs.value.at(-1)?.id ?? null
+    if (!isNowPhone && !activeId.value)
+      activeId.value = tabsByMachine.value.get(machine.value)?.at(-1)?.id ?? null
   },
   { immediate: true }
 )
@@ -331,7 +340,9 @@ watch(
           <PanelLeftOpen class="size-4" aria-hidden="true" />
         </NchIconButton>
         <ChatTabBar
-          :tabs
+          :key="machineKey"
+          :tabs="tabsByMachine.get(machine) ?? []"
+          :terminal-tabs="terminalTabs.filter((entry) => entry.machine === machine)"
           :active-id="(isChatRoute && shownTerminalId) || shownChatId"
           :here
           @select="openChat"

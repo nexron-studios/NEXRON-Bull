@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, nextTick } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useChatStore } from '@/stores/chat'
 import { useTerminalRequestStore } from '@/stores/terminalRequests'
@@ -32,6 +32,7 @@ vi.mock('@/stores/chat', async () => {
 
 describe('useTerminals', () => {
   let scope = effectScope()
+  const machine = ref<string | null>(null)
 
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -44,7 +45,7 @@ describe('useTerminals', () => {
   it('should open a terminal tab for every request, in order, and empty the queue', async () => {
     const requests = useTerminalRequestStore()
     const terminals = useTerminalStore()
-    scope.run(() => useTerminals())
+    scope.run(() => useTerminals(machine))
 
     requests.request({
       machine: 'nexron-server',
@@ -81,20 +82,20 @@ describe('useTerminals', () => {
   it('should take requests that came before the app was ready', () => {
     const requests = useTerminalRequestStore()
     requests.request({ machine: null, cwd: 'C:\\early' })
-    scope.run(() => useTerminals())
+    scope.run(() => useTerminals(machine))
     expect(useTerminalStore().tabs.map((entry) => entry.cwd)).toEqual(['C:\\early'])
   })
 
-  it('should open "Terminal here" in the home folder while no chat is open', () => {
+  it('should open "Terminal here" in the picked machine\'s home folder while no chat is open', () => {
     const terminals = useTerminalStore()
-    const wiring = scope.run(() => useTerminals())
+    const wiring = scope.run(() => useTerminals(ref('mac')))
     wiring?.openHere()
-    expect(terminals.activeTab?.cwd).toBe('')
+    expect(terminals.activeTab).toMatchObject({ machine: 'mac', cwd: '' })
   })
 
   it('should show the chat again once one is picked', async () => {
     const terminals = useTerminalStore()
-    scope.run(() => useTerminals())
+    scope.run(() => useTerminals(machine))
     terminals.openTab({ machine: null, cwd: 'C:\work' })
     useChatStore().activeId = 'chat-1'
     await nextTick()

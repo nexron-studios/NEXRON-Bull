@@ -33,3 +33,12 @@ export const withGroupOrder = (
   const moved = new Set(groupKeys)
   return [...groupKeys, ...order.filter((key) => !moved.has(key) && existing.has(key))]
 }
+
+/** `list` with the items named in `ids` in that order; they share their places, others keep theirs. */
+export const reorderWithin = <T extends { id: string }>(list: T[], ids: string[]): T[] => {
+  const byId = new Map(list.map((item) => [item.id, item]))
+  const moved = ids.flatMap((id) => byId.get(id) ?? [])
+  const places = new Set(moved.map((item) => item.id))
+  let next = 0
+  return list.map((item) => (places.has(item.id) ? moved[next++] : item))
+}

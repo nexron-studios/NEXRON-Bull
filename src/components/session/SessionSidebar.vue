@@ -188,7 +188,8 @@ onMounted(() => {
       <SessionSearchField v-model="query" @close="toggleSearch" />
     </div>
 
-    <Tabs v-model="machineKey" class="min-h-0 flex-1 gap-0">
+    <!-- Manual: a tab that only gets the focus back with the window must not swap the chat. -->
+    <Tabs v-model="machineKey" activation-mode="manual" class="min-h-0 flex-1 gap-0">
       <!-- Bull's machine list; until it arrives the switch keeps its place. -->
       <Skeleton
         v-if="switcherKind === 'pending'"

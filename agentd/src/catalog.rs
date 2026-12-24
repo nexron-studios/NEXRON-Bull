@@ -10,6 +10,7 @@ use std::time::UNIX_EPOCH;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::handoff;
 use crate::live;
 use crate::paths::{home, profile_dir};
 
@@ -128,10 +129,15 @@ fn title_in<I: Iterator<Item = Value>>(lines: impl Fn() -> I) -> Option<String> 
         .or_else(|| lines().find_map(|v| first_prompt(&v)))
 }
 
+/// A chat that came over from a full account starts with agentd's note; its task names the chat.
+fn prompt_text(text: &str) -> Option<&str> {
+    if text.starts_with(handoff::NOTE_MARKER) { handoff::task_line(text) } else { Some(text) }
+}
+
 fn first_prompt(line: &Value) -> Option<String> {
     let message = crate::chat::message_from(line)?;
     let text = message.blocks.iter().find_map(|block| match block {
-        crate::chat::Block::Text { text } if message.role == crate::chat::Role::User => Some(text.clone()),
+        crate::chat::Block::Text { text } if message.role == crate::chat::Role::User => prompt_text(text),
         _ => None,
     })?;
     Some(text.chars().take(TITLE_FALLBACK_CHARS).collect())
@@ -212,5 +218,16 @@ mod tests {
 
         let path = |id: &str| dir.join("projects").join("C--work").join(format!("{id}.jsonl"));
         assert_eq!((title_of(&path("live")), title_of(&path("named"))), (Some("Fix the cart".into()), Some("Cart total".into())));
+    }
+
+    #[test]
+    fn names_a_chat_that_starts_with_a_handoff_note_after_its_task() {
+        let home = temp_home("title-of-note");
+        let dir = home.join(".claude");
+        let note = "[Bull: Kontowechsel] Dieser Chat geht hier weiter.\n\n## Ursprüngliche Aufgabe\nBau den Kalender\nmit Monatsansicht\n\n## Arbeitsstand\nOrdner: C:/work\n\n---\n";
+        let content = json!([{ "type": "text", "text": note }, { "type": "text", "text": "Mach dort weiter" }]);
+        write_session(&dir, "moved", &[json!({ "type": "user", "uuid": "u1", "cwd": "C:\\work", "message": { "role": "user", "content": content } })]);
+
+        assert_eq!(title_of(&dir.join("projects").join("C--work").join("moved.jsonl")), Some("Bau den Kalender".into()));
     }
 }

@@ -1027,6 +1027,30 @@ fn a_long_chat_moves_as_a_new_chat_with_a_handoff_note() {
     std::fs::remove_dir_all(&home).ok();
 }
 
+#[test]
+fn a_long_chat_keeps_its_title_when_it_moves_as_a_new_chat() {
+    let (home, profile, _) = home_with_long_session("handoff-title-home");
+    let target = home.join(".claude-spare");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::create_dir_all(home.join(".nexron-chat")).unwrap();
+    std::fs::write(home.join(".nexron-chat").join("titles.json"), r#"{"s40":{"title":"Kalender-Ansicht","at_ms":1}}"#).unwrap();
+    let cwd = temp_dir("handoff-title-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 96, "op": "start", "tab": "t96", "cwd": cwd, "profile": profile, "resume": "s40", "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+
+    agentd.send(json!({ "op": "limit_move", "tab": "t96", "profile": target, "then": "ready" }));
+    agentd.expect(|e| e["type"] == "exited" && e["tab"] == "t96");
+    let restarted = agentd.expect(|e| e["type"] == "started" && e["tab"] == "t96");
+    agentd.send(json!({ "id": 97, "op": "tabs" }));
+    let listed = agentd.expect(|e| e["id"] == 97);
+
+    assert_ne!(restarted["session_id"], "s40");
+    assert_eq!(listed["tabs"][0]["title"], "Kalender-Ansicht");
+    agentd.send(json!({ "op": "stop", "tab": "t96" }));
+    std::fs::remove_dir_all(&home).ok();
+}
+
 /// What fake-claude reads as a login that can no longer be renewed, see its doc.
 const DEAD_LOGIN: &str = "expired";
 const CONTINUE_REPLY: &str = "echo: Das Limit hat deine Antwort auf meine letzte Nachricht unterbrochen. Mach dort weiter, oder fang sie jetzt an, falls du noch nicht begonnen hattest.";
@@ -1140,11 +1164,14 @@ fn a_long_stopped_chat_moved_by_hand_starts_over_with_the_note() {
     let new_id = moved["session_id"].as_str().unwrap_or_default().to_string();
     agentd.send(json!({ "id": 93, "op": "start", "tab": "t93", "cwd": cwd, "profile": target, "resume": new_id, "is_fresh": true, "model": null, "permission_mode": null }));
     let started = agentd.expect(|e| e["type"] == "started" && e["tab"] == "t93");
+    agentd.send(json!({ "id": 98, "op": "tabs" }));
+    let listed = agentd.expect(|e| e["id"] == 98);
     agentd.send(json!({ "op": "send", "tab": "t93", "content": [{ "type": "text", "text": "weiter" }] }));
     let reply = agentd.expect(|e| e["type"] == "message" && e["tab"] == "t93" && e["message"]["role"] == "assistant");
 
     assert_ne!(new_id, "s40");
     assert_eq!(started["session_id"], new_id.as_str());
+    assert_eq!(listed["tabs"][0]["title"], "Bau den Kalender", "a chat Haiku never named keeps its first prompt");
     assert!(!target.join("projects").join("C--work").join("s40.jsonl").exists(), "the old transcript stays behind");
     let text = reply["message"]["blocks"][0]["text"].as_str().unwrap_or_default();
     assert!(text.starts_with("echo: [Bull: Kontowechsel]") && text.contains("Bau den Kalender"), "{text}");

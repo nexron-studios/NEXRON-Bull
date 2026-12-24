@@ -34,6 +34,8 @@ const SETTLED_STATES: [&str; 2] = ["completed", "killed"];
 /// Its own section, so a later move can drop it from the earlier note: those agents ran again since.
 const OPEN_AGENTS_TITLE: &str = "Unterbrochene Agents";
 
+const TASK_TITLE: &str = "Ursprüngliche Aufgabe";
+
 /// Where a chat stands with a move to another account.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Phase {
@@ -117,6 +119,13 @@ pub fn settled_tasks(transcript: &str) -> HashSet<String> {
     last_status.into_iter().filter(|(_, status)| SETTLED_STATES.contains(status)).map(|(id, _)| id.to_string()).collect()
 }
 
+/// The first line of the task a note carries, to name a chat that starts with one. After a second
+/// move the first match sits in the earlier note: the task the chat began with.
+pub fn task_line(note: &str) -> Option<&str> {
+    let (_, body) = note.split_once(&format!("\n## {TASK_TITLE}\n"))?;
+    body.lines().next()
+}
+
 /// The note first, then what was meant to go to Claude.
 pub fn prepend(note: &str, content: &[serde_json::Value]) -> Vec<serde_json::Value> {
     let mut joined = vec![serde_json::json!({ "type": "text", "text": format!("{note}\n---\n") })];
@@ -170,7 +179,7 @@ fn without_open_agents(note: &str) -> String {
 
 fn original_task(prompts: &[Prompt]) -> Option<String> {
     let task = prompts.iter().find(|prompt| !prompt.text.starts_with(PREPARE_MARKER))?;
-    Some(section("Ursprüngliche Aufgabe", &clip(&task.text, MESSAGE_CHARS)))
+    Some(section(TASK_TITLE, &clip(&task.text, MESSAGE_CHARS)))
 }
 
 /// With a summary, what came after it; without one, the last few prompts.

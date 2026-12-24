@@ -5,6 +5,7 @@ import { useElementSize, useParentElement } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import NchIconButton from '@/components/common/NchIconButton.vue'
+import NchKbd from '@/components/common/NchKbd.vue'
 import TerminalDrawerHandle from '@/components/terminal/TerminalDrawerHandle.vue'
 import TerminalShellIcon from '@/components/terminal/TerminalShellIcon.vue'
 import TerminalView from '@/components/terminal/TerminalView.vue'
@@ -135,9 +136,7 @@ watch(isOpen, async (isNowOpen) => {
           <Plus class="size-3.5" aria-hidden="true" />
         </NchIconButton>
         <span class="flex-1" />
-        <kbd class="font-sans text-meta text-muted-foreground" aria-hidden="true">
-          {{ labelOf(TERMINAL_DRAWER_CHORD) }}
-        </kbd>
+        <NchKbd :key-label="labelOf(TERMINAL_DRAWER_CHORD)" />
         <NchIconButton
           :label="t('terminal.maximize')"
           size="icon-xs"

@@ -18,18 +18,20 @@ import { useShortcutLabels } from '@/composables/useShortcutLabels'
 import { useSlidingMarker } from '@/composables/useSlidingMarker'
 import { useChatStore } from '@/stores/chat'
 import type { TerminalRequest } from '@/stores/terminalRequests'
-import { useTerminalStore } from '@/stores/terminals'
 import { openQuestionOf } from '@/utils/answerCallouts'
 import { isEmptyChat } from '@/utils/sessionList'
 import type { ChatTabState } from '@/utils/chatTab'
+import type { TerminalEntry } from '@/utils/terminalEntry'
 import { shownStatusOf } from '@/utils/shownStatus'
 import { targetOfTab } from '@/utils/sessionActions'
 import { nearestScrollOf } from '@/utils/nearestScroll'
 import { MOVE_CHORD, moveStepOf } from '@/utils/shortcuts'
 
-// `activeId` is the chat or terminal tab on screen; `here` is where "Terminal here" opens.
-const { tabs, activeId, here } = defineProps<{
+// The tabs of one machine. `activeId` is the chat or terminal tab on screen; `here` is where
+// "Terminal here" opens.
+const { tabs, terminalTabs, activeId, here } = defineProps<{
   tabs: ChatTabState[]
+  terminalTabs: TerminalEntry[]
   activeId: string | null
   here: TerminalRequest
 }>()
@@ -54,7 +56,6 @@ const { t } = useI18n()
 const { ariaOf } = useShortcutLabels()
 const dragOptions = useDragOptions('x')
 const { finishRanks, tabFinishRanks } = storeToRefs(useChatStore())
-const { tabs: terminalTabs } = storeToRefs(useTerminalStore())
 const tabOrder = () => tabs.map((tab) => tab.id).join('|')
 const activeCell = () =>
   activeId ? (bar.value?.querySelector<HTMLElement>(`[data-tab-cell="${activeId}"]`) ?? null) : null
@@ -121,28 +122,27 @@ const handleKeydown = async (event: KeyboardEvent, id: string) => {
 
 // After the render that renamed, opened or closed a tab, so the new geometry is measured.
 watch(
-  () => [...tabs, ...terminalTabs.value].map((tab) => `${tab.id}:${tab.title}`).join('|'),
+  () => [...tabs, ...terminalTabs].map((tab) => `${tab.id}:${tab.title}`).join('|'),
   measureUnderline,
   { flush: 'post' }
 )
 
-// A tab selected out of sight (a new terminal at the end, a chat picked in the sidebar) scrolls
-// into view. Only the bar moves: `scrollIntoView` also scrolled the clipped header around it.
-watch(
-  () => activeId,
-  (id) => {
-    const el = bar.value
-    const cell = id ? el?.querySelector<HTMLElement>(`[data-tab-cell="${id}"]`) : null
-    if (!el || !cell) return
-    const item = cell.getBoundingClientRect()
-    const viewStart = el.getBoundingClientRect().left + el.clientLeft
-    el.scrollLeft = nearestScrollOf(
-      { itemStart: item.left, itemEnd: item.right, viewStart, viewEnd: viewStart + el.clientWidth },
-      el.scrollLeft
-    )
-  },
-  { flush: 'post' }
-)
+// A tab selected out of sight (a new terminal at the end, a chat picked in the sidebar, the last
+// one of another machine) scrolls into view. Only the bar moves: `scrollIntoView` also scrolled the
+// clipped header around it.
+const revealActive = () => {
+  const el = bar.value
+  const cell = activeCell()
+  if (!el || !cell) return
+  const item = cell.getBoundingClientRect()
+  const viewStart = el.getBoundingClientRect().left + el.clientLeft
+  el.scrollLeft = nearestScrollOf(
+    { itemStart: item.left, itemEnd: item.right, viewStart, viewEnd: viewStart + el.clientWidth },
+    el.scrollLeft
+  )
+}
+watch(() => activeId, revealActive, { flush: 'post' })
+onMounted(revealActive)
 
 // Geist loads after the first paint; the tabs are measured again in their real width.
 onMounted(() => void document.fonts.ready.then(measureUnderline))
@@ -150,7 +150,7 @@ onMounted(() => void document.fonts.ready.then(measureUnderline))
 
 <template>
   <div class="flex min-w-0 flex-1 items-center gap-1 self-stretch">
-    <div class="relative flex min-w-0 self-stretch">
+    <div class="motion-fade-in relative flex min-w-0 self-stretch">
       <nav
         ref="bar"
         class="relative flex min-w-0 flex-1 scrollbar-none items-center gap-1 overflow-x-auto"
@@ -227,7 +227,7 @@ onMounted(() => void document.fonts.ready.then(measureUnderline))
             </NchIconButton>
           </SessionContextMenu>
         </VueDraggable>
-        <TerminalTabList :active-id @select="emit('selectTerminal', $event)" />
+        <TerminalTabList :tabs="terminalTabs" :active-id @select="emit('selectTerminal', $event)" />
       </nav>
       <div
         class="pointer-events-none absolute inset-y-0 left-0 w-8 bg-linear-to-r from-background to-transparent transition-opacity duration-150 ease-out"

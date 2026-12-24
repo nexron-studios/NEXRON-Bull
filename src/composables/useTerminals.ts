@@ -1,5 +1,6 @@
-import { computed, watch } from 'vue'
+import { computed, watch, type Ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import type { Machine } from '@/api/services/agentd.service'
 import { isDesktopApp } from '@/lib/platform'
 import { useTerminalSessions } from '@/composables/useTerminalSessions'
 import { handleError } from '@/lib/error'
@@ -11,9 +12,10 @@ import { useTerminalStore } from '@/stores/terminals'
 /**
  * Wires the terminals into the app, once, from the chat view: opens a tab for every request from
  * elsewhere (settings: log in to an account), ends the shells of closed terminals and of closed
- * chats' drawers, and follows the font size from the settings.
+ * chats' drawers, and follows the font size from the settings. `machine` is the one picked in the
+ * sidebar.
  */
-export const useTerminals = () => {
+export const useTerminals = (machine: Readonly<Ref<Machine>>) => {
   const store = useTerminalStore()
   const requests = useTerminalRequestStore()
   const chat = useChatStore()
@@ -25,12 +27,11 @@ export const useTerminals = () => {
   // next terminal happens to start. A browser has no shells to end.
   if (isDesktopApp()) void prepareTerminals().catch(handleError)
 
-  /** Where "Terminal here" opens: the shown chat's folder on its machine, else home here. */
-  const here = computed<TerminalRequest>(() =>
-    activeTab.value
-      ? { machine: activeTab.value.machine, cwd: activeTab.value.cwd }
-      : { machine: null, cwd: '' }
-  )
+  /** Where "Terminal here" opens: the shown chat's folder, else home on the picked machine. */
+  const here = computed<TerminalRequest>(() => ({
+    machine: machine.value,
+    cwd: activeTab.value?.machine === machine.value ? activeTab.value.cwd : ''
+  }))
 
   const openHere = () => store.openTab(here.value)
 

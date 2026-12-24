@@ -22,7 +22,7 @@ interface FakeBridge {
 }
 
 export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>({
-  /** The bridge's other machines; all answer like its own, `OFFLINE_MACHINE` is off */
+  /** The bridge's other machines; all answer like its own but without a chat, `OFFLINE_MACHINE` is off */
   machines: [[], { option: true }],
   fakeBridge: [
     async ({ page, machines }, use) => {
@@ -56,6 +56,8 @@ export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>(
           send({ type: 'sent', seq: message.seq, connection: mine })
           const request = JSON.parse(message.line)
           const answer = answerOf(request, request.id ?? null, now)
+          // The one open chat runs on the bridge's own machine; a tab id exists only once.
+          if (answer && 'tabs' in answer && message.machine) answer.tabs = []
           if (answer) send({ type: 'event', line: JSON.stringify(answer) })
         })
       })

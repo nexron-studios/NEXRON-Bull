@@ -18,7 +18,6 @@ import { useMachineNames } from '@/composables/useMachineNames'
 import { useSettingsAccounts } from '@/composables/useSettingsAccounts'
 import { handleError } from '@/lib/error'
 import { useChatStore } from '@/stores/chat'
-import { useWatchedTabsStore } from '@/stores/watchedTabs'
 
 // This PC and every machine in Bull's list, side by side as peers once there is room for two, and
 // the place of the next one beside them, which opens the assistant.
@@ -35,8 +34,8 @@ const queryClient = useQueryClient()
 const { groups, refetch } = useSettingsAccounts()
 const { versionOf, refetch: refetchVersions } = useAgentdVersions()
 const { data: entries } = useMachineEntries()
-const { tabs } = storeToRefs(useChatStore())
-const watchedTabs = useWatchedTabsStore()
+const chat = useChatStore()
+const { tabs } = storeToRefs(chat)
 const { nameOf, rename } = useMachineNames()
 
 const isRemoveOpen = computed({
@@ -63,7 +62,7 @@ const isAddCardAlone = computed(() => groups.value.length % 2 === 0)
 const openChatsOn = (machine: Machine) => tabs.value.filter((tab) => tab.machine === machine).length
 // Chats other apps started there only leave this window with the machine, so they block nothing.
 const ownChatsOn = (machine: Machine) =>
-  tabs.value.filter((tab) => tab.machine === machine && !watchedTabs.isAdopted(tab.id)).length
+  tabs.value.filter((tab) => tab.machine === machine && !chat.isOnlyWatched(tab.id)).length
 const entryOf = (machine: Machine) =>
   machine === null ? null : (entries.value?.find((entry) => entry.name === machine) ?? null)
 // A host that comes back is asked for its accounts and its version again, not only one of them.

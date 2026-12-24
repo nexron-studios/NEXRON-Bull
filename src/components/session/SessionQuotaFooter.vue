@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Infinity as InfinityIcon } from '@lucide/vue'
 import AccountDot from '@/components/account/AccountDot.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -42,15 +43,12 @@ const meterOf = (
   isUnlimited = false
 ) => ({
   label,
-  reset,
+  // Without a limit nothing resets, so the line below the bar says that instead.
+  note: isUnlimited ? t('sidebar.quota_unlimited') : reset,
   meterLabel: name,
   used,
   isUnlimited,
-  text: isUnlimited
-    ? t('sidebar.quota_unlimited')
-    : used === null
-      ? t('sidebar.quota_none')
-      : format.value.usedPercent(leftPercentOf(used)),
+  text: used === null ? t('sidebar.quota_none') : format.value.usedPercent(leftPercentOf(used)),
   textClass: METER_LEVEL_CLASS[meterLevelOf(used ?? 0)].text
 })
 
@@ -128,22 +126,28 @@ const rows = computed(() =>
                       class="min-w-4 flex-1"
                     />
                     <span
-                      v-else-if="!meter.isUnlimited"
-                      class="h-1.5 min-w-4 flex-1 rounded-full bg-muted"
+                      v-else
+                      class="h-1.5 min-w-4 flex-1 rounded-full"
+                      :class="
+                        meter.isUnlimited
+                          ? 'bg-linear-to-r/oklch from-brand to-plan-ultra'
+                          : 'bg-muted'
+                      "
                       aria-hidden="true"
                     />
+                    <span v-if="meter.isUnlimited" class="flex w-8 shrink-0 justify-end">
+                      <InfinityIcon class="size-4 text-plan-ultra" aria-hidden="true" />
+                    </span>
                     <span
-                      class="text-right tabular-nums"
-                      :class="[
-                        meter.isUnlimited ? 'min-w-0 flex-1 truncate' : 'w-8 shrink-0',
-                        meter.textClass
-                      ]"
+                      v-else
+                      class="w-8 shrink-0 text-right tabular-nums"
+                      :class="meter.textClass"
                     >
                       {{ meter.text }}
                     </span>
                   </span>
-                  <span v-if="meter.reset" class="truncate text-muted-foreground tabular-nums">
-                    {{ meter.reset }}
+                  <span v-if="meter.note" class="truncate text-muted-foreground tabular-nums">
+                    {{ meter.note }}
                   </span>
                 </span>
               </span>

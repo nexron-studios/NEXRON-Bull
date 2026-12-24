@@ -102,6 +102,22 @@ describe('SessionGroupList', () => {
     expect(wrapper.emitted('showMachine')).toEqual([['studio-pc']])
   })
 
+  it('should show the shortcut as a key inside the hint of an empty list', () => {
+    const wrapper = mountList([], { groups: [], hasRows: false })
+
+    const key = wrapper.get('[data-slot="empty-description"] kbd')
+    expect(key.text()).toBe('Ctrl T')
+    expect(key.attributes('aria-hidden')).toBe('false')
+    expect(wrapper.text()).toContain('Press Ctrl T to start one.')
+  })
+
+  it('should show the shortcut as a key when no session is running', () => {
+    const wrapper = mountList([])
+
+    expect(wrapper.get('[data-switch-part="empty-running"] kbd').text()).toBe('Ctrl T')
+    expect(wrapper.text()).toContain('Press Ctrl T to start a new session.')
+  })
+
   it('should say that a machine is out of reach above the chats it last knew', () => {
     const wrapper = mountList([runningRow('r1')], {
       isError: true,

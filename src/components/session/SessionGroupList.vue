@@ -19,6 +19,7 @@ import NchClawdEmpty from '@/components/common/NchClawdEmpty.vue'
 import NchEmpty from '@/components/common/NchEmpty.vue'
 import NchScrollEdge from '@/components/common/NchScrollEdge.vue'
 import NchSectionEmpty from '@/components/common/NchSectionEmpty.vue'
+import NchShortcutHint from '@/components/common/NchShortcutHint.vue'
 import { Button } from '@/components/ui/button'
 import SessionGroupHeader from '@/components/session/SessionGroupHeader.vue'
 import SessionListSkeleton from '@/components/session/SessionListSkeleton.vue'
@@ -134,13 +135,14 @@ const emptyTitleOf = (group: AlwaysShownGroup) =>
     ? t('sidebar.group_empty_elsewhere')
     : t(`sidebar.group_empty.${group}.title`)
 // A phone has no keyboard shortcut; its hint points at the + in the header instead, like the
-// list's own empty hints. The key label is the one the "Neue Session" button shows.
+// list's own empty hints. Elsewhere `running` names the shortcut, see `hasShortcutHint`.
 const emptyHintOf = (group: AlwaysShownGroup) => {
   if (hasWaitingElsewhere(group)) return null
-  return isPhone.value && group === 'running'
+  return group === 'running'
     ? t('sidebar.group_empty.running.hint_phone')
-    : t(`sidebar.group_empty.${group}.hint`, { key: labelOf(NEW_SESSION_CHORD) })
+    : t(`sidebar.group_empty.${group}.hint`)
 }
+const hasShortcutHint = (group: AlwaysShownGroup) => group === 'running' && !isPhone.value
 const failureIcon = computed(() => (isUnreachable ? Unplug : CircleAlert))
 const failureTitle = computed(() =>
   isUnreachable
@@ -290,10 +292,12 @@ watch(
           data-switch-part="no-sessions"
           :icon="MessageSquareDashed"
           :title="t('sidebar.empty_title')"
-          :hint="t('sidebar.empty_hint', { key: labelOf(NEW_SESSION_CHORD) })"
           size="sm"
           :class="EMPTY_ENTER"
         >
+          <template #hint>
+            <NchShortcutHint keypath="sidebar.empty_hint" :key-label="labelOf(NEW_SESSION_CHORD)" />
+          </template>
           <Button variant="outline" size="sm" @click="emit('new')">
             <Plus aria-hidden="true" />
             {{ t('sidebar.new_session') }}
@@ -345,6 +349,12 @@ watch(
               class="py-2 pr-2.5 pl-3"
               :class="{ 'motion-fade-in': isEntering }"
             >
+              <template v-if="hasShortcutHint(entry.group)" #hint>
+                <NchShortcutHint
+                  keypath="sidebar.group_empty.running.hint"
+                  :key-label="labelOf(NEW_SESSION_CHORD)"
+                />
+              </template>
               <SessionWaitingElsewhere
                 v-if="hasWaitingElsewhere(entry.group)"
                 :machines="waitingElsewhere"

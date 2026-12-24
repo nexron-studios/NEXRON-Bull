@@ -12,12 +12,13 @@ import {
 const {
   icon,
   title,
-  hint,
+  hint = '',
   size = 'md'
 } = defineProps<{
   icon: Component
   title: string
-  hint: string
+  /** Or the `hint` slot, for a sentence with more than text in it */
+  hint?: string
   size?: 'sm' | 'md'
 }>()
 </script>
@@ -35,7 +36,9 @@ const {
           <component :is="icon" aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle :class="size === 'md' ? 'text-title' : 'text-body'">{{ title }}</EmptyTitle>
-        <EmptyDescription class="text-small">{{ hint }}</EmptyDescription>
+        <EmptyDescription class="text-small">
+          <slot name="hint">{{ hint }}</slot>
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent v-if="$slots.default">
         <slot />

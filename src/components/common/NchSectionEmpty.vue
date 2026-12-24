@@ -8,12 +8,13 @@ import type { Component } from 'vue'
 const {
   icon,
   title,
-  hint,
+  hint = null,
   tone = 'muted'
 } = defineProps<{
   icon: Component
   title: string
-  hint: string | null
+  /** Or the `hint` slot, for a sentence with more than text in it */
+  hint?: string | null
   /** `good`: a finished state on a card (a turn that only answered), not a placeholder. */
   tone?: 'muted' | 'good'
 }>()
@@ -39,7 +40,9 @@ const TONE_CLASS = {
     </span>
     <div class="flex min-w-0 flex-1 flex-col gap-0.5">
       <p class="text-small font-semibold">{{ title }}</p>
-      <p v-if="hint" class="text-meta text-muted-foreground">{{ hint }}</p>
+      <p v-if="hint || $slots.hint" class="text-meta text-muted-foreground">
+        <slot name="hint">{{ hint }}</slot>
+      </p>
       <slot />
     </div>
   </div>

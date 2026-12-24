@@ -5,7 +5,8 @@ import { useId } from 'vue'
 
 // An empty chat, after the Agent Dashboard's EmptySession: Clawd dozes until the first prompt.
 // Search, offline and "all done" keep the icon tile of NchEmpty; this one is for chats only.
-defineProps<{ title: string; hint: string }>()
+// `hint` or the slot of the same name, for a sentence with more than text in it.
+defineProps<{ title: string; hint?: string }>()
 
 // The GIF is drawn in Claude orange. This filter paints every orange pixel (red well above blue)
 // in --brand and keeps eyes and "z" bubbles, so Clawd follows the theme (18.11.2026).
@@ -50,7 +51,9 @@ const tintId = `clawd-tint-${useId()}`
 
       <div class="flex min-w-0 flex-col items-center gap-1">
         <p class="text-body font-semibold text-foreground">{{ title }}</p>
-        <p class="max-w-[40ch] text-small text-balance text-muted-foreground">{{ hint }}</p>
+        <p class="max-w-[40ch] text-small text-balance text-muted-foreground">
+          <slot name="hint">{{ hint }}</slot>
+        </p>
       </div>
 
       <!-- Decoration: the prompt line Claude Code would show, waiting with a blinking caret. -->

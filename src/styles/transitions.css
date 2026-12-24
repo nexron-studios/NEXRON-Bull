@@ -199,49 +199,6 @@ html:is([data-route-transition='next'], [data-route-transition='prev']) {
   }
 }
 
-/* Machine switch (SessionSidebar): the list of the tab further right comes in from the right, the
-   old one leaves to the left in half the time, and back. Transitions, so a quick second tap turns
-   them around mid-way. Its rows only fade, one after the other: the list carries the movement, and
-   a second one upwards would make them drift diagonally. */
-.machine-next-enter-active,
-.machine-prev-enter-active {
-  transition:
-    opacity var(--duration-fade) var(--ease-out-soft),
-    transform var(--duration-fade) var(--ease-out-soft);
-}
-.machine-next-leave-active,
-.machine-prev-leave-active {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  transition:
-    opacity 75ms var(--ease-out-soft),
-    transform 75ms var(--ease-out-soft);
-}
-.machine-next-enter-from,
-.machine-prev-leave-to {
-  opacity: 0;
-  transform: translateX(8px);
-}
-.machine-next-leave-to,
-.machine-prev-enter-from {
-  opacity: 0;
-  transform: translateX(-8px);
-}
-.machine-switched .motion-stagger {
-  animation-name: motion-fade-in;
-  animation-duration: var(--duration-fade);
-  animation-delay: calc(min(var(--stagger-index, 0), 4) * 30ms);
-}
-@media (prefers-reduced-motion: reduce) {
-  .machine-next-enter-from,
-  .machine-prev-enter-from,
-  .machine-next-leave-to,
-  .machine-prev-leave-to {
-    transform: none;
-  }
-}
-
 /* A chat item that arrives while Claude works rises 8 px on the smooth spring and fades in on an
    ease curve, while the list glides after it (useChatFollow). No fill mode, so nothing keeps a
    transform once it is done. Streamed text and live cards only fade: they grow in place. */

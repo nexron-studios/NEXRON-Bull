@@ -82,6 +82,47 @@ test.describe('with five machines', () => {
   })
 })
 
+test.describe('switching between machines with chats', () => {
+  test.use({ machines: ['studio-pc'], hasRemoteChats: true })
+
+  test('the headings both lists show never blink', async ({ page }, { project }) => {
+    await page.goto('/')
+    if (project.name === 'tablet')
+      await page.getByRole('button', { name: /Open sidebar|Seitenleiste öffnen/ }).click()
+    const row = page.locator('[data-section="done"] li').filter({ visible: true })
+    await expect(row).toHaveCount(1)
+    // The list's own entrance on the first load is over.
+    await expect(page.locator('[data-section] > .motion-fade-in')).toHaveCount(0)
+    const tab = page.getByRole('tab', { name: 'studio-pc' }).filter({ visible: true })
+    // The lowest opacity the heading had in any frame, over whichever of the two lists shows it.
+    const lowest = page.evaluate(async () => {
+      const opacityOf = (element: Element) => {
+        if (getComputedStyle(element).visibility === 'hidden') return 0
+        let opacity = 1
+        for (let at: Element | null = element; at; at = at.parentElement)
+          opacity *= Number(getComputedStyle(at).opacity)
+        return opacity
+      }
+      let least = 1
+      let hasSwitched = false
+      const start = performance.now()
+      while (performance.now() - start < 1500) {
+        await new Promise(requestAnimationFrame)
+        const headings = [...document.querySelectorAll('[data-switch-part="heading-needs"]')]
+        // Both lists are there while one replaces the other.
+        hasSwitched ||= headings.length > 1
+        least = Math.min(least, Math.max(0, ...headings.map(opacityOf)))
+      }
+      return { least, hasSwitched }
+    })
+    await tab.click()
+
+    expect(await lowest).toEqual({ least: 1, hasSwitched: true })
+    await expect(row).toHaveCount(1)
+    await expect(page.locator('[data-switch-part="heading-needs"]')).toHaveCount(1)
+  })
+})
+
 // Without a stored token Bull asks for one; this screen needs no bridge.
 plain('layout holds on the token screen', async ({ page, isMobile }) => {
   await page.goto('/')

@@ -1,5 +1,6 @@
 import { test as base, type WebSocketRoute } from '@playwright/test'
 import { SOCKET_PATH, type BridgeMessage, type ClientMessage } from '../../bridge/src/protocol'
+import type { AgentdEvent } from '../../src/types/agentd.type'
 import { answerOf } from './agentdAnswers'
 
 /**
@@ -21,11 +22,23 @@ interface FakeBridge {
   isUp: boolean
 }
 
-export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>({
+/** A tab id is unique over all machines; with its own one, a machine's chat opens as its own. */
+const onMachine = (answer: AgentdEvent, machine: string): AgentdEvent =>
+  answer.type === 'tabs'
+    ? { ...answer, tabs: answer.tabs.map((tab) => ({ ...tab, tab: `${machine}-${tab.tab}` })) }
+    : answer
+
+export const test = base.extend<{
+  machines: string[]
+  hasRemoteChats: boolean
+  fakeBridge: FakeBridge
+}>({
   /** The bridge's other machines; all answer like its own, `OFFLINE_MACHINE` is off */
   machines: [[], { option: true }],
+  /** Each of them has a running chat of its own */
+  hasRemoteChats: [false, { option: true }],
   fakeBridge: [
-    async ({ page, machines }, use) => {
+    async ({ page, machines, hasRemoteChats }, use) => {
       const now = Date.now()
       let current: WebSocketRoute | null = null
       let connection = 0
@@ -56,7 +69,10 @@ export const test = base.extend<{ machines: string[]; fakeBridge: FakeBridge }>(
           send({ type: 'sent', seq: message.seq, connection: mine })
           const request = JSON.parse(message.line)
           const answer = answerOf(request, request.id ?? null, now)
-          if (answer) send({ type: 'event', line: JSON.stringify(answer) })
+          if (!answer) return
+          const sent =
+            hasRemoteChats && message.machine ? onMachine(answer, message.machine) : answer
+          send({ type: 'event', line: JSON.stringify(sent) })
         })
       })
       await use(bridge)

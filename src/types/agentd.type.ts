@@ -390,6 +390,8 @@ export type AgentdEvent =
   | { type: 'worktree_tidied'; id: number | null; outcome: WorktreeTidying }
   /** Without a diff, the review shows the chat's own edits and says why */
   | { type: 'file_diff'; id: number | null; answer: FileDiff }
+  /** `data` is base64; a missing or unreadable image is an `error` instead */
+  | { type: 'chat_image'; id: number | null; media_type: string; data: string }
   /** Empty while the session has no transcript or never started a subagent */
   | { type: 'subagent_history'; id: number | null; agents: SubagentTranscript[] }
   /** Sent by the app, not agentd: the connection to a machine ended; `null` is this computer. */
@@ -507,6 +509,18 @@ export type AgentdRequest =
   | { op: 'list_files'; cwd: string; limit: number }
   /** A file's changes in the working tree against `HEAD`; `path` may be relative to `cwd` */
   | { op: 'file_diff'; cwd: string; path: string }
+  /**
+   * An image Claude embeds; a relative `path` is looked up where the session worked, starting at the
+   * message that shows it (`null` while it streams), then in `cwd`
+   */
+  | {
+      op: 'chat_image'
+      profile: string | null
+      session_id: string | null
+      message_id: string | null
+      cwd: string
+      path: string
+    }
   /** One `!` command in the chat's folder, through Git Bash on Windows */
   | { op: 'run_shell'; cwd: string; command: string }
   /** Hands a control request (`get_context_usage`, `rewind_files`, ...) to the tab's Claude */

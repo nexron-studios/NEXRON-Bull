@@ -175,6 +175,7 @@ const shellOutputAt = (index: number) => {
       <ChatMarkdown
         v-else-if="block.type === 'text'"
         :text="block.text"
+        :message-id="message.uuid"
         :has-callout-actions="isLatestAnswer"
       />
       <ChatImageGallery

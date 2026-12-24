@@ -14,6 +14,7 @@ import ChatBackgroundBar from '@/components/chat/ChatBackgroundBar.vue'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 import ChatContextDialog from '@/components/chat/ChatContextDialog.vue'
 import ChatHistorySkeleton from '@/components/chat/ChatHistorySkeleton.vue'
+import ChatImageLightbox from '@/components/chat/ChatImageLightbox.vue'
 import ChatLimitNudge from '@/components/chat/ChatLimitNudge.vue'
 import ChatLimitWaitingCard from '@/components/chat/ChatLimitWaitingCard.vue'
 import ChatLiveBlock from '@/components/chat/ChatLiveBlock.vue'
@@ -38,6 +39,7 @@ import { useChatSearch } from '@/composables/useChatSearch'
 import { useDoubleEscape } from '@/composables/useDoubleEscape'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { provideImageNameScope } from '@/composables/useImageNameScope'
+import { provideImagePreview } from '@/composables/useImagePreview'
 import { provideChatFolder } from '@/composables/useChatFolder'
 import { provideCalloutTarget } from '@/composables/useCalloutTarget'
 import { provideMarkupTarget } from '@/composables/useMarkupTarget'
@@ -54,6 +56,7 @@ import type { QueuedPromptProps } from '@/types/agentd.type'
 import { latestAnswerOf } from '@/utils/answerCallouts'
 import { askOf, type ChatTabState } from '@/utils/chatTab'
 import { buildStream, firstTurnIndexOf } from '@/utils/chatStream'
+import type { LightboxImage } from '@/utils/attachments'
 import type { PendingImage } from '@/utils/content'
 import type { Delivery } from '@/utils/pendingPrompts'
 import { resultsByToolId } from '@/utils/toolPairs'
@@ -216,6 +219,12 @@ provideCalloutTarget({
 })
 provideImageNameScope(() => ({ tabId: tab.id, machine: tab.machine, sessionId: tab.sessionId }))
 provideChatFolder(() => tab.cwd)
+const previewImages = ref<LightboxImage[]>([])
+const isPreviewOpen = ref(false)
+provideImagePreview((image) => {
+  previewImages.value = [image]
+  isPreviewOpen.value = true
+})
 // "Bearbeiten" under a sent prompt goes back to before it through the rewind dialog.
 providePromptEdit(usePromptEditOf(() => tab))
 
@@ -434,6 +443,12 @@ const handlePreviewClick = (event: MouseEvent) => {
     <ChatActivitySheet v-if="isCompact" v-model:open="isActivityOpen" :tab />
     <ChatContextDialog v-if="isCompact" :tab-id="tab.id" />
     <ChatRewindDialog :tab-id="tab.id" @rewound="composer?.focus()" />
+    <ChatImageLightbox
+      v-if="previewImages.length"
+      v-model:open="isPreviewOpen"
+      :index="0"
+      :images="previewImages"
+    />
     <ReviewDialog :tab @insert="composer?.takeReview($event)" />
   </section>
 </template>

@@ -19,6 +19,7 @@ use crate::chat;
 use crate::claude;
 use crate::commands;
 use crate::models;
+use crate::chat_image;
 use crate::file_diff;
 use crate::files;
 use crate::shell;
@@ -90,6 +91,8 @@ pub enum DaemonError {
     Removal(#[from] removal::RemovalError),
     #[error(transparent)]
     ProfileSetup(#[from] profile_setup::ProfileSetupError),
+    #[error(transparent)]
+    ChatImage(#[from] chat_image::ChatImageError),
     #[error(transparent)]
     Io(#[from] io::Error),
 }
@@ -398,6 +401,13 @@ impl<W: Write + Send + 'static> Daemon<W> {
             Request::Configure { tab, permission_mode, model, effort } => self.configure(id, &tab, permission_mode, model, effort),
             Request::FileDiff { cwd, path } => {
                 self.answer_later(move || Event::FileDiff { id, answer: file_diff::file_diff(&cwd, &path) });
+                Ok(())
+            }
+            Request::ChatImage { profile, session_id, message_id, cwd, path } => {
+                self.answer_later(move || match chat_image(profile, session_id.as_deref(), message_id.as_deref(), &cwd, &path) {
+                    Ok(image) => Event::ChatImage { id, media_type: image.media_type, data: image.data },
+                    Err(err) => Event::Error { id, tab: None, message: err.to_string() },
+                });
                 Ok(())
             }
             Request::ProfileDefaults { profile } => profile_dir(profile)
@@ -982,6 +992,21 @@ fn rewind_points(profile: Option<PathBuf>, session_id: &str) -> Result<Vec<rewin
     }
 }
 
+fn chat_image(
+    profile: Option<PathBuf>,
+    session_id: Option<&str>,
+    message_id: Option<&str>,
+    cwd: &str,
+    path: &str,
+) -> Result<chat_image::ChatImage, DaemonError> {
+    let transcript = match session_id {
+        Some(session_id) => find_transcript(profile, session_id)?,
+        None => None,
+    };
+    let transcript = transcript.map(std::fs::read).transpose()?.unwrap_or_default();
+    Ok(chat_image::read(path, cwd, &String::from_utf8_lossy(&transcript), message_id)?)
+}
+
 fn subagent_history(profile: Option<PathBuf>, session_id: &str) -> Result<Vec<subagents::SubagentTranscript>, DaemonError> {
     match find_transcript(profile, session_id)? {
         Some(path) => Ok(subagents::transcripts_beside(&path)?),
@@ -1021,6 +1046,7 @@ fn tab_of(request: &Request) -> Option<String> {
         | Request::SetShutdown { .. }
         | Request::ListFiles { .. }
         | Request::FileDiff { .. }
+        | Request::ChatImage { .. }
         | Request::RunShell { .. }
         | Request::RewindPoints { .. }
         // A refused control request is no failure of the tab, see `control_event`.

@@ -1027,27 +1027,87 @@ describe('useChatStore: in a browser through the bridge', () => {
   })
 
   it('should open them once a machine that was off at the start answers', async () => {
+    vi.useFakeTimers()
     let tabs: (typeof running)[] | null = null
     const chat = watchingWindow(() => tabs)
-    await vi.waitFor(() => expect(asksOnMainPc()).toBe(1))
-    expect(chat.tabs).toEqual([])
+    await vi.advanceTimersByTimeAsync(0)
+    expect([chat.tabs, asksOnMainPc()]).toEqual([[], 1])
 
     tabs = [running]
+    await vi.advanceTimersByTimeAsync(30_000)
 
-    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+    expect(placesOf(chat)).toEqual([['t9', 'main-pc']])
+    vi.useRealTimers()
   })
 
-  it('should attach again to a machine without tabs here after its connection dropped', async () => {
+  it('should give a dropped machine without tabs here time to replace its agentd', async () => {
+    vi.useFakeTimers()
     let tabs: (typeof running)[] = []
     const chat = watchingWindow(() => tabs)
-    await vi.waitFor(() => expect(asksOnMainPc()).toBe(1))
-    // Lets the attach settle: only an attached machine loses its connection.
-    await new Promise((resolve) => setTimeout(resolve))
+    await vi.advanceTimersByTimeAsync(0)
     tabs = [running]
 
     emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(asksOnMainPc()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1_000)
 
+    expect(placesOf(chat)).toEqual([['t9', 'main-pc']])
+    vi.useRealTimers()
+  })
+
+  it('should try a listed machine again whatever its first attach failed with', async () => {
+    vi.useFakeTimers()
+    let isRefused = true
+    const chat = watchingWindow(() => {
+      if (isRefused) throw new Error('connection to main-pc is closed')
+      return [running]
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    isRefused = false
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(placesOf(chat)).toEqual([['t9', 'main-pc']])
+    vi.useRealTimers()
+  })
+
+  it('should not open a removed tab again while its undo is shown', async () => {
+    const chat = watchingWindow(() => [running])
+    chat.tabs = [liveTab('t9', 'main-pc')]
+    await vi.waitFor(() => expect(asksOnMainPc()).toBeGreaterThan(0))
+    await new Promise((resolve) => setTimeout(resolve))
+    const [saved] = chat.tabs
+
+    chat.close('t9', false)
+    const asksBefore = asksOnMainPc()
+    emit({ type: 'started', tab: 'other' } as AgentdEvent)
+    await vi.waitFor(() => expect(asksOnMainPc()).toBeGreaterThan(asksBefore))
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(chat.tabs).toEqual([])
+
+    chat.restoreTabs([{ tab: saved, index: 0 }])
+    expect(placesOf(chat)).toEqual([['t9', 'main-pc']])
+  })
+
+  it('should not save a chat watched on another machine as the open one', async () => {
+    const chat = watchingWindow(() => [running])
     await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+
+    chat.activeId = 't9'
+    await nextTick()
+
+    expect(useSavedTabsStore().activeId).toBeNull()
+  })
+
+  it('should keep a watched tab with an unsent prompt when its machine leaves the list', async () => {
+    const chat = watchingWindow(() => [running])
+    await vi.waitFor(() => expect(placesOf(chat)).toEqual([['t9', 'main-pc']]))
+    useHeldPromptsStore().hold('t9', { text: 'held', images: [] })
+
+    chat.watchMachines([])
+
+    expect([chat.isOnlyWatched('t9'), placesOf(chat)]).toEqual([false, [['t9', 'main-pc']]])
   })
 
   it('should drop watched tabs that ended while their machine was away, but not the open one', async () => {

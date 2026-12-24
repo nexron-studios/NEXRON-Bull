@@ -2,6 +2,7 @@ pub mod attach;
 pub mod branches;
 pub mod catalog;
 pub mod chat;
+pub mod chat_image;
 pub mod claude;
 pub mod claude_copy;
 pub mod daemon;

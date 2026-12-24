@@ -37,8 +37,12 @@ export const useWatchedTabsStore = defineStore('watchedTabs', () => {
     adopted.value = adopted.value.filter((known) => known !== id)
   }
 
+  const unmarkClosed = (id: string) => {
+    closed.value = closed.value.filter((known) => known !== id)
+  }
+
   const isAdopted = (id: string) => adopted.value.includes(id)
   const isClosed = (id: string) => closed.value.includes(id)
 
-  return { markAdopted, markClosed, isAdopted, isClosed }
+  return { markAdopted, markClosed, unmarkClosed, isAdopted, isClosed }
 })

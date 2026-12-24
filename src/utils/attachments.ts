@@ -188,7 +188,7 @@ export const renameExtension = (name: string, mediaType: ImageType) => {
   return `${dot > 0 ? name.slice(0, dot) : name}.${extensionOf(mediaType)}`
 }
 
-const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i
+export const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp)$/i
 
 /**
  * A file name for saving: the name as shown, with the extension of the actual type. Claude Code

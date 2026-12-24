@@ -11,8 +11,8 @@ export interface AgentdTransport {
   onLine: (listener: (line: string) => void) => Promise<() => void>
   /**
    * Called when the app may attach to its tabs, with the machines to ask besides the ones it has
-   * tabs on: none in the app window (once; it started its own tabs), every machine the bridge
-   * reaches in a browser (on every sign-in; it learns of tabs only by asking).
+   * tabs on: this one in the app window (once; `useRemoteChats` adds the others), every machine the
+   * bridge reaches in a browser (on every sign-in; it learns of tabs only by asking).
    */
   onReady: (listener: (machines: Machine[]) => void) => () => void
 }

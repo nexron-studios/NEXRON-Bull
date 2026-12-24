@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import type { AgentdEvent, ChatMessage } from '../../src/types/agentd.type'
 
 /**
@@ -9,6 +10,8 @@ import type { AgentdEvent, ChatMessage } from '../../src/types/agentd.type'
 const DAY_MS = 24 * 60 * 60 * 1000
 const PROJECT = 'C:\\dev\\projects\\demo-app'
 export const OPEN_CHAT_TITLE = 'Calendar: month view'
+/** The one picture `chat_image` does not find */
+export const MISSING_IMAGE = 'gone.png'
 export const ANSWER_TEXT = 'I will read the week view first.'
 
 const at = (now: number) => new Date(now - 10 * 60 * 1000).toISOString()
@@ -60,7 +63,7 @@ export const setHistory = (messages: ChatMessage[] | null) => {
   longHistory = messages
 }
 
-type Request = { op: string; days?: number; tab?: string }
+type Request = { op: string; days?: number; tab?: string; path?: string }
 
 export const answerOf = (request: Request, id: number | null, now: number): AgentdEvent | null => {
   switch (request.op) {
@@ -147,6 +150,22 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
                 resets_at: new Date(now + 4 * DAY_MS).toISOString()
               }
             ]
+          },
+          // Ultra has no 5-hour window, only the week.
+          {
+            profile: 'work',
+            label: 'work',
+            email: 'work@example.com',
+            plan: 'ultra',
+            fetched_ms: now,
+            problem: null,
+            windows: [
+              {
+                key: 'seven_day',
+                used_percent: 10,
+                resets_at: new Date(now + 2.5 * DAY_MS).toISOString()
+              }
+            ]
           }
         ]
       }
@@ -180,6 +199,15 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
         sessions: days.map((day) => ({ day, project: PROJECT, sessions: 2 }))
       }
     }
+    case 'chat_image':
+      return request.path === MISSING_IMAGE
+        ? { type: 'error', id, tab: null, message: `image ${MISSING_IMAGE} not found` }
+        : {
+            type: 'chat_image',
+            id,
+            media_type: 'image/png',
+            data: readFileSync('public/icons/icon-512.png', 'base64')
+          }
     case 'branch':
       return { type: 'branch', id, branch: 'main', worktree_root: null, is_submodule: false }
     case 'profile_defaults':

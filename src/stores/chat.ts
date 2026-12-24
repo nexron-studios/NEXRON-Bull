@@ -1013,6 +1013,7 @@ export const useChatStore = defineStore(
       for (const { tab, index } of [...saved].sort((a, b) => a.index - b.index))
         if (!next.some((open) => open.id === tab.id)) next.splice(index, 0, newTab(tab))
       tabs.value = next
+      for (const { tab } of saved) attach.allowAgain(tab.id)
     }
 
     /**
@@ -1032,7 +1033,10 @@ export const useChatStore = defineStore(
       try {
         await agentdService.ask<'closed'>({ op: 'close', tab: tab.id }, tab.machine)
       } catch (error) {
-        if (!isUnknownOpError(error, 'close')) throw error
+        if (!isUnknownOpError(error, 'close')) {
+          attach.allowAgain(tab.id)
+          throw error
+        }
         // An agentd from before removal sync: the other apps keep the tab, but Claude stops.
         if (tab.status !== 'ended' || isDisconnected(tab))
           await agentdService.send({ op: 'stop', tab: tab.id }, tab.machine)
@@ -1048,7 +1052,7 @@ export const useChatStore = defineStore(
     }
 
     /** The tab leaves this app only; Claude and the other apps are left alone. */
-    const drop = (id: string) => {
+    const drop = (id: string, isMachineGone = false) => {
       const tab = tabOf(id)
       lastKnown.delete(id)
       unrefreshed.delete(id)
@@ -1066,7 +1070,8 @@ export const useChatStore = defineStore(
       // On a phone no open chat is the list; another chat must not take the closed one's place.
       if (activeId.value === id)
         activeId.value = isPhone.value ? null : (tabs.value.at(-1)?.id ?? null)
-      if (tab) refreshRecent(tab.machine)
+      // Asking a machine taken off the list would connect to it again.
+      if (tab && !isMachineGone) refreshRecent(tab.machine)
     }
 
     /** The turn that ended at `at` finished while the user looked elsewhere. */
@@ -1133,11 +1138,15 @@ export const useChatStore = defineStore(
     // Claude outlives the app on every machine; restored tabs pick up where it is now.
     agentdService.onReady(attach.attachAll)
 
+    const isRemoteWatched = (tab: ChatTabState | null) =>
+      !!tab?.machine && attach.isWatchedOnly(tab.id)
+
     // Runs only when a saved field changes, never for a streamed token. A watched tab is not
     // saved: adoption brings it back while it runs, and restored it would count as this app's own.
     watch(
       () => ({
-        activeId: activeId.value,
+        // Another machine may be off at the next start; the window would open on no chat.
+        activeId: isRemoteWatched(activeTab.value) ? null : activeId.value,
         tabs: tabs.value.filter((tab) => !attach.isWatchedOnly(tab.id)).map(savedTabOf)
       }),
       saved.save
@@ -1185,6 +1194,8 @@ export const useChatStore = defineStore(
       queueSend,
       stopAndWait,
       reattach,
+      watchMachines: attach.watchMachines,
+      isOnlyWatched: attach.isOnlyWatched,
       clearChat,
       setMuted,
       setContextWindow,

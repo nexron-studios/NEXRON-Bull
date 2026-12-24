@@ -3,6 +3,7 @@ import hljs from 'highlight.js/lib/common'
 import i18n from '@/i18n'
 import { calloutOf, type CalloutProps } from '@/utils/callouts'
 import { localPathOf } from '@/utils/localPath'
+import { embedAt, localImagePathOf } from '@/utils/localImage'
 import type { SystemName } from '@/utils/platform'
 import { isLocalUrl } from '@/utils/previewUrl'
 
@@ -100,6 +101,34 @@ const imagesAsLinks = (md: InstanceType<typeof MarkdownIt>) => {
   }
 }
 
+// A picture file Claude shows, as `![[render.png]]` (Obsidian) or `![Render](out/render.png)`: an
+// empty place that ChatMarkdown fills with the image agentd reads, wherever it stands (a callout, a
+// list). Loads nothing from the web, so it is safe where `imagesAsLinks` is not.
+const localImages = (md: InstanceType<typeof MarkdownIt>) => {
+  const placeOf = (path: string, label: string) =>
+    `<span data-image="${escape(path)}" data-label="${escape(label)}"></span>`
+  const asLink = md.renderer.rules.image
+
+  md.inline.ruler.before('image', 'image_embed', (state, silent) => {
+    const embed = embedAt(state.src, state.pos)
+    if (!embed) return false
+    if (!silent) state.push('image_embed', '', 0).meta = embed
+    state.pos += embed.length
+    return true
+  })
+  md.renderer.rules.image_embed = (tokens, index) => {
+    const { path, label } = tokens[index].meta as { path: string; label: string }
+    return isInsideLink(tokens, index) ? escape(label) : placeOf(path, label)
+  }
+  md.renderer.rules.image = (tokens, index, options, env, self) => {
+    const token = tokens[index]
+    const path = localImagePathOf(String(token.attrGet('src') ?? ''))
+    if (!path || isInsideLink(tokens, index))
+      return asLink?.(tokens, index, options, env, self) ?? ''
+    return placeOf(path, self.renderInlineAsText(token.children ?? [], options, env))
+  }
+}
+
 // Tables get a frame like the code blocks (main.css, `.md-table`) that scrolls sideways on its
 // own, so a wide table never pushes the chat wider than the screen.
 const framedTables = (md: InstanceType<typeof MarkdownIt>) => {
@@ -149,6 +178,7 @@ export const markdown = new MarkdownIt({
   .use(previewLinks)
   .use(pathButtons)
   .use(imagesAsLinks)
+  .use(localImages)
   .use(framedTables)
 
 // One line of Claude's words outside the chat (a step of its plan, an "Offen" point in the panel):

@@ -242,6 +242,8 @@ export default {
     attachment_count: '{count} von {max} Bildern',
     remove_image: '{name} entfernen',
     open_image: '{name} ansehen',
+    image_loading: '{name} wird geladen',
+    image_unavailable: '{name} lässt sich nicht anzeigen',
     drop_files: 'Dateien hier ablegen',
     drop_read_failed: 'Nicht lesbar: {names}.',
     drop_copy_failed: '{names} ließ sich nicht auf {machine} kopieren.',

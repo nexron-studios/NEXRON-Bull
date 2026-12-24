@@ -516,6 +516,29 @@ fn diffs_changed_new_and_deleted_files_against_head() {
 }
 
 #[test]
+fn reads_an_embedded_image_from_a_folder_the_session_worked_in() {
+    let (profile, cwd, work) = (temp_dir("image-profile"), temp_dir("image-cwd"), temp_dir("image-work"));
+    let project = profile.join("projects").join("p");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("s-image.jsonl"), json!({ "type": "assistant", "cwd": work }).to_string()).unwrap();
+    std::fs::write(work.join("a.png"), b"\x89PNG\r\n").unwrap();
+    let mut agentd = Agentd::spawn();
+    let request = |id: u64, path: &str| {
+        json!({ "id": id, "op": "chat_image", "profile": profile, "session_id": "s-image", "cwd": cwd, "path": path })
+    };
+
+    agentd.send(request(80, "a.png"));
+    assert_eq!(
+        agentd.expect(|e| e["id"] == 80),
+        json!({ "type": "chat_image", "id": 80, "media_type": "image/png", "data": "iVBORw0K" })
+    );
+
+    agentd.send(request(81, "gone.png"));
+    let missing = agentd.expect(|e| e["id"] == 81);
+    assert_eq!((&missing["type"], &missing["message"]), (&json!("error"), &json!("image gone.png not found")));
+}
+
+#[test]
 fn changes_mode_model_and_effort_of_a_running_session() {
     let mut agentd = Agentd::spawn();
     let (profile, cwd) = (temp_dir("configure-profile"), temp_dir("configure-cwd"));

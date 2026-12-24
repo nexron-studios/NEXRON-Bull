@@ -139,6 +139,42 @@ describe('renderInline', () => {
   })
 })
 
+describe('local images', () => {
+  const placeOf = (path: string, label: string) =>
+    `<span data-image="${path}" data-label="${label}"></span>`
+
+  it('should leave a place for a file embedded like in Obsidian, one per line', () => {
+    expect(markdown.render('![[render_1x3_a.png]]\n![[out/b c.JPG|Seite]]')).toBe(
+      `<p>${placeOf('render_1x3_a.png', 'render_1x3_a.png')}<br>\n${placeOf('out/b c.JPG', 'Seite')}</p>\n`
+    )
+  })
+
+  it('should leave a place for a markdown image that names a file', () => {
+    expect(markdown.render('![Schale](C:\\me\\out\\a.png)')).toBe(
+      `<p>${placeOf('C:\\me\\out\\a.png', 'Schale')}</p>\n`
+    )
+  })
+
+  it('should leave one inside a callout too', () => {
+    const [segment] = renderSegments('> [!preview] So siehst du es\n> ![[a.png]]')
+    expect(segment?.html).toBe(`<p>${placeOf('a.png', 'a.png')}</p>\n`)
+  })
+
+  it('should keep other embeds, code and web addresses as they were', () => {
+    expect(markdown.render('![[note.md]]')).toBe('<p>![[note.md]]</p>\n')
+    expect(markdown.render('`![[a.png]]`')).toBe('<p><code>![[a.png]]</code></p>\n')
+    expect(markdown.render('![a](//attacker.test/a.png)')).toBe(
+      '<p><a href="//attacker.test/a.png">a</a></p>\n'
+    )
+  })
+
+  it('should escape what Claude wrote into the place', () => {
+    expect(markdown.render('![[a"><b>.png]]')).toBe(
+      `<p>${placeOf('a&quot;&gt;&lt;b&gt;.png', 'a&quot;&gt;&lt;b&gt;.png')}</p>\n`
+    )
+  })
+})
+
 describe('images', () => {
   it('should turn a remote image into a link that loads nothing by itself', () => {
     expect(markdown.render('![Key](https://attacker.test/?k=secret)')).toBe(

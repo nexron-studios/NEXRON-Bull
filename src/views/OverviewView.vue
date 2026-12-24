@@ -7,6 +7,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import NchClawdEmpty from '@/components/common/NchClawdEmpty.vue'
 import NchIconButton from '@/components/common/NchIconButton.vue'
+import NchShortcutHint from '@/components/common/NchShortcutHint.vue'
 import { Button } from '@/components/ui/button'
 import OverviewActivitySection from '@/components/overview/OverviewActivitySection.vue'
 import OverviewDoneSection from '@/components/overview/OverviewDoneSection.vue'
@@ -177,13 +178,15 @@ const resume = ({ source, machine }: DoneSession) => {
         <NchClawdEmpty
           v-else
           :title="t('overview.running_empty_title')"
-          :hint="
-            isPhone
-              ? t('overview.running_empty_hint_phone')
-              : t('overview.running_empty_hint', { key: labelOf(NEW_SESSION_CHORD) })
-          "
+          :hint="t('overview.running_empty_hint_phone')"
           class="min-h-56 flex-none"
         >
+          <template v-if="!isPhone" #hint>
+            <NchShortcutHint
+              keypath="overview.running_empty_hint"
+              :key-label="labelOf(NEW_SESSION_CHORD)"
+            />
+          </template>
           <Button class="motion-press touch-manipulation" @click="emit('new')">
             <Plus class="size-4" aria-hidden="true" />
             {{ t('sidebar.new_session') }}

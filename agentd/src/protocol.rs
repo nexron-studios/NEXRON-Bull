@@ -138,6 +138,15 @@ pub enum Request {
     },
     /// A file's changes in the working tree against `HEAD`; `path` may be relative to `cwd`.
     FileDiff { cwd: String, path: String },
+    /// An image file Claude embeds in its answer. A relative `path` is looked up in the folders the
+    /// session worked in, starting at the message that shows it, then in `cwd`.
+    ChatImage {
+        profile: Option<PathBuf>,
+        session_id: Option<String>,
+        message_id: Option<String>,
+        cwd: String,
+        path: String,
+    },
 }
 
 /// The app's limit settings, the same on every machine. Accounts are named by their label
@@ -411,4 +420,6 @@ pub enum Event {
     ProfileDefaults { id: Option<u64>, defaults: ProfileDefaults },
     /// The diff, or why there is none; the app then falls back to the chat's edits.
     FileDiff { id: Option<u64>, answer: FileDiff },
+    /// `data` is base64; a missing or unreadable image comes as `Error` instead.
+    ChatImage { id: Option<u64>, media_type: &'static str, data: String },
 }

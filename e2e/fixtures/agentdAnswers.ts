@@ -150,6 +150,22 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
                 resets_at: new Date(now + 4 * DAY_MS).toISOString()
               }
             ]
+          },
+          // Ultra has no 5-hour window, only the week.
+          {
+            profile: 'work',
+            label: 'work',
+            email: 'work@example.com',
+            plan: 'ultra',
+            fetched_ms: now,
+            problem: null,
+            windows: [
+              {
+                key: 'seven_day',
+                used_percent: 10,
+                resets_at: new Date(now + 2.5 * DAY_MS).toISOString()
+              }
+            ]
           }
         ]
       }

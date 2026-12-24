@@ -102,11 +102,10 @@ const CHAT_NAME_ID_LENGTH = 4
  * so the Agent Dashboard, other sessions and the Claude app point at the same chat.
  */
 export const chatNameOf = (cwd: string, sessionId: string): string =>
-  `${folderNameOf(cwd)}${chatNameSuffixOf(sessionId)}`
+  `${folderNameOf(cwd)}-${shortIdOf(sessionId)}`
 
-/** The part of the name that tells chats in one folder apart, kept whole when the name truncates. */
-export const chatNameSuffixOf = (sessionId: string): string =>
-  `-${sessionId.slice(0, CHAT_NAME_ID_LENGTH)}`
+/** The part every name of the chat shares (`1a87`); rows show it without the folder. */
+export const shortIdOf = (sessionId: string): string => sessionId.slice(0, CHAT_NAME_ID_LENGTH)
 
 /**
  * One transcript: a session moved to another account exists in both profiles under the same id.

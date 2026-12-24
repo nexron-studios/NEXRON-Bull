@@ -7,7 +7,7 @@ import ChatMutedMark from '@/components/chat/ChatMutedMark.vue'
 import ChatStatusIcon from '@/components/chat/ChatStatusIcon.vue'
 import ChatTitleText from '@/components/chat/ChatTitleText.vue'
 import SessionActionsMenu from '@/components/session/SessionActionsMenu.vue'
-import SessionChatName from '@/components/session/SessionChatName.vue'
+import SessionShortId from '@/components/session/SessionShortId.vue'
 import SessionContextMenu from '@/components/session/SessionContextMenu.vue'
 import SessionRowBackground from '@/components/session/SessionRowBackground.vue'
 import SessionRowBadges from '@/components/session/SessionRowBadges.vue'
@@ -118,13 +118,11 @@ const background = computed(() => (isEmpty.value ? [] : backgroundWorkOf(row.tab
           <span
             class="flex w-40 min-w-0 shrink-0 items-center gap-1.5 text-meta text-muted-foreground"
           >
-            <Folder class="size-3.5 shrink-0" aria-hidden="true" />
-            <SessionChatName
-              v-if="row.tab.sessionId"
-              :cwd="row.tab.cwd"
-              :session-id="row.tab.sessionId"
-            />
-            <span v-else class="truncate">{{ row.folder }}</span>
+            <SessionShortId v-if="row.tab.sessionId" :session-id="row.tab.sessionId" />
+            <template v-else>
+              <Folder class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ row.folder }}</span>
+            </template>
           </span>
           <span
             class="shrink-0 overflow-hidden rounded-sm border border-border px-1.5 text-meta text-subtle"
@@ -151,13 +149,11 @@ const background = computed(() => (isEmpty.value ? [] : backgroundWorkOf(row.tab
             <ChatMutedMark v-if="row.tab.isMuted" />
           </span>
           <span class="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
-            <Folder class="size-3.5 shrink-0" aria-hidden="true" />
-            <SessionChatName
-              v-if="row.tab.sessionId"
-              :cwd="row.tab.cwd"
-              :session-id="row.tab.sessionId"
-            />
-            <span v-else class="min-w-0 truncate">{{ row.folder }}</span>
+            <SessionShortId v-if="row.tab.sessionId" :session-id="row.tab.sessionId" />
+            <template v-else>
+              <Folder class="size-3.5 shrink-0" aria-hidden="true" />
+              <span class="min-w-0 truncate">{{ row.folder }}</span>
+            </template>
             <span
               class="shrink-0 overflow-hidden rounded-sm border border-border px-1.5 text-subtle"
             >

@@ -9,20 +9,21 @@ import { useTabAccountKey } from '@/composables/useTabAccountKey'
 import { copyText } from '@/lib/clipboard'
 import type { ChatTabState } from '@/utils/chatTab'
 import type { CardStatus } from '@/utils/sessionCard'
-import { chatNameOf, folderNameOf } from '@/utils/sessionList'
+import { folderNameOf, shortIdOf } from '@/utils/sessionList'
 
-// Who the card is about, like the Agent Dashboard's card head: folder › chat name, the account,
-// the status on the right. The name gives way last: the account truncates first. A click on the
-// name copies the full session ID; the card opens on any click outside a button. A tap goes to
-// the card like on a sidebar row: on a phone the name is where a tap to open it lands.
+// Who the card is about: folder › the ID part of the chat's name (`me › 1a87`), the account, the
+// status on the right. The full name `me-1a87` would repeat the folder. The ID gives way last: the
+// account truncates first. A click on it copies the full session ID; the card opens on any click
+// outside a button. A tap goes to the card like on a sidebar row: on a phone the ID is where a tap
+// to open it lands.
 const { tab, status } = defineProps<{ tab: ChatTabState; status: CardStatus }>()
 
 const { t } = useI18n()
 const accountKey = useTabAccountKey(() => tab)
 
 const folder = computed(() => folderNameOf(tab.cwd))
-// A chat gets its fixed name with its session; until then the folder alone names it.
-const chatName = computed(() => (tab.sessionId ? chatNameOf(tab.cwd, tab.sessionId) : null))
+// A chat gets its ID with its session; until then the folder alone names it.
+const shortId = computed(() => (tab.sessionId ? shortIdOf(tab.sessionId) : null))
 
 const copyId = () => {
   if (tab.sessionId) void copyText(tab.sessionId)
@@ -35,17 +36,17 @@ const copyId = () => {
       <span class="flex min-w-0 items-center gap-1.5">
         <LayoutPanelTop class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="truncate">
-          <template v-if="chatName">
+          <template v-if="shortId">
             <span class="text-muted-foreground">{{ folder }} › </span>
             <Tooltip>
               <TooltipTrigger as-child>
                 <button
                   type="button"
-                  class="inline cursor-copy rounded-sm font-semibold outline-none hover:text-subtle focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pointer-events-none"
-                  :aria-label="t('overview.card.copy_session_id', { name: chatName })"
+                  class="inline cursor-copy rounded-sm font-mono font-semibold outline-none hover:text-subtle focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pointer-events-none"
+                  :aria-label="t('overview.card.copy_session_id', { name: shortId })"
                   @click="copyId"
                 >
-                  {{ chatName }}
+                  {{ shortId }}
                 </button>
               </TooltipTrigger>
               <TooltipContent>

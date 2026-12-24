@@ -2,16 +2,19 @@
 //! keeps the answer by session id and tells the app.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use crate::catalog;
 use crate::claude;
 use crate::daemon::Daemon;
+use crate::paths::find_transcript;
 use crate::protocol::Event;
+use crate::session_move::Carried;
 use crate::titles;
 
 /// One message to name: the session it went to, its account and its text.
@@ -84,6 +87,21 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let rename = json!({ "subtype": "rename_session", "title": name, "source": "host" });
         if let Err(err) = self.control(tab, rename) {
             eprintln!("agentd: chat not renamed: {err}");
+        }
+    }
+
+    /// A long chat goes on under a new session id after an account move; it is still the same chat
+    /// and keeps its title. One Haiku never named takes what the lists showed for it.
+    pub(crate) fn inherit_title(&self, from: &Path, session_id: &str, carried: &Carried) {
+        if !carried.is_new {
+            return;
+        }
+        let title = self.titles.get(session_id).or_else(|| {
+            let transcript = find_transcript(Some(from.to_path_buf()), session_id).ok().flatten()?;
+            titles::clean(&catalog::title_of(&transcript)?)
+        });
+        if let Some(title) = title {
+            self.titles.set(&carried.session_id, &title, now_ms());
         }
     }
 

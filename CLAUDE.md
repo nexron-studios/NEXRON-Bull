@@ -52,7 +52,7 @@ Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
   (by ssh host without a port, then by name; read at each connection), else Windows, and sends that system's line from `machine_os.rs`. Apps ask `tabs` (`running` only from an older agentd); the
   browser and the app window open the tabs other apps started on every machine (`src/lib/runningTabs.ts`,
   attaching in `src/stores/chatAttach.ts`; the app window attaches to another machine once it answers the
-  sidebar's poll, `useSidebarMachine.ts`). Removing a
+  poll of the recent sessions, `useFollowMachines.ts`). Removing a
   tab in any app removes it everywhere: `close` (sent once the undo toast is gone) stops its Claude,
   agentd sends `closed` to every app, never starts that tab again and lists the last 200 removed in
   `tabs` (in memory) for an app that was away. Terminal, login and the machine

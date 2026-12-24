@@ -12,7 +12,6 @@ import { isUnreachableError } from '@/api/agentdErrors'
 import { recentKey, useMachines } from '@/composables/useAgentdCatalog'
 import { useAllRecentSessions } from '@/composables/useAllRecentSessions'
 import { useMachineNames } from '@/composables/useMachineNames'
-import { isDesktopApp } from '@/lib/platform'
 import { useChatStore } from '@/stores/chat'
 import type { ChatTabState } from '@/utils/chatTab'
 import type { MachineSegment } from '@/utils/machineTabs'
@@ -31,8 +30,7 @@ export type SwitcherKind = 'pending' | 'tabs' | 'none'
  */
 export const useSidebarMachine = createSharedComposable(() => {
   const { nameOf } = useMachineNames()
-  const chat = useChatStore()
-  const { tabs, activeTab } = storeToRefs(chat)
+  const { tabs, activeTab } = storeToRefs(useChatStore())
   const machines = useMachines()
   const storedMachine = useStorage(MACHINE_STORAGE_KEY, THIS_MACHINE)
   // The hosts of the last list that arrived; `null` until one ever did. While the list loads or
@@ -103,16 +101,6 @@ export const useSidebarMachine = createSharedComposable(() => {
       )
     })
   )
-  // The bridge names a browser every machine it reaches; the app window learns here which ones
-  // answer, and opens the chats running there.
-  if (isDesktopApp())
-    watch(
-      recents.answeredAt,
-      (answeredAt, previous) => {
-        for (const [host, at] of answeredAt) if (at !== previous?.get(host)) chat.follow(host)
-      },
-      { immediate: true }
-    )
   // One pass over the tabs for all segments; it runs on every streamed token.
   const tabsByMachine = computed(() => {
     const byMachine = new Map<string | null, ChatTabState[]>()

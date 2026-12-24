@@ -1000,20 +1000,51 @@ describe('useChatStore: in a browser through the bridge', () => {
     await vi.waitFor(() => expect(chat.tabs).toEqual([]))
   })
 
-  it('should open in the app window the tabs another window runs on this machine only', async () => {
+  /** The app window on another computer, watching two chats that run on `main-pc`. */
+  const watchingPc = async () => {
     runtime.isDesktopApp = true
-    ask.mockImplementation(async (message: { op: string }) => {
-      if (message.op === 'tabs') return { type: 'tabs', id: 1, tabs: [running] }
-      if (message.op === 'running') return { type: 'running', id: 3, tabs: [] }
-      return { type: 'history', id: 2, messages: [], has_more: false }
-    })
+    let infos = [running, { ...running, tab: 't10', session_id: 's10' }]
+    ask.mockImplementation(async (message: { op: string }) =>
+      message.op === 'tabs'
+        ? { type: 'tabs', id: 1, tabs: infos }
+        : { type: 'history', id: 2, messages: [], has_more: false }
+    )
     const chat = useChatStore()
+    chat.follow('main-pc')
+    await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9', 't10']))
+    await new Promise((resolve) => setTimeout(resolve))
+    return { chat, restartPc: () => (infos = []) }
+  }
 
-    ready.forEach((attach) => attach([null, 'main-pc']))
-    await vi.waitFor(() => expect(send).toHaveBeenCalled())
+  it('should open in the app window the tabs running on another machine', async () => {
+    const { chat } = await watchingPc()
 
-    expect(ask).toHaveBeenCalledWith({ op: 'tabs' }, 'main-pc')
-    expect(chat.tabs.map((tab) => [tab.id, tab.machine])).toEqual([['t9', null]])
+    expect(chat.tabs.map((tab) => tab.machine)).toEqual(['main-pc', 'main-pc'])
+  })
+
+  it('should drop watched chats that are gone once their machine is back, but not the open one', async () => {
+    const { chat, restartPc } = await watchingPc()
+    chat.activeId = 't9'
+    restartPc()
+
+    emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
+
+    await vi.waitFor(() => expect(chat.tabs.map((tab) => tab.id)).toEqual(['t9']))
+  })
+
+  it('should let go of a machine that left the list', async () => {
+    const { chat } = await watchingPc()
+    emit({ type: 'disconnected', machine: 'main-pc', connection: 1 })
+    ask.mockClear()
+
+    chat.unfollow('main-pc')
+    // Past the first reconnect try, which comes after 250 ms.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+
+    expect([chat.tabs, ask.mock.calls.filter(([message]) => message.op === 'tabs')]).toEqual([
+      [],
+      []
+    ])
   })
 
   it('should not save in the app window a tab another window started', async () => {

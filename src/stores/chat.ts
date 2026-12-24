@@ -1186,6 +1186,7 @@ export const useChatStore = defineStore(
       stopAndWait,
       reattach,
       follow: attach.follow,
+      unfollow: attach.unfollow,
       clearChat,
       setMuted,
       setContextWindow,

@@ -72,7 +72,7 @@ import { withImageNotes } from '@/utils/imageNotes'
 import { noteTextOf, type MarkNote } from '@/utils/markup'
 import { IMAGE_REF_SLOTS, imageRefFormatOf, withPlainImageRefs } from '@/utils/imageRefs'
 import { isWaitingTab, withLimit } from '@/utils/limits'
-import { moveItem } from '@/utils/order'
+import { moveItem, reorderWithin } from '@/utils/order'
 import {
   draftWithUnsent,
   isHeldWhile,
@@ -1068,8 +1068,9 @@ export const useChatStore = defineStore(
       if (tab?.sessionId) useRememberedSettingsStore().remember(tab.sessionId, tab)
       tabs.value = tabs.value.filter((t) => t.id !== id)
       // On a phone no open chat is the list; another chat must not take the closed one's place.
-      if (activeId.value === id)
-        activeId.value = isPhone.value ? null : (tabs.value.at(-1)?.id ?? null)
+      // Elsewhere one of the same machine does, the only ones in the tab bar.
+      const peers = tabs.value.filter((t) => isMachineGone || t.machine === tab?.machine)
+      if (activeId.value === id) activeId.value = isPhone.value ? null : (peers.at(-1)?.id ?? null)
       // Asking a machine taken off the list would connect to it again.
       if (tab && !isMachineGone) refreshRecent(tab.machine)
     }
@@ -1094,11 +1095,9 @@ export const useChatStore = defineStore(
       if (unseenAt !== null) update(id, withSeen)
     }
 
-    /** The tab order after a drag in the tab bar; saved with the tabs. */
+    /** The order after a drag in the tab bar, which shows one machine's tabs; saved with the tabs. */
     const reorder = (ids: string[]) => {
-      const byId = new Map(tabs.value.map((tab) => [tab.id, tab]))
-      const moved = ids.flatMap((id) => byId.get(id) ?? [])
-      if (moved.length === tabs.value.length) tabs.value = moved
+      tabs.value = reorderWithin(tabs.value, ids)
     }
 
     /** A muted tab never notifies; saved with the tabs. */
@@ -1110,8 +1109,10 @@ export const useChatStore = defineStore(
 
     /** One place left or right, the keyboard way of dragging a tab. */
     const moveTab = (id: string, step: -1 | 1) => {
-      const from = tabs.value.findIndex((tab) => tab.id === id)
-      tabs.value = moveItem(tabs.value, from, from + step)
+      const machine = tabOf(id)?.machine
+      const shown = tabs.value.filter((tab) => tab.machine === machine).map((tab) => tab.id)
+      const from = shown.indexOf(id)
+      reorder(moveItem(shown, from, from + step))
     }
 
     // A phone starts with its last known chats and keeps them up to date when it is put away.

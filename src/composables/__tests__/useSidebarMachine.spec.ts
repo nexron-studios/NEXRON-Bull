@@ -7,6 +7,7 @@ import { useSidebarMachine } from '../useSidebarMachine'
 import { AgentdDisconnectedError } from '@/api/agentdErrors'
 import i18n from '@/i18n'
 import { useChatStore } from '@/stores/chat'
+import { useTerminalStore } from '@/stores/terminals'
 import { newTab } from '@/utils/chatTab'
 
 const { ask, list, ready, events } = vi.hoisted(() => ({
@@ -33,6 +34,26 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   }
 }))
 vi.mock('@/api/services/machine.service', () => ({ machineService: { list } }))
+
+const { isPhone } = vi.hoisted(() => ({ isPhone: { value: false } }))
+vi.mock('@/composables/useViewport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/composables/useViewport')>()),
+  useIsPhone: () => isPhone
+}))
+
+const chatOn = (machine: string | null, id: string) =>
+  newTab({
+    id,
+    title: id,
+    profile: null,
+    account: 'work',
+    cwd: '/work/app',
+    machine,
+    sessionId: id,
+    model: null,
+    permissionMode: null,
+    isFresh: false
+  })
 
 enableAutoUnmount(afterEach)
 
@@ -137,5 +158,71 @@ describe('useSidebarMachine', () => {
 
     expect([...unreachable.value]).toEqual([])
     expect([...listErrors.value.keys()]).toEqual(['laptop'])
+  })
+
+  describe('picking a machine', () => {
+    const withChats = async () => {
+      const state = await setup()
+      const chat = useChatStore()
+      chat.tabs = [chatOn(null, 'here'), chatOn('pc', 'pc1'), chatOn('pc', 'pc2')]
+      chat.activeId = 'here'
+      await flushPromises()
+      return { ...state, chat }
+    }
+
+    beforeEach(() => {
+      isPhone.value = false
+    })
+
+    it('should show the chat last on screen there, else its last tab', async () => {
+      const { machineKey, chat } = await withChats()
+
+      machineKey.value = 'pc'
+      const first = chat.activeId
+      chat.activeId = 'pc1'
+      await flushPromises()
+      machineKey.value = 'this'
+      const back = chat.activeId
+      machineKey.value = 'pc'
+
+      expect([first, back, chat.activeId]).toEqual(['pc2', 'here', 'pc1'])
+    })
+
+    it('should show no chat on a machine without one, and stay there', async () => {
+      const { machineKey, chat } = await withChats()
+
+      machineKey.value = 'mac'
+      await flushPromises()
+
+      expect([machineKey.value, chat.activeId]).toEqual(['mac', null])
+    })
+
+    it('should leave the chat alone on a phone, where the list is the screen', async () => {
+      const { machineKey, chat } = await withChats()
+      chat.activeId = null
+      isPhone.value = true
+
+      machineKey.value = 'pc'
+
+      expect([machineKey.value, chat.activeId]).toEqual(['pc', null])
+    })
+
+    it('should follow a terminal opened on another machine and leave it on a pick', async () => {
+      const { machineKey, chat } = await withChats()
+      const terminals = useTerminalStore()
+
+      terminals.openTab({ machine: 'pc', cwd: '' })
+      await flushPromises()
+      const followed = machineKey.value
+      machineKey.value = 'this'
+      await flushPromises()
+
+      expect([followed, machineKey.value, terminals.activeTabId, chat.activeId]).toEqual([
+        'pc',
+        'this',
+        null,
+        'here'
+      ])
+    })
   })
 })

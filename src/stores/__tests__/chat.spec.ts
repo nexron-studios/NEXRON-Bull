@@ -1245,6 +1245,33 @@ describe('useChatStore: tabs in finish order', () => {
     ])
   })
 
+  it('should reorder and move the tabs of one machine around those of the others', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('a', null), liveTab('x', 'pc'), liveTab('b', null), liveTab('y', 'pc')]
+
+    chat.reorder(['b', 'a'])
+    const dragged = chat.tabs.map((tab) => tab.id)
+    chat.moveTab('x', 1)
+
+    expect([dragged, chat.tabs.map((tab) => tab.id)]).toEqual([
+      ['b', 'x', 'a', 'y'],
+      ['b', 'y', 'a', 'x']
+    ])
+  })
+
+  it('should show another chat of the same machine after closing one, else none', () => {
+    ask.mockResolvedValue({ type: 'closed', id: 1, tab: 'x' })
+    const chat = useChatStore()
+    chat.tabs = [liveTab('x', 'pc'), liveTab('y', 'pc'), liveTab('a', null)]
+    chat.activeId = 'x'
+
+    chat.close('x')
+    const next = chat.activeId
+    chat.close('y')
+
+    expect([next, chat.activeId]).toEqual(['y', null])
+  })
+
   it('should put a chat watched while it finished before an older unseen one', () => {
     const chat = useChatStore()
     chat.tabs = [finishedTab('unseen', 1), finishedTab('watched', 2)]

@@ -1,20 +1,19 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
-import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import NchIconButton from '@/components/common/NchIconButton.vue'
 import TerminalShellIcon from '@/components/terminal/TerminalShellIcon.vue'
 import { useTerminalLabels } from '@/composables/useTerminalLabels'
 import { useTerminalStore } from '@/stores/terminals'
+import type { TerminalEntry } from '@/utils/terminalEntry'
 
 // Terminal tabs in the tab bar, after the chats (Figma "23"). Same cell as a chat tab, so the
 // bar's underline finds them by `data-tab-cell`.
-const { activeId } = defineProps<{ activeId: string | null }>()
+const { tabs, activeId } = defineProps<{ tabs: TerminalEntry[]; activeId: string | null }>()
 const emit = defineEmits<{ select: [id: string] }>()
 
 const { t } = useI18n()
 const store = useTerminalStore()
-const { tabs } = storeToRefs(store)
 const { titleOf } = useTerminalLabels()
 </script>
 

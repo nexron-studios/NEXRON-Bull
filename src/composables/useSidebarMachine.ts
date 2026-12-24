@@ -12,7 +12,9 @@ import { isUnreachableError } from '@/api/agentdErrors'
 import { recentKey, useMachines } from '@/composables/useAgentdCatalog'
 import { useAllRecentSessions } from '@/composables/useAllRecentSessions'
 import { useMachineNames } from '@/composables/useMachineNames'
+import { useIsPhone } from '@/composables/useViewport'
 import { useChatStore } from '@/stores/chat'
+import { useTerminalStore } from '@/stores/terminals'
 import type { ChatTabState } from '@/utils/chatTab'
 import type { MachineSegment } from '@/utils/machineTabs'
 
@@ -25,12 +27,16 @@ const KNOWN_HOSTS_STORAGE_KEY = 'bull.sidebar.knownHosts'
 export type SwitcherKind = 'pending' | 'tabs' | 'none'
 
 /**
- * Which machine the sidebar shows. Shared: panel and rail ask at the same time, and the hosts,
- * segments and per-machine tabs are worked out once (the tabs on every streamed token).
+ * Which machine the sidebar and the tab bar show; the chat on screen is always one of it. Shared:
+ * panel and rail ask at the same time, and the hosts, segments and per-machine tabs are worked out
+ * once (the tabs on every streamed token).
  */
 export const useSidebarMachine = createSharedComposable(() => {
   const { nameOf } = useMachineNames()
-  const { tabs, activeTab } = storeToRefs(useChatStore())
+  const { tabs, activeId, activeTab } = storeToRefs(useChatStore())
+  const { activeTabId: activeTerminalId, activeTab: activeTerminal } =
+    storeToRefs(useTerminalStore())
+  const isPhone = useIsPhone()
   const machines = useMachines()
   const storedMachine = useStorage(MACHINE_STORAGE_KEY, THIS_MACHINE)
   // The hosts of the last list that arrived; `null` until one ever did. While the list loads or
@@ -38,6 +44,9 @@ export const useSidebarMachine = createSharedComposable(() => {
   const knownHosts = useStorage<string[] | null>(KNOWN_HOSTS_STORAGE_KEY, null, undefined, {
     serializer: StorageSerializers.object
   })
+
+  /** The chat last on screen on each machine, to come back to. */
+  const lastChats = new Map<Machine, string>()
 
   // Hosts from ~/.ssh/config (or the last known ones) plus every host a tab runs on, so a remote
   // tab always keeps its segment and the switcher never hides the way back.
@@ -51,7 +60,10 @@ export const useSidebarMachine = createSharedComposable(() => {
   const machineKey = computed({
     get: () => (hosts.value.includes(storedMachine.value) ? storedMachine.value : THIS_MACHINE),
     set: (key: string) => {
+      if (key === machineKey.value) return
       storedMachine.value = key
+      // On a phone the list is the screen; picking a machine there opens no chat.
+      if (!isPhone.value) showLastChat()
     }
   })
   const machine = computed(() => (machineKey.value === THIS_MACHINE ? null : machineKey.value))
@@ -112,6 +124,13 @@ export const useSidebarMachine = createSharedComposable(() => {
     return byMachine
   })
 
+  const showLastChat = () => {
+    const open = tabsByMachine.value.get(machine.value) ?? []
+    const last = open.find((tab) => tab.id === lastChats.get(machine.value)) ?? open.at(-1)
+    activeTerminalId.value = null
+    activeId.value = last?.id ?? null
+  }
+
   watch(
     () => machines.data.value,
     (hostList) => {
@@ -127,13 +146,15 @@ export const useSidebarMachine = createSharedComposable(() => {
     }
   )
 
-  // Picking a tab in the header shows its machine here, also on the same machine after the user
-  // looked at another one, and right after opening.
+  // A chat or terminal opened from anywhere (overview, notification, settings) brings its machine
+  // along, also right after opening.
   watch(
-    () => activeTab.value?.id,
+    [() => activeTab.value?.id, () => activeTerminal.value?.id],
     () => {
       const tab = activeTab.value
-      if (tab) machineKey.value = tab.machine ?? THIS_MACHINE
+      if (tab) lastChats.set(tab.machine, tab.id)
+      const shown = activeTerminal.value ?? tab
+      if (shown) storedMachine.value = shown.machine ?? THIS_MACHINE
     },
     { immediate: true }
   )

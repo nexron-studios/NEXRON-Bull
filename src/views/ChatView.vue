@@ -39,6 +39,7 @@ import { useLimitPolicySync } from '@/composables/useLimitPolicySync'
 import { usePhoneChatHistory } from '@/composables/usePhoneChatHistory'
 import { usePhonePush } from '@/composables/usePhonePush'
 import { useSidebarLayout } from '@/composables/useSidebarLayout'
+import { useSidebarMachine } from '@/composables/useSidebarMachine'
 import { useTabNotifications } from '@/composables/useTabNotifications'
 import { useTerminals } from '@/composables/useTerminals'
 import { useIsNarrow, useIsPhone } from '@/composables/useViewport'
@@ -66,7 +67,13 @@ const router = useRouter()
 const chat = useChatStore()
 const { tabs, activeId, activeTab } = storeToRefs(chat)
 const terminals = useTerminalStore()
-const { activeTabId: shownTerminalId, activeTab: shownTerminal } = storeToRefs(terminals)
+const {
+  tabs: terminalTabs,
+  activeTabId: shownTerminalId,
+  activeTab: shownTerminal
+} = storeToRefs(terminals)
+// The tab bar goes with the sidebar: only the chats and terminals of the machine picked there.
+const { machine, machineKey, tabsByMachine } = useSidebarMachine()
 const isNarrow = useIsNarrow()
 const isPhone = useIsPhone()
 const {
@@ -331,7 +338,9 @@ watch(
           <PanelLeftOpen class="size-4" aria-hidden="true" />
         </NchIconButton>
         <ChatTabBar
-          :tabs
+          :key="machineKey"
+          :tabs="tabsByMachine.get(machine) ?? []"
+          :terminal-tabs="terminalTabs.filter((entry) => entry.machine === machine)"
           :active-id="(isChatRoute && shownTerminalId) || shownChatId"
           :here
           @select="openChat"

@@ -65,6 +65,24 @@ test.describe('with five machines', () => {
     await expectLayoutHolds(page, isMobile)
   })
 
+  test('the tab bar shows only the picked machine and brings its chat back', async ({ page }, {
+    project
+  }) => {
+    test.skip(!['desktop', 'wide'].includes(project.name), 'needs sidebar and tab bar side by side')
+    await page.goto('/?tab=t1')
+    const bar = page.getByRole('navigation', { name: 'Bull', exact: true })
+    await expect(bar.getByText(OPEN_CHAT_TITLE)).toBeVisible()
+    await expect(page.getByText(ANSWER_TEXT)).toBeVisible()
+
+    await page.getByRole('tab', { name: OFFLINE_MACHINE }).click()
+    await expect(bar.getByText(OPEN_CHAT_TITLE)).toHaveCount(0)
+    await expect(page.getByText(ANSWER_TEXT)).toHaveCount(0)
+
+    await page.getByRole('tab').first().click()
+    await expect(bar.getByText(OPEN_CHAT_TITLE)).toBeVisible()
+    await expect(page.getByText(ANSWER_TEXT)).toBeVisible()
+  })
+
   test('the picked tab is in view when the list was hidden at first', async ({ page }, {
     project
   }) => {

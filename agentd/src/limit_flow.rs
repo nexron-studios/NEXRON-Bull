@@ -408,6 +408,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
             self.start(None, resumed.clone())
         } else {
             session_move::carry_over(from, to, session_id, resumed.is_fresh, Some(&resumed.cwd), carried_note).and_then(|carried| {
+                // Before the start, which names Claude after the title.
+                self.inherit_title(from, session_id, &carried);
                 let is_fresh = resumed.is_fresh || carried.is_new;
                 let target = StartParams { profile: Some(to.to_path_buf()), resume: Some(carried.session_id.clone()), is_fresh, ..resumed.clone() };
                 let started = self.start(None, target);

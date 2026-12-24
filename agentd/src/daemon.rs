@@ -851,6 +851,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         }
         // A long chat goes on as a new one with a note, like a limit move (`limit_flow::restart_on`).
         let carried = session_move::carry_over(&from, &to, &session_id, is_fresh, None, None)?;
+        self.inherit_title(&from, &session_id, &carried);
         self.emit(&Event::Moved { id, session_id: carried.session_id });
         Ok(())
     }

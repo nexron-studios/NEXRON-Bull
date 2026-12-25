@@ -4,9 +4,10 @@ import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatNewDialog from '../ChatNewDialog.vue'
 import { AgentdTimeoutError } from '@/api/agentdErrors'
+import { useSidebarMachine } from '@/composables/useSidebarMachine'
 import i18n from '@/i18n'
 
-const { ask } = vi.hoisted(() => ({ ask: vi.fn() }))
+const { ask, listMachines } = vi.hoisted(() => ({ ask: vi.fn(), listMachines: vi.fn() }))
 
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/services/agentd.service')>()),
@@ -18,7 +19,7 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
     onReady: () => () => {}
   }
 }))
-vi.mock('@/api/services/machine.service', () => ({ machineService: { list: async () => [] } }))
+vi.mock('@/api/services/machine.service', () => ({ machineService: { list: listMachines } }))
 
 enableAutoUnmount(afterEach)
 
@@ -41,7 +42,10 @@ const accountOf = (label: string, usedPercent: number) => ({
 })
 
 const mountDialog = () => {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // The sidebar's query for this computer retries once, whatever the default says.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryDelay: 0 } }
+  })
   return mount(ChatNewDialog, {
     props: { open: true },
     global: {
@@ -60,13 +64,15 @@ const mountResumeTab = async () => {
 
 describe('ChatNewDialog', () => {
   beforeEach(() => {
+    localStorage.clear()
     ask.mockReset()
+    listMachines.mockResolvedValue([])
   })
 
   it('should say that a sleeping machine is out of reach and ask it again', async () => {
     answerRecent(() => Promise.reject(new AgentdTimeoutError(null)))
     const wrapper = await mountResumeTab()
-    expect(wrapper.text()).toContain('unreachable')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('unreachable'))
     expect(wrapper.text()).not.toContain('No earlier sessions found.')
 
     answerRecent(() => Promise.resolve({ sessions: [] }))
@@ -78,6 +84,40 @@ describe('ChatNewDialog', () => {
 
     expect(wrapper.text()).toContain('No earlier sessions found.')
   })
+
+  it('should start on the machine shown in the sidebar each time it opens', async () => {
+    listMachines.mockResolvedValue([{ name: 'pc', host: 'pc' }])
+    ask.mockImplementation((request: { op: string }, machine: string | null) => {
+      if (request.op === 'recent')
+        return Promise.resolve({
+          sessions: [{ session_id: 's1', cwd: machine === 'pc' ? 'C:\\dev' : '/Users/me/dev' }]
+        })
+      return Promise.resolve({ profiles: [], accounts: [], branch: null })
+    })
+    const wrapper = mountDialog()
+    await flushPromises()
+    const { machineKey } = wrapper.vm.$.appContext.app.runWithContext(useSidebarMachine)
+    const reopenOn = async (key: string) => {
+      await wrapper.setProps({ open: false })
+      machineKey.value = key
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+    }
+    const folder = () => wrapper.get<HTMLInputElement>('#folder').element.value
+
+    await reopenOn('pc')
+    expect(wrapper.get('#machine').text()).toBe('pc')
+    expect(folder()).toBe('C:\\dev')
+
+    await reopenOn('this')
+    expect(wrapper.get('#machine').text()).not.toBe('pc')
+    expect(folder()).toBe('/Users/me/dev')
+
+    // Both lists are cached by now: the folder still has to follow.
+    await reopenOn('pc')
+    expect(folder()).toBe('C:\\dev')
+  })
+
   it('should switch to the account with quota once the default turns out to be empty', async () => {
     const accounts = [accountOf('gmail', 100), accountOf('office', 30)]
     let answerQuota = (_answer: unknown) => {}

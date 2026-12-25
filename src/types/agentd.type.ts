@@ -279,7 +279,7 @@ export interface TabInfoProps {
   is_fresh: boolean
 }
 
-/** Whether this computer stays awake for Claude and shuts down afterwards; macOS only */
+/** Whether this computer stays awake for Claude and shuts down afterwards; macOS and Windows */
 export interface PowerState {
   is_supported: boolean
   keep_awake: boolean

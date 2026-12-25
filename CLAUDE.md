@@ -106,14 +106,18 @@ Linux; the app installs the release). It lands in `%USERPROFILE%\.nexron-chat\ag
 
 ## Staying awake and shutting down
 
-macOS only (`agentd/src/power.rs`, header button `PowerMenu`). agentd holds `caffeinate -i` while
-any Claude on this Mac works, in Bull or in a terminal (Claude's own `sessions/<pid>.json`; its background agents by their transcripts), and
+macOS and Windows (`agentd/src/power.rs`, header button `PowerMenu`; each system's calls in
+`agentd/src/power/`). agentd holds `caffeinate -i` (Windows: `SetThreadExecutionState`) while
+any Claude on this computer works, in Bull or in a terminal (Claude's own `sessions/<pid>.json`; its background agents by their transcripts), and
 lets go once all are finished or wait for the user. A terminal session only counts while agentd
 runs: it exits with Bull closed, no chat left and nothing working. "Shut down when everything is finished" is
-armed once and kept in memory only: after a quiet minute a macOS dialog counts down 60 seconds,
-then System Events shuts down. Arming asks System Events for something harmless first, so the
+armed once and kept in memory only: after a quiet minute a system dialog counts down 60 seconds,
+then System Events shuts down. Windows sends the dialog to the user's session
+(`WTSSendMessageW`), because an agentd started over SSH runs in session 0 where nobody sees a
+window, then runs `shutdown /s /t 0` without force. On a Mac, arming asks System Events for something harmless first, so the
 Automation prompt comes while the user is there; it needs the usage text in `Info.plist` and the
-entitlement. **Tests set `AGENTD_OSASCRIPT` to a stand-in**, or they would shut down the Mac.
+entitlement. **Tests set `AGENTD_OSASCRIPT` (Windows: `AGENTD_SHUTDOWN`) to a
+stand-in**, or they would shut down the computer.
 
 ## Dropping files
 

@@ -1,12 +1,19 @@
-//! Keeps this Mac awake while Claude works, and shuts it down once everything is finished when the
+//! Keeps this computer awake while Claude works, and shuts it down once everything is finished when the
 //! user asked for that (Jonas, 23.12.2026). Decided here and not in the app, so it also holds with
 //! the window closed. Sessions in a terminal count too: Claude writes its status for every one.
 //!
-//! macOS only: `caffeinate` and System Events have no counterpart agentd could test elsewhere.
+//! macOS and Windows (Jonas, 25.12.2026); how each does it is in `power/`. Not Linux, where nobody
+//! could try it yet.
+
+#[cfg(windows)]
+#[path = "power/windows.rs"]
+mod system;
+#[cfg(not(windows))]
+#[path = "power/macos.rs"]
+mod system;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -22,9 +29,7 @@ use crate::live::{self, Reported};
 use crate::paths::{find_transcript, home, APP_FOLDER};
 use crate::protocol::{Event, LimitState, ShutdownTexts, WaitReason};
 
-pub const IS_SUPPORTED: bool = cfg!(target_os = "macos");
-/// Stands in for `osascript` in tests, which must never shut down the machine they run on.
-const OSASCRIPT_VAR: &str = "AGENTD_OSASCRIPT";
+pub const IS_SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
 const TICK: Duration = Duration::from_secs(5);
 /// Everything must have been finished this long: Claude often goes on by itself a moment later.
 const QUIET: Duration = Duration::from_secs(60);
@@ -36,18 +41,8 @@ const LONGEST_RESET_WAIT_MS: u64 = 6 * 60 * 60 * 1000;
 /// shortcut: a terminal's background agent shows only in its transcript, which rests during a long
 /// command (10 min at most); so a finished one counts this long too. Better once Claude reports it.
 const AGENT_REST: Duration = Duration::from_secs(10 * 60);
-const COUNTDOWN_SECONDS: &str = "60";
+const COUNTDOWN_SECONDS: u32 = 60;
 const COUNTDOWN_POLL: Duration = Duration::from_secs(1);
-
-/// Asks System Events for something harmless: macOS puts up its permission prompt now, while the
-/// user is there, and not at the shutdown when nobody is.
-const PROBE: &str = r#"tell application "System Events" to get running of screen saver preferences"#;
-/// Like the Apple menu: apps may still ask about unsaved work, which then stops the shutdown.
-const SHUT_DOWN: &str = r#"tell application "System Events" to shut down"#;
-/// The texts come as arguments, never as part of the script. Cancel makes osascript exit with 1.
-const COUNTDOWN: &str = r#"on run argv
-    display dialog (item 1 of argv) with title "Bull" buttons {item 2 of argv, item 3 of argv} default button 2 cancel button 1 with icon caution giving up after (item 4 of argv as integer)
-end run"#;
 
 /// How far the sessions on this machine are, all taken together: the most active one decides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,7 +50,7 @@ pub(crate) enum Activity {
     Finished,
     /// Waits for the user: nothing to stay awake for, but not done either.
     Unfinished,
-    /// Goes on by itself once a limit resets, which only an awake Mac notices.
+    /// Goes on by itself once a limit resets, which only an awake computer notices.
     Parked,
     Working,
 }
@@ -67,30 +62,30 @@ struct Saved {
 
 pub(crate) struct Power {
     keep_awake: bool,
-    /// Set while the Mac shuts down once everything is finished; gone with this process.
+    /// Set while the computer shuts down once everything is finished; gone with this process.
     shutdown: Option<ShutdownTexts>,
     /// Counts the arming and disarming, so an arming that waited for macOS' prompt cannot undo a
     /// later disarming.
     shutdown_request: u64,
     finished_since: Option<Instant>,
-    caffeinate: Option<Child>,
+    awake: Option<system::Awake>,
 }
 
 impl Power {
     pub(crate) fn load(home: Option<&Path>) -> Self {
         let saved = home.and_then(|home| std::fs::read(saved_path(home)).ok()).and_then(|text| serde_json::from_slice::<Saved>(&text).ok());
-        Self { keep_awake: saved.is_none_or(|saved| saved.keep_awake), shutdown: None, shutdown_request: 0, finished_since: None, caffeinate: None }
+        Self { keep_awake: saved.is_none_or(|saved| saved.keep_awake), shutdown: None, shutdown_request: 0, finished_since: None, awake: None }
     }
 
     pub(crate) fn is_holding_awake(&self) -> bool {
-        self.caffeinate.is_some()
+        self.awake.is_some()
     }
 
     pub(crate) fn is_shutdown_armed(&self) -> bool {
         self.shutdown.is_some()
     }
 
-    /// An armed shutdown keeps the finished Mac awake too, or it would sleep before the countdown.
+    /// An armed shutdown keeps the finished computer awake too, or it would sleep before the countdown.
     fn needs_awake(&self, activity: Activity) -> bool {
         match activity {
             Activity::Working => self.keep_awake || self.is_shutdown_armed(),
@@ -110,22 +105,11 @@ impl Power {
     }
 
     fn hold_awake(&mut self, is_needed: bool) {
-        // One that ended by itself holds nothing any more.
-        if self.caffeinate.as_mut().is_some_and(|child| !matches!(child.try_wait(), Ok(None))) {
-            self.caffeinate = None;
+        if !is_needed || self.awake.as_mut().is_some_and(|awake| !awake.is_held()) {
+            self.awake = None;
         }
-        if is_needed && self.caffeinate.is_none() {
-            // Only the system stays awake, the display may go dark. `-w`: never outlives agentd.
-            let pid = std::process::id().to_string();
-            match quiet(Command::new("/usr/bin/caffeinate").args(["-i", "-w", &pid])).spawn() {
-                Ok(child) => self.caffeinate = Some(child),
-                Err(err) => eprintln!("agentd: could not keep this Mac awake: {err}"),
-            }
-        } else if !is_needed {
-            if let Some(mut child) = self.caffeinate.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+        if is_needed && self.awake.is_none() {
+            self.awake = system::Awake::hold().inspect_err(|err| eprintln!("agentd: could not stay awake: {err}")).ok();
         }
     }
 }
@@ -169,7 +153,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
         };
         // The permission prompt waits for the user; the requests behind it must not.
         thread::spawn(move || {
-            if texts.is_some() && !is_shutdown_allowed() {
+            if texts.is_some() && !system::is_shutdown_allowed() {
                 // The app tells this one apart by its text (`isShutdownRefused` in `usePower.ts`).
                 return daemon.emit(&Event::Error { id, tab: None, message: "shutdown not allowed by macOS".into() });
             }
@@ -211,19 +195,14 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     /// Shows the countdown over every app and shuts down at its end, unless the user cancels.
     fn count_down(&self, texts: &ShutdownTexts) {
-        let mut command = osascript(COUNTDOWN);
-        command.args([&texts.message, &texts.cancel, &texts.now]).arg(COUNTDOWN_SECONDS);
-        let is_accepted = match command.spawn() {
-            Ok(mut dialog) => loop {
-                match dialog.try_wait() {
-                    Ok(Some(status)) => break status.success(),
-                    Ok(None) => {}
-                    Err(_) => break false,
+        let is_accepted = match system::Countdown::show(texts) {
+            Ok(mut countdown) => loop {
+                if let Some(is_accepted) = countdown.answer() {
+                    break is_accepted;
                 }
                 // Called off in Bull, or Claude went on: the dialog no longer tells the truth.
                 if !self.power().is_shutdown_armed() || self.activity() != Activity::Finished {
-                    let _ = dialog.kill();
-                    let _ = dialog.wait();
+                    countdown.close();
                     self.power().finished_since = None;
                     return;
                 }
@@ -235,8 +214,8 @@ impl<W: Write + Send + 'static> Daemon<W> {
         let is_due = is_accepted && self.activity() == Activity::Finished;
         let was_armed = self.power().shutdown.take().is_some();
         self.report_power(None);
-        if is_due && was_armed && !osascript(SHUT_DOWN).status().is_ok_and(|status| status.success()) {
-            eprintln!("agentd: macOS refused to shut down");
+        if is_due && was_armed && !system::shut_down() {
+            eprintln!("agentd: the system refused to shut down");
         }
     }
 
@@ -357,22 +336,6 @@ fn tick_while_alive<W: Write + Send + 'static>(daemon: &Weak<Daemon<W>>) {
     }
 }
 
-fn is_shutdown_allowed() -> bool {
-    IS_SUPPORTED && osascript(PROBE).status().is_ok_and(|status| status.success())
-}
-
-fn osascript(script: &str) -> Command {
-    let program = std::env::var_os(OSASCRIPT_VAR).unwrap_or_else(|| "/usr/bin/osascript".into());
-    let mut command = Command::new(program);
-    quiet(command.args(["-e", script]));
-    command
-}
-
-/// agentd's stdout carries the protocol; a child must not write into it.
-fn quiet(command: &mut Command) -> &mut Command {
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-}
-
 fn saved_path(home: &Path) -> PathBuf {
     home.join(APP_FOLDER).join("power.json")
 }
@@ -385,7 +348,7 @@ mod tests {
 
     fn power(keep_awake: bool, is_armed: bool) -> Power {
         let texts = ShutdownTexts { message: "m".into(), cancel: "c".into(), now: "n".into() };
-        Power { keep_awake, shutdown: is_armed.then_some(texts), shutdown_request: 0, finished_since: None, caffeinate: None }
+        Power { keep_awake, shutdown: is_armed.then_some(texts), shutdown_request: 0, finished_since: None, awake: None }
     }
 
     #[test]

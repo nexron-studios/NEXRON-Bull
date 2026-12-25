@@ -145,7 +145,7 @@ mod imp {
 mod tests {
     use super::*;
 
-    const EXE: &str = "nexron-chat.exe";
+    const EXE: &str = "nexron-bull.exe";
 
     #[test]
     fn only_cargo_output_counts_as_a_build() {
@@ -161,14 +161,14 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn installed_app_counts_as_a_copy() {
-        let path = Path::new(r"C:\Users\me\AppData\Local\NEXRON-Bull\nexron-chat.exe");
+        let path = Path::new(r"C:\Users\me\AppData\Local\NEXRON-Bull\nexron-bull.exe");
         assert!(is_installed_copy(path, OsStr::new(EXE)));
     }
 
     #[cfg(windows)]
     #[test]
     fn another_build_does_not_count() {
-        let path = Path::new(r"C:\dev\nexron-bull\src-tauri\target\debug\nexron-chat.exe");
+        let path = Path::new(r"C:\dev\nexron-bull\src-tauri\target\debug\nexron-bull.exe");
         assert!(!is_installed_copy(path, OsStr::new(EXE)));
     }
 

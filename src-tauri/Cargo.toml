@@ -1,5 +1,5 @@
 [package]
-name = "nexron-chat"
+name = "nexron-bull"
 version = "0.7.74"
 description = "Bull - Claude Code sessions as a chat"
 authors = ["NEXRON"]
@@ -9,7 +9,7 @@ rust-version = "1.90"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "nexron_chat_lib"
+name = "nexron_bull_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

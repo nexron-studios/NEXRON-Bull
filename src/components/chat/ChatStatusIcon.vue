@@ -21,6 +21,7 @@ import type { TabStatus } from '@/utils/chatTab'
 // `isFailed`: the last turn ended with an error; a ready chat then shows a warning, not the check.
 // `isWaiting`: the account is full and the chat waits for its reset; that outranks the rest.
 // `hasQuestion`: the last answer ends on a question (`> [!question]`); it outranks the finish number.
+// `isLarge`: on the tile of a session row, 20 px instead of 16.
 // `isEmpty`: nobody wrote in the chat yet; Clawd waits instead of a spinner while Claude starts.
 const {
   status,
@@ -30,7 +31,8 @@ const {
   isFailed = false,
   isWaiting = false,
   hasQuestion = false,
-  isEmpty = false
+  isEmpty = false,
+  isLarge = false
 } = defineProps<{
   status: TabStatus
   rank?: number | null
@@ -40,6 +42,7 @@ const {
   isWaiting?: boolean
   hasQuestion?: boolean
   isEmpty?: boolean
+  isLarge?: boolean
 }>()
 
 const { t } = useI18n()
@@ -72,8 +75,12 @@ const label = computed(() => {
 
 <template>
   <!-- The box of the other icons, so a title beside it does not shift when the state changes. -->
-  <span v-if="isEmpty && !isWaiting" class="flex size-4 shrink-0 items-center justify-center">
-    <BrandClawdMark :size="9" />
+  <span
+    v-if="isEmpty && !isWaiting"
+    class="flex shrink-0 items-center justify-center"
+    :class="isLarge ? 'size-5' : 'size-4'"
+  >
+    <BrandClawdMark :size="isLarge ? 13 : 9" />
     <span class="sr-only">{{ t('chat.status.empty') }}</span>
   </span>
   <ChatFinishBadge
@@ -81,9 +88,15 @@ const label = computed(() => {
     :rank
     :is-seen
     :is-newest-unseen
+    :is-large
   />
   <template v-else>
-    <component :is="look.icon" class="size-4 shrink-0" :class="look.class" aria-hidden="true" />
+    <component
+      :is="look.icon"
+      class="shrink-0"
+      :class="[isLarge ? 'size-5' : 'size-4', look.class]"
+      aria-hidden="true"
+    />
     <span class="sr-only">{{ label }}</span>
   </template>
 </template>

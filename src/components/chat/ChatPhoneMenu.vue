@@ -135,14 +135,14 @@ const act = (action: SessionAction) => {
         <dd><NchThemeToggle /></dd>
       </div>
     </dl>
-    <div class="mt-4 flex flex-col gap-4 border-t border-border pt-4">
+    <div class="flex flex-col gap-4 border-t border-border pt-4">
       <PanelSection :icon="UserRound" :title="t('panel.account')">
         <AccountPicker :tab class="-mx-2.5" />
       </PanelSection>
       <PanelContext :tab />
       <PanelUsage :tab />
     </div>
-    <div class="mt-4 flex flex-col gap-2 border-t border-border pt-4">
+    <div class="flex flex-col gap-2 border-t border-border pt-4">
       <Button
         v-for="item in items"
         :key="item.action"

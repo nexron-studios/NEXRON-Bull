@@ -35,14 +35,10 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  useHasOtherMachines,
-  useMachines,
-  useProfiles,
-  useRecentSessions
-} from '@/composables/useAgentdCatalog'
+import { useProfiles, useRecentSessions } from '@/composables/useAgentdCatalog'
 import { useMachineNames } from '@/composables/useMachineNames'
 import { useAccountDefaultLabels } from '@/composables/useAccountDefaultLabels'
+import { THIS_MACHINE, useSidebarMachine } from '@/composables/useSidebarMachine'
 import { useStartAccount } from '@/composables/useStartAccount'
 import { useWorktreeOffer } from '@/composables/useWorktreeOffer'
 import { useChatStore } from '@/stores/chat'
@@ -55,8 +51,6 @@ import { modeLookOf } from '@/utils/sessionSettingIcons'
 const RESUME_SKELETON_ROWS = 5
 /** Select value for "use what the account is set to"; Reka selects cannot hold null. */
 const ACCOUNT_DEFAULT = 'account'
-/** Select value for this computer, for the same reason. */
-const THIS_MACHINE = 'this'
 
 const open = defineModel<boolean>('open', { required: true })
 
@@ -70,9 +64,8 @@ const { nameOf } = useMachineNames()
 const chat = useChatStore()
 // No Claude runs yet: the list the last one sent, older versions in their own group.
 const claudeModels = useClaudeModelsStore()
-const machines = useMachines()
-// With this computer alone there is nothing to pick, so the row goes away.
-const hasOtherMachines = useHasOtherMachines()
+// The sidebar's own list, so the machine shown there is always one the select offers.
+const { machineKey, segments } = useSidebarMachine()
 const machine = computed(() => (machineChoice.value === THIS_MACHINE ? null : machineChoice.value))
 const profiles = useProfiles(machine)
 const recent = useRecentSessions(machine)
@@ -165,7 +158,8 @@ const fillFolder = () => {
 watch(open, (isOpen) => {
   if (!isOpen) return
   void recent.refetch()
-  // Every new chat starts on the suggested account and the defaults.
+  // Every new chat starts on the machine on screen, the suggested account and the defaults.
+  machineChoice.value = machineKey.value
   reset()
   model.value = NEW_CHAT_DEFAULTS.model
   mode.value = NEW_CHAT_DEFAULTS.permissionMode
@@ -185,16 +179,16 @@ watch(folders, fillFolder)
     :description="t('chat.new_hint')"
     content-class="sm:max-w-xl"
   >
-    <div v-if="hasOtherMachines" class="flex items-center gap-3">
+    <!-- With this computer alone there is nothing to pick. -->
+    <div v-if="segments.length > 1" class="flex items-center gap-3">
       <Label for="machine" class="shrink-0"
         ><Monitor class="size-4" aria-hidden="true" />{{ t('chat.machine') }}</Label
       >
       <Select v-model="machineChoice">
         <SelectTrigger id="machine" class="w-full"><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem :value="THIS_MACHINE">{{ nameOf(null) }}</SelectItem>
-          <SelectItem v-for="name in machines.data.value" :key="name" :value="name">
-            {{ nameOf(name) }}
+          <SelectItem v-for="{ key, label } in segments" :key="key" :value="key">
+            {{ label }}
           </SelectItem>
         </SelectContent>
       </Select>

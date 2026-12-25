@@ -187,7 +187,7 @@ Outside the app the product is called **NEXRON-Bull** (`productName`, window tit
 taskbar, installer and macOS app name, PWA `name`; Jonas, 27.11.2026, like NEXRON-Manta). Inside it,
 the wordmark and headings keep the animal, **Bull**. The bundle id stays `com.nexron.chat` and the data
 folder `~/.nexron-chat`: changing either would orphan settings, tokens and the updater. The program file is `nexron-bull`
-(`nexron-chat` up to 0.7.74); a dev build has no bundle, so the Dock and `~/Library/WebKit` go by that name. Releases up to
+(`nexron-chat` up to 0.7.75); a dev build has no bundle, so the Dock and `~/Library/WebKit` go by that name. Releases up to
 0.7.30 installed as `Bull`. On Windows `productName` names the install folder, so NEXRON-Bull lands
 in `%LOCALAPPDATA%\NEXRON-Bull` and its installer silently uninstalls `%LOCALAPPDATA%\Bull`
 (`src-tauri/windows/installer-hooks.nsh`; silent keeps the app data). On macOS the updater swaps

@@ -86,7 +86,7 @@ const statusLabelOf = (tab: ChatTabState) => {
             <button
               type="button"
               class="grid h-8 w-9 place-items-center rounded-lg"
-              :class="tab.id === shownChatId ? 'bg-card shadow-sm' : 'hover:bg-muted'"
+              :class="tab.id === shownChatId ? 'bg-card shadow-sm' : 'hover:bg-foreground/3'"
               :aria-label="
                 t('sidebar.rail_item', {
                   title: plainTitleOf(tab.title) || t('chat.new_chat'),

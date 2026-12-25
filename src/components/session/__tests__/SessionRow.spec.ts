@@ -17,7 +17,7 @@ vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   }
 }))
 
-const textOf = (group: SessionGroup, changes: Partial<ChatTabState>) => {
+const mountRow = (group: SessionGroup, changes: Partial<ChatTabState>) => {
   const tab: ChatTabState = {
     ...newTab({
       id: 't1',
@@ -38,6 +38,7 @@ const textOf = (group: SessionGroup, changes: Partial<ChatTabState>) => {
     props: {
       row: { key: 't1', tab, title, folder: 'app', account, status, group, since: null },
       isActive: false,
+      isSortable: true,
       now: 0
     },
     global: {
@@ -48,8 +49,11 @@ const textOf = (group: SessionGroup, changes: Partial<ChatTabState>) => {
         SessionRowBadges: true
       }
     }
-  }).text()
+  })
 }
+
+const textOf = (group: SessionGroup, changes: Partial<ChatTabState>) =>
+  mountRow(group, changes).text()
 
 describe('SessionRow', () => {
   const locale = i18n.global.locale.value
@@ -72,5 +76,11 @@ describe('SessionRow', () => {
 
   it('should say that an empty chat waits for its first prompt', () => {
     expect(textOf('empty', { status: 'starting' })).toContain('wartet auf die erste Anfrage')
+  })
+
+  it('should open the chat on a click where the drag handle covers the tile', async () => {
+    const row = mountRow('running', { status: 'working' })
+    await row.get('[data-drag-handle]').trigger('click')
+    expect(row.emitted('open')).toHaveLength(1)
   })
 })

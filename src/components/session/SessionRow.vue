@@ -82,12 +82,14 @@ const restLabel = computed(() => {
 <template>
   <SessionContextMenu :target>
     <div class="group/row relative">
-      <!-- Mouse only; the order is a preference, nothing a keyboard user needs to reach a session. -->
+      <!-- Mouse only; the order is a preference, nothing a keyboard user needs to reach a session.
+           It lies over the tile's edge, so a plain click opens the chat like the rest of the row. -->
       <span
         v-if="isSortable"
         data-drag-handle
         class="absolute inset-y-0 left-0 z-10 flex w-4 cursor-grab touch-none items-center text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/row:opacity-100"
         aria-hidden="true"
+        @click="emit('open')"
       >
         <!-- The dots sit in the row's padding, left of the tile. -->
         <GripVertical class="size-3.5 shrink-0" :class="{ '-translate-x-0.75': !isWide }" />
@@ -175,7 +177,7 @@ const restLabel = computed(() => {
             <!-- The status icon already says this to screen readers. -->
             <span v-else class="min-w-0 flex-1 truncate" aria-hidden="true">{{ restLabel }}</span>
             <SessionRowBadges :key="row.tab.id" :tab-id="row.tab.id" />
-            <span class="max-w-28 shrink-0 overflow-hidden">
+            <span class="max-w-2/5 shrink-0 overflow-hidden">
               <Transition name="quip" mode="out-in">
                 <span :key="row.account" class="block truncate">{{ row.account }}</span>
               </Transition>

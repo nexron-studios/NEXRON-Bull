@@ -92,7 +92,10 @@ const skipFirstField = (event: Event) => {
         <SheetDescription class="text-small">{{ description }}</SheetDescription>
       </SheetHeader>
       <div class="relative -mx-4 flex min-h-0 flex-col">
-        <div ref="sheetBody" class="flex min-h-0 flex-col overflow-y-auto overscroll-contain px-4">
+        <div
+          ref="sheetBody"
+          class="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4"
+        >
           <slot />
         </div>
         <NchScrollEdge edge="top" :is-shown="hasMoreAbove" />

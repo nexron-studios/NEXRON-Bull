@@ -177,7 +177,7 @@ watch(machineOptions, (options, previous) => {
       v-model="mode"
       :options="modeOptions"
       :label="t('settings.add.title')"
-      class="mb-4 flex w-full [&>button]:flex-1"
+      class="flex w-full [&>button]:flex-1"
     />
     <div v-if="!created && mode === 'existing'" class="flex flex-col gap-4">
       <SettingsAddExistingAccount

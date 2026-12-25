@@ -61,9 +61,11 @@ impl Countdown {
         }
     }
 
-    pub(super) fn close(mut self) {
+    /// Takes the dialog back; whether the user still cancelled in it.
+    pub(super) fn close(mut self) -> bool {
         let _ = self.0.kill();
         let _ = self.0.wait();
+        false
     }
 }
 

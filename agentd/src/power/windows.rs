@@ -86,9 +86,12 @@ impl Countdown {
         }
     }
 
-    /// shortcut: Windows cannot take the dialog back, so it stays up to a minute with an answer
-    /// nobody reads. A window of our own once that confuses anyone.
-    pub(super) fn close(self) {}
+    /// Whether the user cancelled in the outdated dialog, which must still count.
+    /// shortcut: Windows cannot take the dialog back, so this waits up to a minute for its end. A
+    /// window of our own once that confuses anyone.
+    pub(super) fn close(self) -> bool {
+        self.0.recv() == Ok(false)
+    }
 }
 
 /// Sent to the user's session instead of a plain message box: an agentd started over SSH runs in
@@ -102,6 +105,13 @@ fn ask(message: &str) -> bool {
     const MB_TOPMOST: u32 = 0x4_0000;
     const IDOK: u32 = 1;
     const IDTIMEOUT: u32 = 32_000;
+    const NO_SESSION: u32 = u32::MAX;
+
+    let session = user_session();
+    // Would mean our own session, and a dialog nobody sees must not run out into a shutdown.
+    if session == NO_SESSION {
+        return false;
+    }
 
     let (title, message) = (wide(TITLE), wide(message));
     let bytes = |text: &[u16]| u32::try_from(std::mem::size_of_val(text)).unwrap_or(0);
@@ -110,7 +120,7 @@ fn ask(message: &str) -> bool {
     let is_shown = unsafe {
         WTSSendMessageW(
             0,
-            user_session(),
+            session,
             title.as_ptr(),
             bytes(&title),
             message.as_ptr(),
@@ -180,5 +190,16 @@ mod tests {
         assert_eq!(set(ES_CONTINUOUS | ES_SYSTEM_REQUIRED), ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
         drop(awake);
         assert_eq!(set(ES_CONTINUOUS), ES_CONTINUOUS);
+    }
+
+    #[test]
+    fn hears_a_cancel_in_an_outdated_dialog() {
+        let closed_with = |is_accepted| {
+            let (sender, answer) = mpsc::channel();
+            sender.send(is_accepted).unwrap();
+            Countdown(answer).close()
+        };
+        assert!(closed_with(false));
+        assert!(!closed_with(true));
     }
 }

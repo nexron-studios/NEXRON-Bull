@@ -202,8 +202,14 @@ impl<W: Write + Send + 'static> Daemon<W> {
                 }
                 // Called off in Bull, or Claude went on: the dialog no longer tells the truth.
                 if !self.power().is_shutdown_armed() || self.activity() != Activity::Finished {
-                    countdown.close();
-                    self.power().finished_since = None;
+                    let is_cancelled = countdown.close();
+                    let mut power = self.power();
+                    power.finished_since = None;
+                    let was_armed = is_cancelled && power.shutdown.take().is_some();
+                    drop(power);
+                    if was_armed {
+                        self.report_power(None);
+                    }
                     return;
                 }
                 thread::sleep(COUNTDOWN_POLL);

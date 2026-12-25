@@ -97,7 +97,10 @@ const restLabel = computed(() => {
       <button
         type="button"
         class="motion-press flex w-full touch-manipulation items-center gap-3 rounded-xl py-2 pr-2.5 text-left has-[[data-copy-id]:active]:transform-none pointer-coarse:pr-12"
-        :class="[isWide ? 'pl-5' : 'pl-2', isActive ? 'bg-card shadow-sm' : 'hover:bg-muted/60']"
+        :class="[
+          isWide ? 'pl-5' : 'pl-2',
+          isActive ? 'bg-card shadow-sm' : 'hover:bg-foreground/3'
+        ]"
         :aria-current="isActive ? 'true' : undefined"
         @click="emit('open')"
       >

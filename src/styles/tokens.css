@@ -13,8 +13,8 @@
  *              orange like clawd, deeper so the name keeps 4.5:1 on the tinted row, and redder than
  *              warning so it never reads as "Claude is working"
  *   foreground / muted-foreground  content and meta text
- *   brand      the bull (public/favicon.svg), the focus ring, the scrollbar thumb, the bar marking
- *              the open session, the drag-and-drop line, Clawd (18.11.2026), and the thinking bar's
+ *   brand      the bull (public/favicon.svg), the focus ring, the scrollbar thumb,
+ *              the drag-and-drop line, Clawd (18.11.2026), and the thinking bar's
  *              wave and effort badge (19.11.2026), nothing else
  *   brand-strong  the one primary action "new session": a deeper brand blue, so white text on it
  *              keeps 5.1:1 (the brand blue itself only reaches 3.7:1)

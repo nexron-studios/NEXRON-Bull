@@ -21,6 +21,8 @@ import { targetOfTab } from '@/utils/sessionActions'
 import { liveActivityOf } from '@/utils/liveStream'
 import { rowActivityOf, type SessionRow } from '@/utils/sessionList'
 
+// Narrow: the status on a tile, beside it the title and what the chat does right now. The open chat
+// lies on top as a card (Jonas, 25.12.2026). The session ID is in the wide row and the menus.
 // `wide` is the full-width overview: one line per session, the step in its own column.
 const {
   row,
@@ -66,46 +68,54 @@ const activity = computed(() => {
 // the chat left running, under "running" the agent that holds it there. While Claude itself works
 // the line says what it does now instead.
 const background = computed(() => (isEmpty.value ? [] : backgroundWorkOf(row.tab)))
+const hasQuestion = computed(() => openQuestionOf(row.tab) !== null)
+// The second line of a row where nothing runs, in the order the status icon ranks the states.
+const restLabel = computed(() => {
+  if (row.tab.limit.kind === 'waiting') return t('chat.status.waiting')
+  if (isEmpty.value) return t('sidebar.empty_chat')
+  if (hasQuestion.value) return t('chat.status.question')
+  if (row.status !== 'idle') return t(`chat.status.${row.status}`)
+  return row.tab.notice === null ? t('sidebar.machine_state.done') : t('chat.status.failed')
+})
 </script>
 
 <template>
   <SessionContextMenu :target>
     <div class="group/row relative">
-      <span
-        v-if="isActive"
-        class="absolute inset-y-1.5 left-0 z-10 w-0.5 rounded-full bg-brand"
-        aria-hidden="true"
-      />
       <!-- Mouse only; the order is a preference, nothing a keyboard user needs to reach a session. -->
       <span
         v-if="isSortable"
         data-drag-handle
-        class="absolute inset-y-0 left-0.5 z-10 grid w-4 cursor-grab touch-none place-items-center text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/row:opacity-100"
+        class="absolute inset-y-0 left-0 z-10 flex w-4 cursor-grab touch-none items-center text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/row:opacity-100"
         aria-hidden="true"
       >
-        <GripVertical class="size-3.5" />
+        <!-- The dots sit in the row's padding, left of the tile. -->
+        <GripVertical class="size-3.5 shrink-0" :class="{ '-translate-x-0.75': !isWide }" />
       </span>
       <button
         type="button"
-        class="motion-press flex w-full touch-manipulation items-center gap-3 rounded-lg py-2 pr-2.5 pl-5 text-left hover:bg-muted/60 has-[[data-copy-id]:active]:transform-none pointer-coarse:pr-12"
-        :class="{ 'bg-muted hover:bg-muted': isActive }"
+        class="motion-press flex w-full touch-manipulation items-center gap-3 rounded-xl py-2 pr-2.5 text-left has-[[data-copy-id]:active]:transform-none pointer-coarse:pr-12"
+        :class="[
+          isWide ? 'pl-5' : 'pl-2',
+          isActive ? 'bg-card shadow-sm ring-1 ring-input' : 'hover:bg-muted/60'
+        ]"
         :aria-current="isActive ? 'true' : undefined"
         @click="emit('open')"
       >
         <!-- Seen: icon and title at 72 % like Figma. The muted parts keep their colour, at 72 %
              they would drop to 3:1. -->
-        <!-- Narrow: level with the title line, like the age, not centred on two or three lines. -->
         <span
-          class="flex size-4 shrink-0 items-center justify-center"
-          :class="[isWide ? 'self-center' : 'mt-0.5 self-start', { 'opacity-72': isSeen }]"
+          class="grid shrink-0 place-items-center"
+          :class="[isWide ? 'size-4' : 'size-9 rounded-sm bg-muted', { 'opacity-72': isSeen }]"
         >
           <ChatStatusIcon
+            :is-large="!isWide"
             :status="row.status"
             :is-empty
             :rank
             :is-failed="row.tab.notice !== null"
             :is-waiting="row.tab.limit.kind === 'waiting'"
-            :has-question="openQuestionOf(row.tab) !== null"
+            :has-question
           />
         </span>
         <span v-if="isWide" class="flex min-w-0 flex-1 items-center gap-4 text-small">
@@ -147,40 +157,34 @@ const background = computed(() => (isEmpty.value ? [] : backgroundWorkOf(row.tab
               <ChatTitleText :title="row.title || t('chat.new_chat')" :tab="row.tab" />
             </span>
             <ChatMutedMark v-if="row.tab.isMuted" />
+            <span
+              v-if="age"
+              class="ml-auto shrink-0 text-meta text-muted-foreground tabular-nums pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0"
+            >
+              <span aria-hidden="true">{{ age }}</span>
+              <span class="sr-only">{{ ageLabel }}</span>
+            </span>
           </span>
           <span class="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
-            <SessionShortId v-if="row.tab.sessionId" :session-id="row.tab.sessionId" />
-            <template v-else>
-              <Folder class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="min-w-0 truncate">{{ row.folder }}</span>
-            </template>
-            <span
-              class="shrink-0 overflow-hidden rounded-sm border border-border px-1.5 text-subtle"
-            >
+            <span v-if="activity" class="min-w-0 flex-1 truncate">{{ activity }}</span>
+            <SessionRowBackground
+              v-else-if="background.length"
+              :tasks="background"
+              class="flex-1"
+            />
+            <!-- The status icon already says this to screen readers. -->
+            <span v-else class="min-w-0 flex-1 truncate" aria-hidden="true">{{ restLabel }}</span>
+            <SessionRowBadges :key="row.tab.id" :tab-id="row.tab.id" />
+            <span class="max-w-28 shrink-0 overflow-hidden">
               <Transition name="quip" mode="out-in">
-                <span :key="row.account" class="inline-block">{{ row.account }}</span>
+                <span :key="row.account" class="block truncate">{{ row.account }}</span>
               </Transition>
             </span>
-            <!-- Right end of the meta line, under the age: a finished row with an agent still
-                 running gets no third line that holds nothing but the badge. -->
-            <SessionRowBadges :key="row.tab.id" :tab-id="row.tab.id" class="ml-auto" />
           </span>
-          <span v-if="isEmpty" class="truncate text-meta text-muted-foreground">
-            {{ t('sidebar.empty_chat') }}
-          </span>
-          <span v-else-if="activity" class="truncate font-mono text-meta text-muted-foreground">
-            {{ activity }}
-          </span>
-          <SessionRowBackground
-            v-else-if="background.length"
-            :tasks="background"
-            class="text-meta text-muted-foreground"
-          />
         </span>
         <span
-          v-if="age"
-          class="shrink-0 text-meta text-muted-foreground tabular-nums pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0"
-          :class="isWide ? 'self-center' : 'self-start pt-0.5'"
+          v-if="isWide && age"
+          class="shrink-0 self-center text-meta text-muted-foreground tabular-nums pointer-fine:group-focus-within/row:opacity-0 pointer-fine:group-hover/row:opacity-0"
         >
           <span aria-hidden="true">{{ age }}</span>
           <span class="sr-only">{{ ageLabel }}</span>
@@ -190,7 +194,11 @@ const background = computed(() => (isEmpty.value ? [] : backgroundWorkOf(row.tab
       <SessionActionsMenu
         v-if="target"
         :target
-        trigger-class="absolute top-1/2 right-1 z-10 -translate-y-1/2 bg-muted opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:size-11 pointer-coarse:bg-transparent pointer-coarse:opacity-100"
+        :size="isWide ? 'icon-sm' : 'icon-xs'"
+        :trigger-class="[
+          'absolute right-1 z-10 bg-muted opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:top-1/2 pointer-coarse:size-11 pointer-coarse:-translate-y-1/2 pointer-coarse:bg-transparent pointer-coarse:opacity-100',
+          isWide ? 'top-1/2 -translate-y-1/2' : 'top-1.5'
+        ]"
       />
     </div>
   </SessionContextMenu>

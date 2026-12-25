@@ -80,18 +80,15 @@ const statusLabelOf = (tab: ChatTabState) => {
     <ul
       class="flex min-h-0 w-full flex-1 scrollbar-none flex-col items-center gap-1 overflow-y-auto"
     >
-      <li v-for="tab in items" :key="tab.id" class="relative flex w-full justify-center">
-        <span
-          v-if="tab.id === shownChatId"
-          class="absolute inset-y-1 left-0 w-0.5 rounded-full bg-brand"
-          aria-hidden="true"
-        />
+      <li v-for="tab in items" :key="tab.id" class="flex w-full justify-center py-px">
         <Tooltip>
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="grid h-8 w-9 place-items-center rounded-lg hover:bg-muted"
-              :class="{ 'bg-muted': tab.id === shownChatId }"
+              class="grid h-8 w-9 place-items-center rounded-lg"
+              :class="
+                tab.id === shownChatId ? 'bg-card shadow-sm ring-1 ring-input' : 'hover:bg-muted'
+              "
               :aria-label="
                 t('sidebar.rail_item', {
                   title: plainTitleOf(tab.title) || t('chat.new_chat'),

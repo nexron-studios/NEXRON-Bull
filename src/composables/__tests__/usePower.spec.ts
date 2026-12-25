@@ -62,7 +62,7 @@ describe('usePower', () => {
     expect(ask).toHaveBeenLastCalledWith({
       op: 'set_shutdown',
       texts: {
-        message: 'Alle Claude-Sessions sind fertig. Der Mac fährt in 60 Sekunden herunter.',
+        message: 'Alle Claude-Sessions sind fertig. Der PC fährt in 60 Sekunden herunter.',
         cancel: 'Abbrechen',
         now: 'Jetzt herunterfahren'
       }

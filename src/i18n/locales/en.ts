@@ -544,13 +544,14 @@ export default {
     title: 'Power',
     armed: 'Power: shuts down when everything is finished',
     keep_awake: 'Stay awake while Claude works',
-    keep_awake_hint: 'Also for Claude in a terminal. With the lid closed the Mac still sleeps.',
+    keep_awake_hint:
+      'Also for Claude in a terminal. With the lid closed the @:computer still sleeps.',
     shutdown: 'Shut down when everything is finished',
     shutdown_hint: 'Once, with 60 seconds to cancel. Not while a chat waits for you.',
     refused:
       'macOS does not let Bull shut down the Mac. Allow “System Events” for Bull in System Settings › Privacy & Security › Automation.',
     countdown: {
-      message: 'All Claude sessions are finished. The Mac shuts down in 60 seconds.',
+      message: 'All Claude sessions are finished. The @:computer shuts down in 60 seconds.',
       now: 'Shut down now'
     }
   },

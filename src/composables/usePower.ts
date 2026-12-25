@@ -14,9 +14,9 @@ const isShutdownRefused = (error: unknown) =>
   error instanceof Error && error.message.includes('shutdown not allowed')
 
 /**
- * Whether this Mac stays awake for Claude and shuts down once everything is finished. agentd holds
+ * Whether this computer stays awake for Claude and shuts down once everything is finished. agentd holds
  * both and does the work, so they also count with the window closed. App window only: a phone would
- * reach the bridge's server, not the Mac in front of the user.
+ * reach the bridge's server, not the computer in front of the user.
  */
 export const usePower = () => {
   const { t } = useI18n()
@@ -34,7 +34,7 @@ export const usePower = () => {
     queryClient.setQueryData<PowerState>(POWER_KEY, (state) => state && { ...state, ...change })
   onScopeDispose(
     agentdService.onEvent((event) => {
-      // A change says not whose it is: another Mac over SSH reports on the same line. So ask this one.
+      // A change says not whose it is: another machine over SSH reports on the same line. So ask this one.
       const isChange = event.type === 'power' && event.id === null
       // The next server may be another build, and it never knows of the last one's shutdown.
       const isGone = event.type === 'disconnected' && event.machine === null

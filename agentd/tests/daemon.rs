@@ -1238,8 +1238,18 @@ fn agentd_with_osascript(name: &str, script: &str) -> (Agentd, PathBuf) {
     (Agentd::spawn_with(command), home)
 }
 
+/// Windows asks for no permission, so only the shutdown itself has a stand-in: a program that does
+/// not exist.
+#[cfg(windows)]
+fn agentd_with_osascript(name: &str, _script: &str) -> (Agentd, PathBuf) {
+    let home = temp_dir(name);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_agentd"));
+    command.env("USERPROFILE", &home).env("AGENTD_SHUTDOWN", home.join("no-shutdown.exe"));
+    (Agentd::spawn_with(command), home)
+}
+
 #[test]
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn arms_a_shutdown_and_remembers_whether_to_stay_awake() {
     let (mut agentd, home) = agentd_with_osascript("power", "exit 0");
     let texts = json!({ "message": "m", "cancel": "c", "now": "n" });

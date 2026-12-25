@@ -6,7 +6,7 @@ import SettingsSwitchRow from '@/components/settings/SettingsSwitchRow.vue'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { usePower } from '@/composables/usePower'
 
-// Keeps the Mac awake for Claude and shuts it down afterwards; a dot while a shutdown is ahead.
+// Keeps the computer awake for Claude and shuts it down afterwards; a dot while a shutdown is ahead.
 const { t } = useI18n()
 const { isSupported, keepAwake, isShutdownArmed } = usePower()
 </script>

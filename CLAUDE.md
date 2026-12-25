@@ -4,8 +4,8 @@ Desktop app (Tauri 2 + Vue 3) that shows Claude Code sessions as a chat in tabs,
 on this machine and later on other machines over SSH. Claude runs headless
 (`claude -p` with stream-json); the Rust crate `agentd/` starts and drives it.
 
-Plan and decisions: Obsidian vault, `Projects/NEXRON Chat.md` and
-`Projects/NEXRON Chat Plan.md`.
+Plan and decisions: Obsidian vault, `Projects/NEXRON/Chat/NEXRON Chat.md` and
+`Projects/NEXRON/Chat/NEXRON Chat Plan.md`.
 
 ## Start
 

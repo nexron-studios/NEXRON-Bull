@@ -44,8 +44,8 @@ libc = "0.2"
 # leaves alone on a Mac.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 # Already in the tree through the notification plugin and tao; asked for the real toast setting,
 # whether Windows wants quiet (notification_quiet.rs), and to set the big window icon (taskbar),

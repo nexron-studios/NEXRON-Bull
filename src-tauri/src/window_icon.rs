@@ -8,6 +8,9 @@
 //!
 //! A Mac has no window icons, so `set_icon` does nothing there: the Dock shows the app's icon, which
 //! AppKit can swap while the app runs. Once Bull quits, the Dock shows the bundled icon again.
+//! macOS draws its tile (size, gradient, rim) only around the icon of an app bundle and shows a
+//! picture set at runtime as it is. So the PNG goes into an empty bundle and the Dock gets the icon
+//! the system draws for that one.
 
 use std::sync::Mutex;
 
@@ -26,6 +29,9 @@ pub enum WindowIconError {
     #[cfg(target_os = "macos")]
     #[error("macOS could not set the Dock icon")]
     Dock,
+    #[cfg(target_os = "macos")]
+    #[error("the bundle for the Dock icon could not be written: {0}")]
+    Bundle(#[from] std::io::Error),
 }
 
 impl Serialize for WindowIconError {
@@ -65,17 +71,91 @@ pub fn set_window_icon(
 
 #[cfg(target_os = "macos")]
 fn set_dock_icon(png: &[u8]) -> Result<(), WindowIconError> {
-    use objc2::{AnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSApplication, NSImage};
-    use objc2_foundation::NSData;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSWorkspace};
+    use objc2_foundation::NSString;
 
     // Tauri runs a command that is not async on the main thread, where AppKit has to be called.
     let main_thread = MainThreadMarker::new().ok_or(WindowIconError::Dock)?;
-    let icon = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png))
-        .ok_or(WindowIconError::Dock)?;
+    let bundle = mac::write_icon_bundle(&std::env::temp_dir().join("nexron-bull-dock"), png)?;
+    let path = NSString::from_str(&bundle.to_string_lossy());
+    let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
     // SAFETY: called on the main thread with a valid image, which the app retains.
     unsafe { NSApplication::sharedApplication(main_thread).setApplicationIconImage(Some(&icon)) };
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::fs;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::io;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    /// No bundle identifier, so LaunchServices never takes this for Bull itself.
+    const INFO_PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleExecutable</key><string>stub</string>
+<key>CFBundleIconFile</key><string>icon.icns</string>
+</dict></plist>
+"#;
+    const ICNS_HEADER_LEN: usize = 8;
+    /// The icns entry for a 256 px PNG, the size the frontend draws (`TASKBAR_ICON_PX`).
+    const ICNS_PNG_256: &[u8; 4] = b"ic08";
+
+    /// An app bundle with nothing but the icon. macOS caches icons by path, so each picture gets
+    /// a path of its own; one per colour scheme, in the temp folder the system clears.
+    pub fn write_icon_bundle(folder: &Path, png: &[u8]) -> io::Result<PathBuf> {
+        let mut hasher = DefaultHasher::new();
+        png.hash(&mut hasher);
+        let bundle = folder.join(format!("{:016x}.app", hasher.finish()));
+        let contents = bundle.join("Contents");
+        fs::create_dir_all(contents.join("MacOS"))?;
+        fs::create_dir_all(contents.join("Resources"))?;
+        fs::write(contents.join("Info.plist"), INFO_PLIST)?;
+        fs::write(contents.join("Resources/icon.icns"), icns_of(png))?;
+        // Without an executable, macOS draws a no-entry sign over the icon.
+        let stub = contents.join("MacOS/stub");
+        fs::write(&stub, "#!/bin/sh\n")?;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))?;
+        Ok(bundle)
+    }
+
+    fn icns_of(png: &[u8]) -> Vec<u8> {
+        let entry_len = ICNS_HEADER_LEN + png.len();
+        let mut icns = Vec::with_capacity(ICNS_HEADER_LEN + entry_len);
+        icns.extend_from_slice(b"icns");
+        icns.extend_from_slice(&((ICNS_HEADER_LEN + entry_len) as u32).to_be_bytes());
+        icns.extend_from_slice(ICNS_PNG_256);
+        icns.extend_from_slice(&(entry_len as u32).to_be_bytes());
+        icns.extend_from_slice(png);
+        icns
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn wraps_the_png_in_a_bundle_macos_can_draw() {
+            let folder =
+                std::env::temp_dir().join(format!("bull-dock-icon-test-{}", std::process::id()));
+            let blue = write_icon_bundle(&folder, b"blue").unwrap();
+            let pink = write_icon_bundle(&folder, b"pink").unwrap();
+            let icns = fs::read(blue.join("Contents/Resources/icon.icns")).unwrap();
+            let mode = fs::metadata(blue.join("Contents/MacOS/stub"))
+                .unwrap()
+                .permissions()
+                .mode();
+            fs::remove_dir_all(&folder).unwrap();
+
+            assert_eq!(icns, b"icns\0\0\0\x14ic08\0\0\0\x0cblue");
+            assert_eq!(mode & 0o777, 0o755);
+            assert_ne!(blue, pink);
+        }
+    }
 }
 
 #[cfg(windows)]

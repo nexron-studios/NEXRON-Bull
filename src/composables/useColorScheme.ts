@@ -62,7 +62,8 @@ export const useColorSchemeApply = () => {
   )
 
   // Not immediate: at start favicon.svg and the bundled icons already show Night Desk, and a
-  // stored scheme gets its icons right below.
+  // stored scheme gets its icons right below. A dev build has no bundle: Tauri puts the raw icon
+  // file in the Dock, larger than its neighbours and without the tile macOS draws.
   watch(preset, applyIcons)
-  if (preset.value !== DEFAULT_COLOR_SCHEME_PRESET) applyIcons(preset.value)
+  if (import.meta.env.DEV || preset.value !== DEFAULT_COLOR_SCHEME_PRESET) applyIcons(preset.value)
 }

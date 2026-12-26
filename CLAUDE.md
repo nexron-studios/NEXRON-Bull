@@ -208,6 +208,15 @@ The browser tab is installable as a PWA (`public/site.webmanifest`, `public/sw.j
 browser it reaches `agentd` through the bridge only (README, "Bull on the phone"); Vite proxies
 `/ws` to `BULL_BRIDGE_URL` (default `ws://127.0.0.1:3060`).
 
+The phone's copy runs on nexron-server (`https://bull.nexron-studios.com`, tailnet only) and does
+not update itself. **After every merge to `main`, bring it up to date** (Jonas, 26.12.2026; it had
+gone two weeks stale):
+`ssh nexron-server "powershell -NoProfile -ExecutionPolicy Bypass -File nexron-bull\bridge\deploy\update-web-app.ps1"`.
+The script pulls the server's clone, builds it into the folder Caddy serves and restarts the
+bridge only when `bridge/` changed. The server sleeps from 22:00 to 07:00: if it does not answer,
+say so in the report instead of waiting. A change in `agentd/` reaches the server only through
+"Install agentd again" or `scripts/deploy-agentd.ps1`, and only while no chat runs there.
+
 ## shadcn-vue CLI
 
 Run it with `< /dev/null` (it otherwise waits on a hidden prompt). Every `add`

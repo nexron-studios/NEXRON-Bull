@@ -58,10 +58,10 @@ useEventListener(composerForm, 'keydown', cycleModeByKey)
     <AccountPopover
       :tab
       :label="t('account.switch_label', { account: tab.account })"
-      class="h-7 shrink-0 gap-1.5 px-2 text-meta font-normal text-muted-foreground"
+      class="h-7 min-w-24 shrink gap-1.5 px-2 text-meta font-normal text-muted-foreground"
     >
       <AccountDot :account-key="accountKey" />
-      {{ tab.account }}
+      <span class="truncate">{{ tab.account }}</span>
       <AccountPlan v-if="plan" :plan />
       <ChevronDown class="size-3.5" aria-hidden="true" />
     </AccountPopover>

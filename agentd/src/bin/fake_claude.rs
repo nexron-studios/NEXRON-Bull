@@ -3,7 +3,8 @@
 //! reply and asks for a permission when the text says "write". "args" answers with its
 //! own command line; "/clear" starts a new session like the real one; "limit" fails the turn
 //! like a full account, "login" like a login that cannot be renewed; "fallback" is refused for
-//! Opus but still answered (a model fallback), "fail" fails the turn for another reason. A profile whose
+//! Opus but still answered (a model fallback), "fail" fails the turn for another reason;
+//! "answered but failed" answers and then calls the finished turn an error. A profile whose
 //! `.credentials.json` says "expired" when Claude starts fails every prompt the same way: like the
 //! real one, it keeps the login it read at its start. `get_context_usage` answers with a token count, a control request of
 //! subtype "refuse" with an error. "stream" starts a streamed reply and leaves it unfinished
@@ -42,6 +43,9 @@ const TITLE_MARKER: &str = "name me";
 /// The marker a test writes as `.credentials.json` for a login Claude can no longer renew.
 const DEAD_LOGIN: &str = "expired";
 const LOGIN_FAILURE: &str = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude /login`";
+
+/// An ordinary answer that reads like a limit message, for "answered but failed".
+const ANSWER_ABOUT_LIMITS: &str = "Bull shows \"You've hit your session limit\" when an account is full.";
 
 fn profile_dir() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).expect("no home");
@@ -154,6 +158,13 @@ fn main() {
                 }
                 if text == "fail" {
                     say(json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "API Error: 500" }));
+                    continue;
+                }
+                if text == "answered but failed" {
+                    say(json!({ "type": "assistant", "uuid": "answered",
+                        "message": { "role": "assistant", "content": [{ "type": "text", "text": ANSWER_ABOUT_LIMITS }] } }));
+                    say(json!({ "type": "result", "subtype": "success", "is_error": true, "result": ANSWER_ABOUT_LIMITS,
+                        "permission_denials": [{ "tool_name": "Bash", "tool_input": { "command": "secret" } }] }));
                     continue;
                 }
                 if text == "stream" {

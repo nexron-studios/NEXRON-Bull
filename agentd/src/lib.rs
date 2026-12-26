@@ -6,6 +6,7 @@ pub mod chat_image;
 pub mod claude;
 pub mod claude_copy;
 pub mod daemon;
+pub mod false_failure;
 pub mod git;
 pub mod limit_flow;
 pub mod limits;

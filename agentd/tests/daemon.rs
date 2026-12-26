@@ -684,6 +684,27 @@ fn a_refusal_the_turn_got_past_does_not_make_a_later_failure_a_limit() {
 }
 
 #[test]
+fn a_turn_that_answered_does_not_fail_although_claude_says_so() {
+    let home = temp_dir("false-failure-home");
+    let cwd = temp_dir("false-failure-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "id": 61, "op": "start", "tab": "t61", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    agentd.expect(|e| e["type"] == "started");
+    agentd.send(json!({ "op": "send", "tab": "t61", "content": [{ "type": "text", "text": "answered but failed" }] }));
+    let result = agentd.expect(|e| claude_event(e, "result").is_some());
+    assert_eq!(result["event"]["is_error"], false);
+    // The answer mentions a limit; the account must not count as full because of it.
+    let later = quiet_for(&agentd, Duration::from_millis(1500));
+    assert!(!later.iter().any(|e| e["type"] == "limit"), "{later:?}");
+
+    let log = std::fs::read_to_string(home.join(".nexron-chat").join("false-failures.log")).unwrap();
+    let entry: Value = serde_json::from_str(log.trim()).unwrap();
+    assert_eq!((&entry["event"]["subtype"], &entry["event"]["is_error"]), (&json!("success"), &json!(true)));
+    assert_eq!(entry["event"]["permission_denials"], json!(["Bash"]));
+    assert_eq!(entry["event"].get("result"), None);
+}
+
+#[test]
 // Windows refuses to delete a folder a process still has as its working directory (os error 32),
 // and the fake Claude of the waiting chat still runs in it. The CI runs this test on Linux.
 #[cfg_attr(windows, ignore = "the folder of a running process cannot be removed on Windows")]

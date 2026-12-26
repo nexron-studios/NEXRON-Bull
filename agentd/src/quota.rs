@@ -60,8 +60,9 @@ const MAIN_WINDOWS: [&str; 2] = ["five_hour", "seven_day"];
 /// explicit `null` counts as "no limit": a missing key still means the format changed.
 const OPTIONAL_WINDOW: &str = "five_hour";
 /// Fable's own week has no key of its own: it is an entry of the answer's `limits` list
-/// (seen 26.12.2026), told apart by its kind and the model's display name.
-const FABLE_WINDOW: &str = "seven_day_fable";
+/// (seen 26.12.2026), told apart by its kind and the model's display name. TokenScope drops that
+/// list, so a login it covers has no Fable window; Ultra is never covered (see `MAIN_WINDOWS`).
+pub(crate) const FABLE_WINDOW: &str = "seven_day_fable";
 const SCOPED_WEEK_KIND: &str = "weekly_scoped";
 const FABLE_NAME: &str = "Fable";
 

@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::catalog::Profile;
 use crate::paths::APP_FOLDER;
 use crate::protocol::{AccountRef, LimitPolicy, QueuedPrompt};
-use crate::quota::AccountQuota;
+use crate::quota::{AccountQuota, FABLE_WINDOW};
 use crate::usage;
 
 pub const FIVE_HOUR: &str = "five_hour";
@@ -159,12 +159,13 @@ pub fn account_ref(profile: &Profile, quota: Option<&AccountQuota>, window: &str
     }
 }
 
-/// The window that is full: what Claude said, else the first one the quota shows at 100 %.
+/// The window that is full: what Claude said, else the first one the quota shows at 100 %. Fable's
+/// week is left out of that guess: it stops only Fable chats, and any other would wait days for it.
 pub fn full_window(rate: Option<&RateInfo>, quota: Option<&AccountQuota>) -> Option<String> {
     let from_rate = rate.and_then(|rate| rate.window.clone());
     from_rate.or_else(|| {
         let quota = quota?;
-        quota.windows.iter().find(|window| window.used_percent >= FULL_PERCENT).map(|window| window.key.clone())
+        quota.windows.iter().find(|window| window.key != FABLE_WINDOW && window.used_percent >= FULL_PERCENT).map(|window| window.key.clone())
     })
 }
 
@@ -254,6 +255,15 @@ mod tests {
     use crate::protocol::{FolderRule, LimitMode};
     use crate::quota::{QuotaProblem, QuotaSource, QuotaWindow};
     use serde_json::json;
+
+    #[test]
+    fn a_spent_fable_week_is_not_guessed_as_the_full_window() {
+        let mut quota = quota("ultra", 0.0, 23.0);
+        quota.windows.push(QuotaWindow { key: FABLE_WINDOW.into(), used_percent: 100.0, resets_at: None });
+        assert_eq!(full_window(None, Some(&quota)), None);
+        quota.windows[1].used_percent = 100.0;
+        assert_eq!(full_window(None, Some(&quota)).as_deref(), Some(SEVEN_DAY));
+    }
 
     fn profile(label: &str) -> Profile {
         Profile { label: label.into(), dir: PathBuf::from(format!("/home/.claude-{label}")), email: None }

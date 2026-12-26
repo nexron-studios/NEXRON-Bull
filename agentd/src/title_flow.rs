@@ -123,8 +123,10 @@ impl<W: Write + Send + 'static> Daemon<W> {
 
     /// The title of a running tab, sent again to an app that attaches.
     pub(crate) fn replay_title(&self, tab: &str, session_id: &str) {
-        if let Some(title) = self.titles.get(session_id) {
-            self.emit(&Event::Title { tab: tab.to_string(), session_id: session_id.to_string(), title });
+        match self.titles.get(session_id) {
+            Some(title) => self.emit(&Event::Title { tab: tab.to_string(), session_id: session_id.to_string(), title }),
+            // A chat fed from outside that rests would stay unnamed until its next turn ends.
+            None => self.name_untitled(tab),
         }
     }
 }

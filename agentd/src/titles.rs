@@ -155,7 +155,18 @@ pub fn clean(output: &str) -> Option<String> {
     if title.is_empty() {
         return None;
     }
-    Some(title.chars().take(MAX_TITLE_CHARS).collect())
+    Some(shortened(title, MAX_TITLE_CHARS))
+}
+
+/// At most `max` characters, cut between words and marked: a word cut in half reads like a typo.
+pub fn shortened(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max - 1).collect();
+    // Only a boundary that keeps most of the text: one long word (a path, a link) is cut as it is.
+    let end = cut.rfind(char::is_whitespace).filter(|end| *end >= cut.len() / 2).unwrap_or(cut.len());
+    format!("{}…", cut[..end].trim_end_matches(|c: char| !c.is_alphanumeric()))
 }
 
 /// Asks Haiku on the tab's account; `None` when Claude is missing, fails or takes too long.
@@ -230,6 +241,14 @@ mod tests {
     #[test]
     fn caps_a_long_title() {
         assert_eq!(clean(&"a".repeat(80)).map(|title| title.chars().count()), Some(MAX_TITLE_CHARS));
+    }
+
+    #[test]
+    fn cuts_a_long_title_between_words() {
+        let prompt = "Also die webapp hierbei ist noch komplett fehlerhaft also ich kann auf keinen der pcs zugreifen";
+
+        assert_eq!(clean(prompt), Some("Also die webapp hierbei ist noch komplett fehlerhaft also…".to_string()));
+        assert_eq!(shortened("see C:\\a\\very\\long\\path\\to\\a\\file.txt", 20), "see C:\\a\\very\\long…");
     }
 
     #[test]

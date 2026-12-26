@@ -150,7 +150,7 @@ fn first_prompt(line: &Value) -> Option<String> {
         crate::chat::Block::Text { text } if message.role == crate::chat::Role::User => prompt_text(text),
         _ => None,
     })?;
-    Some(text.chars().take(TITLE_FALLBACK_CHARS).collect())
+    Some(crate::titles::shortened(&text, TITLE_FALLBACK_CHARS))
 }
 
 /// Start and end of a transcript that can be tens of megabytes; partial lines

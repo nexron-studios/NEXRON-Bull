@@ -20,6 +20,7 @@ use crate::claude;
 use crate::commands;
 use crate::models;
 use crate::chat_image;
+use crate::false_failure::{self, LastReply};
 use crate::file_diff;
 use crate::files;
 use crate::shell;
@@ -523,31 +524,39 @@ impl<W: Write + Send + 'static> Daemon<W> {
     fn pump(self: &Arc<Self>, tab: &str, stdout: impl io::Read + Send + 'static, replayable: &Mutex<Replayable>) {
         let lines = read_lines(stdout);
         let mut coalescer = Coalescer::default();
+        let mut last_reply = LastReply::default();
         loop {
             let next = match coalescer.due() {
                 Some(due) => lines.recv_timeout(due.saturating_duration_since(Instant::now())),
                 None => lines.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match next {
-                Ok(event) => coalescer.push(event, Instant::now()).for_each(|event| self.take_line(tab, event, replayable)),
+                Ok(event) => coalescer.push(event, Instant::now()).for_each(|event| self.take_line(tab, event, replayable, &mut last_reply)),
                 // Claude paused: what it streamed so far goes out without waiting for more.
-                Err(RecvTimeoutError::Timeout) => coalescer.flush().into_iter().for_each(|event| self.take_line(tab, event, replayable)),
+                Err(RecvTimeoutError::Timeout) => coalescer.flush().into_iter().for_each(|event| self.take_line(tab, event, replayable, &mut last_reply)),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
         if let Some(event) = coalescer.flush() {
-            self.take_line(tab, event, replayable);
+            self.take_line(tab, event, replayable, &mut last_reply);
         }
         self.end_tab(tab);
     }
 
-    fn take_line(self: &Arc<Self>, tab: &str, event: Value, replayable: &Mutex<Replayable>) {
+    fn take_line(self: &Arc<Self>, tab: &str, mut event: Value, replayable: &Mutex<Replayable>, last_reply: &mut LastReply) {
         if let Some(answer) = self.waiting_control(&event) {
             // A waiter that timed out has nobody left to tell.
             let _ = answer.send(event["response"].clone());
             return;
         }
         let message = chat::message_from(&event);
+        if let Some(message) = &message {
+            last_reply.note(message);
+        }
+        // Before anything reads the result: the limits and the app both go by its `is_error`.
+        if let Some(sent) = last_reply.settle(&mut event) {
+            false_failure::log(tab, sent);
+        }
         // From taking the line in through its emit, see `attach`. A merged delta is taken in here,
         // not when its pieces were read: an app attaching meanwhile would get them twice.
         let mut replayable = attach::locked(replayable);

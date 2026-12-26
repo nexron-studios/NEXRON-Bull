@@ -71,7 +71,7 @@ describe('useAgentdRestart', () => {
     chat.suspend.mockReset().mockResolvedValue(undefined)
     chat.reattach.mockReset().mockResolvedValue(undefined)
     ask.mockReset().mockResolvedValue({ type: 'running', id: 1, tabs: ['t1'] })
-    chat.wake.mockReset()
+    chat.wake.mockReset().mockResolvedValue(undefined)
     release.mockReset()
     holdLocalChanges.mockReset().mockReturnValue(release)
     restartLocalAgentd.mockReset().mockResolvedValue(undefined)
@@ -154,7 +154,7 @@ describe('useAgentdRestart', () => {
   it('should resume the stopped chats when the swap is refused, and wait longer each time', async () => {
     restartLocalAgentd.mockRejectedValue(new Error('chats still run'))
     // Like the real store: the chat is not idle while its Claude comes back.
-    chat.wake.mockImplementation(() => {
+    chat.wake.mockImplementation(async () => {
       chat.tabs[0]!.status = 'starting'
       setTimeout(() => (chat.tabs[0]!.status = 'idle'), 1000)
     })

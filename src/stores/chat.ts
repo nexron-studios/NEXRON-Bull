@@ -419,7 +419,12 @@ export const useChatStore = defineStore(
     }
 
     const handleEvent = (event: AgentdEvent) => {
-      if (event.type === 'disconnected') return attach.markDisconnected(event.machine)
+      if (event.type === 'disconnected') {
+        // Their exit will not be heard any more; the reattach starts what still runs.
+        for (const [id, state] of suspended)
+          if (state === 'waking' && tabOf(id)?.machine === event.machine) suspended.delete(id)
+        return attach.markDisconnected(event.machine)
+      }
       if (!('tab' in event) || !event.tab) return
       const id = event.tab
       if (event.type === 'started' && !tabOf(id)) return void attach.adoptStarted()
@@ -470,8 +475,12 @@ export const useChatStore = defineStore(
       const retry = event.type === 'claude' ? apiRetryOf(event.event, now) : null
       if (retry) update(id, (tab) => ({ ...tab, retry }))
       if (event.type === 'limit') update(id, (tab) => withLimit(tab, event.state, now))
-      if (event.type === 'started') flushQueue(id)
-      if (isSuspendedExit && suspended.get(id) === 'waking') wake(id)
+      if (event.type === 'started') {
+        suspended.delete(id)
+        flushQueue(id)
+      }
+      // `start` reports its own failure in the chat.
+      if (isSuspendedExit && suspended.get(id) === 'waking') wake(id).catch(() => undefined)
       const tab = tabOf(id)
       if (tab && wasBusy && tab.turn === null) {
         refreshRecent(tab.machine)
@@ -729,7 +738,8 @@ export const useChatStore = defineStore(
     const ensureStarted = async (id: string) => {
       const tab = tabOf(id)
       if (!tab) throw new Error(`no tab ${id}`)
-      if (tab.status !== 'ended' && tab.status !== 'starting') return
+      const isSuspended = suspended.has(id)
+      if (!isSuspended && tab.status !== 'ended' && tab.status !== 'starting') return
       // Its worktree is named after the first prompt; nothing else may make it before that.
       if (tab.isWorktreePlanned && tab.status === 'ended')
         throw new Error(i18n.global.t('worktree.waits_for_prompt'))
@@ -739,7 +749,7 @@ export const useChatStore = defineStore(
           e.tab === id &&
           ['started', 'error', 'exited', 'worktree_refused'].includes(e.type)
       )
-      if (tab.status === 'ended') start(tab)
+      if (tab.status === 'ended' && !isSuspended) start(tab)
       const event = await answer
       if (event.type === 'error') throw new Error(event.message)
       if (event.type === 'worktree_refused') throw new Error(startRefusalNoticeOf(event))
@@ -900,6 +910,8 @@ export const useChatStore = defineStore(
     /** Ends Claude for this tab and resolves once the process is gone. */
     const stopAndWait = async (id: string) => {
       const tab = tabOf(id)
+      // Stopped for good or moved: the swap must not bring it back, and what waited goes back.
+      if (suspended.delete(id) && tab?.status === 'ended') giveBack(id)
       if (!tab || tab.status === 'ended') return
       const exited = agentdService.waitFor((e) => e.type === 'exited' && e.tab === id)
       // Stopping waits for the current turn; interrupting first ends it right away.
@@ -909,18 +921,29 @@ export const useChatStore = defineStore(
     }
 
     /** Stops an idle chat's Claude for the swap of the agentd server; `wake` brings it back. */
-    const suspend = (id: string): Promise<void> => {
+    const suspend = async (id: string) => {
+      const stopped = stopAndWait(id)
       suspended.set(id, 'suspended')
-      return stopAndWait(id)
+      try {
+        await stopped
+      } catch (error) {
+        // The stop never went out: Claude still runs.
+        suspended.delete(id)
+        throw error
+      }
     }
 
-    /** Starts a suspended chat's Claude again, at once or when it has exited; its prompts follow. */
-    const wake = (id: string) => {
+    /**
+     * Starts a suspended chat's Claude again and resolves once it runs; its prompts follow. One
+     * that has not exited yet starts when it does.
+     */
+    const wake = async (id: string) => {
       const tab = tabOf(id)
-      if (tab && tab.status !== 'ended') return void suspended.set(id, 'waking')
+      if (!tab) suspended.delete(id)
+      if (!tab || !suspended.has(id)) return
+      if (tab.status !== 'ended') return void suspended.set(id, 'waking')
       suspended.delete(id)
-      // A chat moving to another account is started there by the move.
-      if (tab && !tab.statusBeforeMove) start(tab)
+      await ensureStarted(id)
     }
 
     /** The session the chat goes on with there; `null` when the move failed. */

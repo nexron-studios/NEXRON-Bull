@@ -21,6 +21,8 @@ const RETRY_MS = 15 * 1000
 const MAX_RETRY_MS = 10 * 60 * 1000
 /** An idle Claude exits at once when its input closes; past this something else went wrong. */
 const STOP_TIMEOUT_MS = 15 * 1000
+/** Changes wait this long at most for the chats to be back. */
+const WAKE_TIMEOUT_MS = 15 * 1000
 
 /**
  * Brings this computer's agentd server up to the app's build without the user's help. An app
@@ -111,8 +113,10 @@ export const useAgentdRestart = () => {
       await machineService.restartLocalAgentd()
       return true
     } finally {
-      // Before the reattach, which drops another app's chat that reads ended.
-      suspended.forEach(chat.wake)
+      // Before the reattach, which drops another app's chat that reads ended. A chat that cannot
+      // start says so itself.
+      const woken = Promise.allSettled(suspended.map((id) => chat.wake(id)))
+      await Promise.race([woken, promiseTimeout(WAKE_TIMEOUT_MS)])
       release()
     }
   }

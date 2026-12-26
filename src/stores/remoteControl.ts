@@ -92,13 +92,13 @@ export const useRemoteControlStore = defineStore('remoteControl', () => {
   /**
    * Turns it on again for a tab whose Claude Bull stopped and started. `started` does that by
    * itself as long as the tab still wants it; a Claude that reports its bridge as gone on its way
-   * out takes that wish along.
+   * out takes that wish along. One that is not back yet joins when it starts.
    */
   const restore = (tabId: string) => {
-    const tab = useChatStore().tabs.find((t) => t.id === tabId)
-    if (!tab || tab.status === 'ended' || stateOf(tabId) !== 'off' || isPending(tabId)) return
+    if (stateOf(tabId) !== 'off' || isPending(tabId)) return
     wanted.add(tabId)
-    void rejoin(tabId)
+    const tab = useChatStore().tabs.find((t) => t.id === tabId)
+    if (tab && tab.status !== 'ended') void rejoin(tabId)
   }
 
   agentdService.onEvent((event) => {

@@ -164,16 +164,20 @@ describe('useRemoteControlStore', () => {
     ])
   })
 
-  it('restores nothing for a tab that is on, or whose Claude has ended', async () => {
+  it('restores it once Claude is back when the tab was slow to start again', async () => {
     ask.mockResolvedValue({ type: 'control_result', tab: 't1', response: {} })
     const remote = useRemoteControlStore()
     await remote.toggle('t1')
-
     remote.restore('t1')
+    emit(bridgeState('disconnected'))
     emit({ type: 'exited', tab: 't1', code: 0 })
-    useChatStore().tabs = useChatStore().tabs.map((tab) => ({ ...tab, status: 'ended' }))
-    remote.restore('t1')
 
+    remote.restore('t1')
+    // Nothing for a tab that is on, nothing for a Claude that does not run.
     expect(controlRequests()).toHaveLength(1)
+    emit(started)
+
+    await vi.waitFor(() => expect(remote.stateOf('t1')).toBe('on'))
+    expect(controlRequests()).toHaveLength(2)
   })
 })

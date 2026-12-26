@@ -10,6 +10,17 @@ export { AgentdDisconnectedError, AgentdTimeoutError, type Machine }
 /** An agentd from before `hello` carried its request id never answers it; give up early. */
 export const HELLO_TIMEOUT_MS = 15 * 1000
 
+/** Requests that change files or run a command: agentd ending halfway would leave them half done. */
+const CHANGING_OPS: ReadonlySet<AgentdRequest['op']> = new Set([
+  'run_shell',
+  'move_session',
+  'delete_session',
+  'create_profile',
+  'merge_into_preview',
+  'remove_worktree',
+  'tidy_worktree'
+])
+
 type Listener = (event: AgentdEvent) => void
 
 /** Chosen once: a page never moves between the app window and a browser. */
@@ -17,6 +28,7 @@ const transport: AgentdTransport = isDesktopApp() ? tauriTransport : bridgeServi
 
 const listeners = new Set<Listener>()
 interface Waiter {
+  op: AgentdRequest['op']
   machine: Machine
   /** The connection the request went out on, once `agentd_request` said which */
   connection?: number
@@ -102,7 +114,7 @@ export const agentdService = {
         timeoutMs === undefined
           ? undefined
           : setTimeout(() => fail(id, new AgentdTimeoutError(machine)), timeoutMs)
-      pending.set(id, { machine, resolve, reject, timer })
+      pending.set(id, { op: message.op, machine, resolve, reject, timer })
     })
     const sent = request(JSON.stringify({ ...message, id }), machine).then(
       (connection) => markSentOn(id, connection),
@@ -128,6 +140,10 @@ export const agentdService = {
         resolve(event)
       })
     }),
+
+  /** Whether a request of this window that changes something still runs on the machine. */
+  hasOpenChange: (machine: Machine): boolean =>
+    [...pending.values()].some((w) => w.machine === machine && CHANGING_OPS.has(w.op)),
 
   onEvent: (listener: Listener): (() => void) => {
     void ensureListening()

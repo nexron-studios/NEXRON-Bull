@@ -1,32 +1,34 @@
-import { computed, ref, watch } from 'vue'
-import { promiseTimeout, useIntervalFn } from '@vueuse/core'
+import { computed, onScopeDispose, watch } from 'vue'
+import { promiseTimeout } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
 import { HELLO_TIMEOUT_MS, agentdService } from '@/api/services/agentd.service'
 import { machineService } from '@/api/services/machine.service'
+import { quotaKey } from '@/composables/useQuota'
 import { useStaleAgentd } from '@/composables/useStaleAgentd'
 import { useChatStore } from '@/stores/chat'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
 import { useRemoteControlStore } from '@/stores/remoteControl'
-import { isRestartable } from '@/utils/agentdRestart'
+import { hasPendingWakeup, isRestartable } from '@/utils/agentdRestart'
 import type { ChatTabState } from '@/utils/chatTab'
 
-/** How long every chat here must have been quiet: a reply read and answered at once keeps its Claude. */
-const QUIET_MS = 60 * 1000
-const CHECK_MS = 15 * 1000
+/**
+ * How long every chat here must have been idle: Claude starts a turn by itself right after a
+ * background task ended, and a held message goes out as a turn ends.
+ */
+const SETTLE_MS = 3 * 1000
+/** After a try that something held up. */
+const RETRY_MS = 15 * 1000
 /** An idle Claude exits at once when its input closes; past this something else went wrong. */
 const STOP_TIMEOUT_MS = 15 * 1000
 
 /**
  * Brings this computer's agentd server up to the app's build without the user's help. An app
  * update cannot replace the running server, and the server never goes idle while an open chat
- * keeps its Claude, so fixes in agentd stayed out (Jonas, 29.11.2026). Once every chat here has
- * been quiet for a minute, the idle ones stop their Claude (the next prompt resumes the session),
- * the server is swapped, and the next request starts the new one. Desktop app only.
- *
- * A start counts as a quiet minute already: a stale server means Bull was just updated or opened,
- * so nobody is halfway through a reply, and the new server comes in with the first check instead
- * of a minute later (Jonas, 10.12.2026). Restored chats start out ended, so a chat whose Claude
- * still works shows up as working once attached and takes the credit away.
+ * keeps its Claude, so fixes in agentd stayed out (Jonas, 29.11.2026). As soon as no chat here
+ * works (Jonas, 26.12.2026; it was a quiet minute before), the idle ones stop their Claude, the
+ * server is swapped, and their Claude resumes on the new one. That brings back what it had
+ * scheduled (`CronCreate`); a self-paced loop would not come back, so the swap waits for it.
+ * Desktop app only.
  */
 export const useAgentdRestart = () => {
   const { isStale } = useStaleAgentd()
@@ -36,6 +38,9 @@ export const useAgentdRestart = () => {
   const queryClient = useQueryClient()
 
   let isRestarting = false
+  /** Once per app start: a server that still reads stale after its swap must not swap forever. */
+  let isSwapped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
 
   const localTabs = computed(() => chat.tabs.filter((tab) => tab.machine === null))
   const isQuietTab = (tab: ChatTabState) =>
@@ -45,7 +50,7 @@ export const useAgentdRestart = () => {
       isRemote: remote.stateOf(tab.id) !== 'off'
     })
   const isQuiet = computed(() => localTabs.value.every(isQuietTab))
-  const quietSince = ref<number | null>(isQuiet.value ? Date.now() - QUIET_MS : null)
+  const isDue = computed(() => isStale.value && isQuiet.value)
 
   /**
    * Whether the server runs Claude for a chat this window cannot stop: another app's (the phone's,
@@ -67,7 +72,16 @@ export const useAgentdRestart = () => {
       () => false
     )
 
-  const stopIdle = async () => {
+  /** What the swap would cut off although no chat works: nothing is stopped before this is clear. */
+  const isHeldUp = async () => {
+    if (agentdService.hasOpenChange(null)) return true
+    if (localTabs.value.some((tab) => tab.status !== 'ended' && hasPendingWakeup(tab, Date.now())))
+      return true
+    return (await hasUnstoppableChats()) || (await isShutdownArmed())
+  }
+
+  /** Stops the idle chats' Claude and notes each in `stopped`, also when a later one refuses. */
+  const stopIdle = async (stopped: string[]) => {
     for (const { id } of localTabs.value) {
       // Read again for each: a prompt held or sent meanwhile keeps the chat as it is.
       const tab = chat.tabs.find((t) => t.id === id)
@@ -79,37 +93,53 @@ export const useAgentdRestart = () => {
           throw new Error(`Claude in chat ${id} did not stop`)
         })
       ])
+      stopped.push(id)
     }
+  }
+
+  /** Not awaited: a chat that cannot start says so itself and must not hold up the others. */
+  const resume = (stopped: string[]) => {
+    for (const id of stopped)
+      chat.ensureStarted(id).catch((error: unknown) => {
+        console.warn('agentd.resume_failed', { id, error })
+      })
   }
 
   const restart = async () => {
     isRestarting = true
+    const stopped: string[] = []
     try {
-      // Stopping the chats here would gain nothing while a chat it cannot stop keeps the server.
-      if (await hasUnstoppableChats()) return
-      if (await isShutdownArmed()) return
-      await stopIdle()
+      if (await isHeldUp()) return
+      await stopIdle(stopped)
+      if (agentdService.hasOpenChange(null)) throw new Error('a change started meanwhile')
       await machineService.restartLocalAgentd()
-      await chat.reattach(null)
-      await queryClient.invalidateQueries({ queryKey: ['agentd', 'hello'] })
+      isSwapped = true
     } catch (error) {
-      // Something started meanwhile; the next quiet minute tries again.
+      // Something started meanwhile; the next try follows.
       console.warn('agentd.restart_refused', { error })
     } finally {
+      // Before the reattach, which drops another app's chat that reads ended.
+      resume(stopped)
       isRestarting = false
-      // After a refusal the quiet minute starts over before the next try.
-      quietSince.value = isQuiet.value ? Date.now() : null
+      if (!isSwapped) plan(RETRY_MS)
     }
+    if (!isSwapped) return
+    await chat.reattach(null).catch((error: unknown) => {
+      console.warn('agentd.reattach_failed', { error })
+    })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['agentd', 'hello'] }),
+      // The new server may know more of the quota than the old one did.
+      queryClient.invalidateQueries({ queryKey: quotaKey(null) })
+    ])
   }
 
-  const check = () => {
-    if (isRestarting || !isStale.value || quietSince.value === null) return
-    if (Date.now() - quietSince.value < QUIET_MS) return
-    void restart()
+  const plan = (delay: number) => {
+    clearTimeout(timer)
+    if (!isDue.value || isRestarting || isSwapped) return
+    timer = setTimeout(() => void restart(), delay)
   }
 
-  watch(isQuiet, (quiet) => {
-    quietSince.value = quiet ? Date.now() : null
-  })
-  useIntervalFn(check, CHECK_MS)
+  watch(isDue, () => plan(SETTLE_MS), { immediate: true })
+  onScopeDispose(() => clearTimeout(timer))
 }

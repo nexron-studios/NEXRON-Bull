@@ -6,14 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newTab, type ChatTabState, type TabStatus } from '@/utils/chatTab'
 import { useAgentdRestart } from '../useAgentdRestart'
 
-const { chat, ask, restartLocalAgentd, isStale } = vi.hoisted(() => ({
+const { chat, ask, hasOpenChange, restartLocalAgentd, isStale } = vi.hoisted(() => ({
   chat: {
     tabs: [] as ChatTabState[],
     hasQueued: vi.fn(),
     stopAndWait: vi.fn(),
-    reattach: vi.fn()
+    reattach: vi.fn(),
+    ensureStarted: vi.fn()
   },
   ask: vi.fn(),
+  hasOpenChange: vi.fn(),
   restartLocalAgentd: vi.fn(),
   isStale: { value: true }
 }))
@@ -23,13 +25,13 @@ vi.mock('@/composables/useStaleAgentd', () => ({ useStaleAgentd: () => ({ isStal
 vi.mock('@/api/services/machine.service', () => ({ machineService: { restartLocalAgentd } }))
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/services/agentd.service')>()),
-  agentdService: { ask, onEvent: () => () => {} }
+  agentdService: { ask, hasOpenChange, onEvent: () => () => {} }
 }))
 
-/** Past the quiet minute and the next check after it. */
-const PAST_QUIET_MS = 80 * 1000
-/** The first check after the start. */
-const FIRST_CHECK_MS = 15 * 1000
+/** Just past the moment a chat must have been idle. */
+const SETTLED_MS = 3 * 1000 + 100
+/** Past the retry after a try that was held up. */
+const PAST_RETRY_MS = 20 * 1000
 
 const tab = (id: string, status: TabStatus): ChatTabState => ({
   ...newTab({
@@ -68,6 +70,8 @@ describe('useAgentdRestart', () => {
     chat.stopAndWait.mockReset().mockResolvedValue(undefined)
     chat.reattach.mockReset().mockResolvedValue(undefined)
     ask.mockReset().mockResolvedValue({ type: 'running', id: 1, tabs: ['t1'] })
+    chat.ensureStarted.mockReset().mockResolvedValue(undefined)
+    hasOpenChange.mockReset().mockReturnValue(false)
     restartLocalAgentd.mockReset().mockResolvedValue(undefined)
   })
 
@@ -78,7 +82,7 @@ describe('useAgentdRestart', () => {
         : { type: 'running', tabs: [] }
     )
     mountRestart()
-    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
     expect(chat.stopAndWait).not.toHaveBeenCalled()
     expect(restartLocalAgentd).not.toHaveBeenCalled()
   })
@@ -87,23 +91,25 @@ describe('useAgentdRestart', () => {
     vi.useRealTimers()
   })
 
-  it('should stop the idle chats and swap the server after a quiet minute', async () => {
+  it('should stop the idle chats and swap the server as soon as the last chat is done', async () => {
     chat.tabs = reactive([tab('t1', 'working'), tab('t2', 'ended')])
     mountRestart()
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
     chat.tabs[0]!.status = 'idle'
 
-    await vi.advanceTimersByTimeAsync(PAST_QUIET_MS)
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
     await flushPromises()
 
     expect(chat.stopAndWait.mock.calls).toEqual([['t1']])
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
     expect(chat.reattach).toHaveBeenCalledWith(null)
+    expect(chat.ensureStarted.mock.calls).toEqual([['t1']])
   })
 
-  it('should swap the server at the first check after the app starts with quiet chats', async () => {
+  it('should swap the server right after the app starts with quiet chats', async () => {
     mountRestart()
 
-    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
     await flushPromises()
 
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
@@ -113,28 +119,59 @@ describe('useAgentdRestart', () => {
     chat.tabs = reactive([tab('t1', 'ended')])
     mountRestart()
 
-    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
     await flushPromises()
 
     expect(restartLocalAgentd).not.toHaveBeenCalled()
   })
 
-  it('should wait a quiet minute after a chat that worked at the start goes quiet', async () => {
+  it('should leave a chat alone that goes on by itself right after a turn', async () => {
     chat.tabs = reactive([tab('t1', 'working')])
     mountRestart()
     chat.tabs[0]!.status = 'idle'
+    await vi.advanceTimersByTimeAsync(1000)
+    chat.tabs[0]!.status = 'working'
 
-    await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS)
-    await flushPromises()
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
 
-    expect(restartLocalAgentd).not.toHaveBeenCalled()
+    expect(chat.stopAndWait).not.toHaveBeenCalled()
+  })
+
+  it('should wait for a running command and swap once it is done', async () => {
+    hasOpenChange.mockReturnValue(true)
+    mountRestart()
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
+    expect(chat.stopAndWait).not.toHaveBeenCalled()
+
+    hasOpenChange.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
+
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
+  })
+
+  it('should resume the stopped chats when the swap is refused', async () => {
+    restartLocalAgentd.mockRejectedValue(new Error('chats still run'))
+    mountRestart()
+
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
+
+    expect(chat.ensureStarted.mock.calls).toEqual([['t1']])
+    expect(chat.reattach).not.toHaveBeenCalled()
+  })
+
+  it('should swap only once even if the server still reads as stale', async () => {
+    mountRestart()
+
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS * 5)
+
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
   })
 
   it('should leave everything alone while a chat works', async () => {
     chat.tabs = reactive([tab('t1', 'working')])
     mountRestart()
 
-    await vi.advanceTimersByTimeAsync(PAST_QUIET_MS)
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
 
     expect(chat.stopAndWait).not.toHaveBeenCalled()
     expect(restartLocalAgentd).not.toHaveBeenCalled()
@@ -144,7 +181,7 @@ describe('useAgentdRestart', () => {
     ask.mockResolvedValue({ type: 'running', id: 1, tabs: ['t1', 'phone'] })
     mountRestart()
 
-    await vi.advanceTimersByTimeAsync(PAST_QUIET_MS)
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
     await flushPromises()
 
     expect(chat.stopAndWait).not.toHaveBeenCalled()
@@ -155,7 +192,7 @@ describe('useAgentdRestart', () => {
     isStale.value = false
     mountRestart()
 
-    await vi.advanceTimersByTimeAsync(PAST_QUIET_MS)
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
 
     expect(ask).not.toHaveBeenCalled()
     expect(restartLocalAgentd).not.toHaveBeenCalled()

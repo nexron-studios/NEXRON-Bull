@@ -51,7 +51,8 @@ test('the notice of a lost bridge sits above the page, not over it', async ({
   await expect(page.getByText(OPEN_CHAT_TITLE).filter({ visible: true }).first()).toBeVisible()
   fakeBridge.isUp = false
   await fakeBridge.drop()
-  const notice = page.getByRole('status').filter({ hasText: /No connection|Keine Verbindung/ })
+  // With the full stop: a chat's own notice starts "No connection to <machine>".
+  const notice = page.getByRole('status').filter({ hasText: /No connection\.|Keine Verbindung\./ })
   await expect(notice).toBeVisible({ timeout: 10_000 })
   // Laid over the page it once hid the phone's machine tabs.
   const gap = await notice.evaluate((el) => {

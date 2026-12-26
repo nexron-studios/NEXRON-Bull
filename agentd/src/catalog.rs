@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -20,6 +20,9 @@ const MIN_TRANSCRIPT_BYTES: u64 = 4 * 1024;
 const HEAD_BYTES: u64 = 64 * 1024;
 const TAIL_BYTES: u64 = 64 * 1024;
 const TITLE_FALLBACK_CHARS: usize = 80;
+/// How far a first prompt is looked for that did not fit into the head: a pasted image makes its
+/// line hundreds of kilobytes long.
+const PROMPT_SCAN_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Profile {
@@ -112,7 +115,7 @@ fn summary(profile: &Profile, path: &Path, modified_ms: u64) -> Option<SessionSu
     let (head, tail) = head_and_tail(path)?;
     let lines = || head.lines().chain(tail.lines()).filter_map(|line| serde_json::from_str::<Value>(line).ok());
     let cwd = lines().find_map(|v| v["cwd"].as_str().map(str::to_string))?;
-    let title = title_in(lines).unwrap_or_default();
+    let title = title_in(lines).or_else(|| first_long_prompt(path)).unwrap_or_default();
     Some(SessionSummary { session_id, profile: profile.dir.clone(), account: profile.label.clone(), cwd, title, modified_ms })
 }
 
@@ -120,6 +123,13 @@ fn summary(profile: &Profile, path: &Path, modified_ms: u64) -> Option<SessionSu
 pub fn title_of(path: &Path) -> Option<String> {
     let (head, tail) = head_and_tail(path)?;
     title_in(|| head.lines().chain(tail.lines()).filter_map(|line| serde_json::from_str::<Value>(line).ok()))
+        .or_else(|| first_long_prompt(path))
+}
+
+/// The first prompt read line by line, for one the head cut off in the middle.
+fn first_long_prompt(path: &Path) -> Option<String> {
+    let lines = BufReader::new(File::open(path).ok()?.take(PROMPT_SCAN_BYTES)).lines();
+    lines.map_while(Result::ok).filter_map(|line| serde_json::from_str::<Value>(&line).ok()).find_map(|line| first_prompt(&line))
 }
 
 fn title_in<I: Iterator<Item = Value>>(lines: impl Fn() -> I) -> Option<String> {
@@ -218,6 +228,21 @@ mod tests {
 
         let path = |id: &str| dir.join("projects").join("C--work").join(format!("{id}.jsonl"));
         assert_eq!((title_of(&path("live")), title_of(&path("named"))), (Some("Fix the cart".into()), Some("Cart total".into())));
+    }
+
+    #[test]
+    fn names_a_chat_whose_first_prompt_carries_an_image_larger_than_the_head() {
+        let home = temp_home("title-of-image");
+        let dir = home.join(".claude");
+        let image = json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "A".repeat(100_000) } });
+        let content = json!([image, { "type": "text", "text": "Fix the phone app" }]);
+        let user = json!({ "type": "user", "uuid": "u1", "cwd": "C:\\work", "message": { "role": "user", "content": content } });
+        write_session(&dir, "pasted", &[json!({ "type": "mode", "cwd": "C:\\work" }), user]);
+
+        let title = title_of(&dir.join("projects").join("C--work").join("pasted.jsonl"));
+        let listed: Vec<_> = recent_sessions(&[Profile { label: "a".into(), dir: dir.clone(), email: None }], 5).into_iter().map(|s| s.title).collect();
+
+        assert_eq!((title, listed), (Some("Fix the phone app".into()), vec!["Fix the phone app".to_string()]));
     }
 
     #[test]

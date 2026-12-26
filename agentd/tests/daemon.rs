@@ -921,6 +921,30 @@ fn names_a_chat_after_each_message_and_tells_an_app_that_attaches() {
 }
 
 #[test]
+fn names_a_chat_fed_from_outside_after_its_first_prompt_when_a_turn_ends() {
+    let home = temp_dir("outside-title-home");
+    let cwd = temp_dir("outside-title-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    agentd.send(json!({ "op": "start", "tab": "t74", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null }));
+    let session_id = agentd.expect(|e| e["type"] == "started")["session_id"].as_str().unwrap().to_string();
+    // The prompt came over Remote Control: it is in Claude's transcript, Bull never sent it.
+    let project = home.join(".claude").join("projects").join("C--work");
+    std::fs::create_dir_all(&project).unwrap();
+    let prompt = json!({ "type": "user", "uuid": "u1", "cwd": "C:\\work", "message": { "role": "user", "content": "Bau den Kalender" } });
+    std::fs::write(project.join(format!("{session_id}.jsonl")), format!("{prompt}\n")).unwrap();
+
+    // A slash command is never named by Haiku, so only the end of its turn can name the chat.
+    agentd.send(json!({ "op": "send", "tab": "t74", "content": [{ "type": "text", "text": "/status" }] }));
+    let title = agentd.expect(|e| e["type"] == "title");
+    agentd.send(json!({ "id": 1, "op": "tabs" }));
+    let listed = agentd.expect(|e| e["type"] == "tabs");
+
+    assert_eq!((&title["tab"], &title["title"], &listed["tabs"][0]["title"]), (&json!("t74"), &json!("Bau den Kalender"), &json!("Bau den Kalender")));
+    agentd.send(json!({ "op": "stop", "tab": "t74" }));
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[test]
 fn tells_an_app_that_attaches_which_background_tasks_still_run() {
     let cwd = temp_dir("background-cwd");
     let mut agentd = Agentd::spawn();

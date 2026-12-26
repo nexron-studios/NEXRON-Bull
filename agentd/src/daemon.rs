@@ -576,6 +576,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             self.emit(&Event::Models { tab: tab.to_string(), models });
         }
         self.settle_setting(tab, &event);
+        let is_turn_end = event["type"] == "result";
         // Messages arrive parsed, everything else (deltas, results, permission asks) raw.
         match message {
             Some(message) => {
@@ -586,6 +587,11 @@ impl<W: Write + Send + 'static> Daemon<W> {
             }
             None if is_subagent_stream(&event) => {}
             None => self.emit(&Event::Claude { tab: tab.to_string(), event }),
+        }
+        // Reads the transcript, so after the lock an attaching app waits on.
+        drop(replayable);
+        if is_turn_end {
+            self.name_untitled(tab);
         }
     }
 

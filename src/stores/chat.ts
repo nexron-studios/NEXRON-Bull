@@ -747,7 +747,9 @@ export const useChatStore = defineStore(
         (e) =>
           'tab' in e &&
           e.tab === id &&
-          ['started', 'error', 'exited', 'worktree_refused'].includes(e.type)
+          ['started', 'error', 'exited', 'worktree_refused'].includes(e.type) &&
+          // The swap's own stop; its Claude comes back.
+          !(isSuspended && e.type === 'exited')
       )
       if (tab.status === 'ended' && !isSuspended) start(tab)
       const event = await answer
@@ -911,7 +913,7 @@ export const useChatStore = defineStore(
     const stopAndWait = async (id: string) => {
       const tab = tabOf(id)
       // Stopped for good or moved: the swap must not bring it back, and what waited goes back.
-      if (suspended.delete(id) && tab?.status === 'ended') giveBack(id)
+      if (suspended.delete(id) && tab?.status === 'ended') giveBackQueued(id)
       if (!tab || tab.status === 'ended') return
       const exited = agentdService.waitFor((e) => e.type === 'exited' && e.tab === id)
       // Stopping waits for the current turn; interrupting first ends it right away.

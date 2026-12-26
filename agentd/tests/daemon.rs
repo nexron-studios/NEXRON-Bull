@@ -945,6 +945,28 @@ fn names_a_chat_fed_from_outside_after_its_first_prompt_when_a_turn_ends() {
 }
 
 #[test]
+fn names_a_resting_chat_fed_from_outside_for_an_app_that_attaches() {
+    let home = temp_dir("resting-title-home");
+    let cwd = temp_dir("resting-title-cwd");
+    let mut agentd = Agentd::spawn_in_home(&home);
+    let start = json!({ "op": "start", "tab": "t75", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null });
+    agentd.send(start.clone());
+    let session_id = agentd.expect(|e| e["type"] == "started")["session_id"].as_str().unwrap().to_string();
+    let project = home.join(".claude").join("projects").join("C--work");
+    std::fs::create_dir_all(&project).unwrap();
+    let prompt = json!({ "type": "user", "uuid": "u1", "cwd": "C:\\work", "message": { "role": "user", "content": "Bau den Kalender" } });
+    std::fs::write(project.join(format!("{session_id}.jsonl")), format!("{prompt}\n")).unwrap();
+
+    // No turn ends here: the app that attaches is all that happens.
+    agentd.send(start);
+    let title = agentd.expect(|e| e["type"] == "title");
+
+    assert_eq!((&title["tab"], &title["title"]), (&json!("t75"), &json!("Bau den Kalender")));
+    agentd.send(json!({ "op": "stop", "tab": "t75" }));
+    std::fs::remove_dir_all(&home).ok();
+}
+
+#[test]
 fn tells_an_app_that_attaches_which_background_tasks_still_run() {
     let cwd = temp_dir("background-cwd");
     let mut agentd = Agentd::spawn();

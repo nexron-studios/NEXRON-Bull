@@ -4,6 +4,7 @@ import {
   accountToneOf,
   freePercentOf,
   hasNoFiveHourLimit,
+  sidebarWindowKeysOf,
   loginQuotasOf,
   mergeQuotas,
   offeredAnswersOf,
@@ -258,6 +259,24 @@ describe('hasNoFiveHourLimit', () => {
 
   it('should be false without any numbers', () => {
     expect(hasNoFiveHourLimit(account('work', null, []))).toBe(false)
+  })
+})
+
+describe('sidebarWindowKeysOf', () => {
+  const week = { key: 'seven_day' as const, used_percent: 23, resets_at: null }
+  const fable = { key: 'seven_day_fable' as const, used_percent: 18, resets_at: null }
+
+  it('should show the week and Fable for a plan without a 5-hour limit', () => {
+    const ultra = { ...account('work', null), windows: [week, fable] }
+    expect(sidebarWindowKeysOf(ultra)).toEqual(['seven_day', 'seven_day_fable'])
+  })
+
+  it('should show no Fable where the plan has no own week for it', () => {
+    expect(sidebarWindowKeysOf(account('work', null))).toEqual(['five_hour', 'seven_day'])
+  })
+
+  it('should keep both main windows for an account without numbers', () => {
+    expect(sidebarWindowKeysOf(account('work', null, []))).toEqual(['five_hour', 'seven_day'])
   })
 })
 

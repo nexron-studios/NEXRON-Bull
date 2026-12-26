@@ -59,6 +59,11 @@ const MAIN_WINDOWS: [&str; 2] = ["five_hour", "seven_day"];
 /// A plan without a 5-hour limit (Ultra, seen 30.11.2026) sends this key as `null`. Only that
 /// explicit `null` counts as "no limit": a missing key still means the format changed.
 const OPTIONAL_WINDOW: &str = "five_hour";
+/// Fable's own week has no key of its own: it is an entry of the answer's `limits` list
+/// (seen 26.12.2026), told apart by its kind and the model's display name.
+const FABLE_WINDOW: &str = "seven_day_fable";
+const SCOPED_WEEK_KIND: &str = "weekly_scoped";
+const FABLE_NAME: &str = "Fable";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,7 +99,7 @@ pub enum QuotaSource {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct QuotaWindow {
-    /// `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`
+    /// `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, `seven_day_fable`
     pub key: String,
     pub used_percent: f64,
     /// RFC 3339, as the endpoint sends it
@@ -396,7 +401,7 @@ fn plan_label_of(body: &str) -> Option<String> {
 
 fn windows_of(body: &str) -> Result<Vec<QuotaWindow>, QuotaProblem> {
     let payload: Value = serde_json::from_str(body).map_err(|_| QuotaProblem::BadAnswer)?;
-    let windows: Vec<QuotaWindow> = SHOWN_WINDOWS
+    let mut windows: Vec<QuotaWindow> = SHOWN_WINDOWS
         .iter()
         .filter_map(|key| {
             let window = payload.get(key)?;
@@ -412,7 +417,20 @@ fn windows_of(body: &str) -> Result<Vec<QuotaWindow>, QuotaProblem> {
     if !required.all(|key| windows.iter().any(|window| window.key == *key)) {
         return Err(QuotaProblem::BadAnswer);
     }
+    windows.extend(fable_window_of(&payload));
     Ok(windows)
+}
+
+/// Fable's week, for a plan that has one; `None` otherwise.
+fn fable_window_of(payload: &Value) -> Option<QuotaWindow> {
+    let limit = payload.get("limits")?.as_array()?.iter().find(|limit| {
+        limit["kind"] == SCOPED_WEEK_KIND && limit["scope"]["model"]["display_name"] == FABLE_NAME
+    })?;
+    Some(QuotaWindow {
+        key: FABLE_WINDOW.to_string(),
+        used_percent: limit["percent"].as_f64()?,
+        resets_at: limit["resets_at"].as_str().map(str::to_string),
+    })
 }
 
 /// GET through the system curl (on Windows 10+ and macOS out of the box). The headers go in on
@@ -738,6 +756,20 @@ mod tests {
         let body = r#"{"five_hour":null,"seven_day":{"utilization":13.0,"resets_at":"2026-12-06T04:00:00Z"}}"#;
         let keys: Vec<_> = windows_of(body).unwrap().iter().map(|w| (w.key.clone(), w.used_percent)).collect();
         assert_eq!(keys, vec![("seven_day".to_string(), 13.0)]);
+    }
+
+    #[test]
+    fn fable_week_comes_from_the_limits_list() {
+        let body = r#"{"five_hour":null,"seven_day":{"utilization":23,"resets_at":"2026-12-27T04:00:00Z"},"limits":[
+            {"kind":"weekly_all","percent":23,"resets_at":"2026-12-27T04:00:00Z","scope":null},
+            {"kind":"weekly_scoped","percent":40,"resets_at":null,"scope":{"model":{"id":null,"display_name":"Opus"},"surface":null}},
+            {"kind":"weekly_scoped","percent":18,"resets_at":"2026-12-27T04:00:00Z","scope":{"model":{"id":null,"display_name":"Fable"},"surface":null}}]}"#;
+        let windows = windows_of(body).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert_eq!(
+            windows[1],
+            QuotaWindow { key: "seven_day_fable".into(), used_percent: 18.0, resets_at: Some("2026-12-27T04:00:00Z".into()) }
+        );
     }
 
     #[test]

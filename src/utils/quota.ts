@@ -16,6 +16,13 @@ export interface MachineQuota extends AccountQuotaProps {
 export const meterLevelList = ['normal', 'high', 'full'] as const
 export type MeterLevel = (typeof meterLevelList)[number]
 
+export const sidebarWindowKeyList = [
+  'five_hour',
+  'seven_day',
+  'seven_day_fable'
+] as const satisfies readonly QuotaWindowKey[]
+export type SidebarWindowKey = (typeof sidebarWindowKeyList)[number]
+
 const HIGH_PERCENT = 80
 const FULL_PERCENT = 95
 const MS_PER_MINUTE = 60_000
@@ -130,6 +137,24 @@ export const windowOf = (account: AccountQuotaProps, key: QuotaWindowKey): Quota
  */
 export const hasNoFiveHourLimit = (account: AccountQuotaProps): boolean =>
   windowOf(account, 'seven_day') !== null && windowOf(account, 'five_hour') === null
+
+/**
+ * The windows the sidebar shows per account: the 5 hours unless the plan has no such limit, the
+ * week, and Fable's own week where the plan has one.
+ */
+export const sidebarWindowKeysOf = (account: AccountQuotaProps): SidebarWindowKey[] =>
+  sidebarWindowKeyList.filter((key) => {
+    switch (key) {
+      case 'five_hour':
+        return !hasNoFiveHourLimit(account)
+      case 'seven_day':
+        return true
+      case 'seven_day_fable':
+        return windowOf(account, key) !== null
+      default:
+        throw new Error(`Unhandled sidebar window: ${key satisfies never}`)
+    }
+  })
 
 /** How a meter looks at each level: brand while there is room, then warning, then critical. */
 export const METER_LEVEL_CLASS: Record<MeterLevel, { fill: string; stroke: string; text: string }> =

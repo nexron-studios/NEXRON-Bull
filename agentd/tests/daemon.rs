@@ -939,6 +939,24 @@ fn tells_an_app_that_attaches_which_background_tasks_still_run() {
 }
 
 #[test]
+fn tells_an_app_that_attaches_of_a_turn_claude_started_by_itself() {
+    let cwd = temp_dir("own-turn-cwd");
+    // Its own home: the fake Claude writes its session file there, not into the real profile.
+    let mut agentd = Agentd::spawn_in_home(&temp_dir("own-turn-home"));
+    let start = json!({ "op": "start", "tab": "t72", "cwd": cwd, "profile": null, "resume": null, "model": null, "permission_mode": null });
+    agentd.send(start.clone());
+    agentd.expect(|e| e["type"] == "started" && e["tab"] == "t72");
+    agentd.send(json!({ "op": "send", "tab": "t72", "content": [{ "type": "text", "text": "busy" }] }));
+    agentd.expect(|e| claude_event(e, "result").is_some());
+
+    agentd.send(start);
+    let again = agentd.expect(|e| e["type"] == "started" && e["tab"] == "t72");
+
+    assert_eq!(again["working"], true);
+    agentd.send(json!({ "op": "stop", "tab": "t72" }));
+}
+
+#[test]
 fn tells_an_app_that_attaches_whether_remote_control_is_on() {
     let cwd = temp_dir("remote-cwd");
     let mut agentd = Agentd::spawn();

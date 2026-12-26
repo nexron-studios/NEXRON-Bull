@@ -66,12 +66,21 @@ struct StatusFile {
 /// Since when (ms since epoch) the Claude with this PID says it is idle; `None` while it is busy,
 /// waits for the user, or has written no status.
 pub fn idle_since(profile: &Path, pid: u32) -> Option<u64> {
-    let text = fs::read_to_string(profile.join("sessions").join(format!("{pid}.json"))).ok()?;
-    let file: StatusFile = serde_json::from_str(&text).ok()?;
+    let file = status_file(profile, pid)?;
     if file.status.as_deref() != Some("idle") {
         return None;
     }
     file.status_updated_at
+}
+
+/// Whether the Claude with this PID says it is in a turn right now.
+pub fn is_busy(profile: &Path, pid: u32) -> bool {
+    status_file(profile, pid).is_some_and(|file| file.status.as_deref() == Some("busy"))
+}
+
+fn status_file(profile: &Path, pid: u32) -> Option<StatusFile> {
+    let text = fs::read_to_string(profile.join("sessions").join(format!("{pid}.json"))).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 #[cfg(windows)]

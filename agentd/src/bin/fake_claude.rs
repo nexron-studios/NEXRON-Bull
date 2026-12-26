@@ -11,7 +11,8 @@
 //! ("Hallo ", the second part a moment later, so a test can detach in between); "finish" ends it
 //! with "Welt", the complete message and the result. "burst" streams "Hal", "lo ", "Welt" at once
 //! with a subagent's piece in between, then the message and the result. "idle" ends its turn
-//! without a result: it only says so in its session file, like a result agentd missed. Called with `--no-session-persistence` it
+//! without a result: it only says so in its session file, like a result agentd missed. "busy" ends
+//! its turn with a result and says in that file that it is in the next one, which it began itself. Called with `--no-session-persistence` it
 //! is the title call and names a request containing "name me". After "background" it outlives a
 //! closed stdin, like the real one while a background shell runs.
 
@@ -57,13 +58,13 @@ fn has_dead_login() -> bool {
     fs::read_to_string(profile_dir().join(".credentials.json")).is_ok_and(|text| text.trim() == DEAD_LOGIN)
 }
 
-/// Writes `<profile>/sessions/<pid>.json` the way Claude Code does once a turn ended.
-fn report_idle() {
+/// Writes `<profile>/sessions/<pid>.json` the way Claude Code does when a turn ends or starts.
+fn report_status(status: &str) {
     let sessions = profile_dir().join("sessions");
     fs::create_dir_all(&sessions).expect("sessions folder");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_millis();
     let pid = std::process::id();
-    let file = json!({ "pid": pid, "sessionId": "fake", "status": "idle", "statusUpdatedAt": now });
+    let file = json!({ "pid": pid, "sessionId": "fake", "status": status, "statusUpdatedAt": now });
     // Whole or not at all, like a reader expects it.
     let partial = sessions.join(format!("{pid}.json.tmp"));
     fs::write(&partial, file.to_string()).expect("session file");
@@ -208,7 +209,13 @@ fn main() {
                     continue;
                 }
                 if text == "idle" {
-                    report_idle();
+                    report_status("idle");
+                    continue;
+                }
+                // The turn agentd sent ends, and Claude is in one it started by itself.
+                if text == "busy" {
+                    report_status("busy");
+                    say(json!({ "type": "result", "subtype": "success", "result": "done" }));
                     continue;
                 }
                 if text.contains("write") {

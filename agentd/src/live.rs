@@ -61,17 +61,28 @@ pub fn reported(profile: &Path) -> Vec<Reported> {
 struct StatusFile {
     status: Option<String>,
     status_updated_at: Option<u64>,
+    proc_start: Option<String>,
 }
 
 /// Since when (ms since epoch) the Claude with this PID says it is idle; `None` while it is busy,
 /// waits for the user, or has written no status.
 pub fn idle_since(profile: &Path, pid: u32) -> Option<u64> {
-    let text = fs::read_to_string(profile.join("sessions").join(format!("{pid}.json"))).ok()?;
-    let file: StatusFile = serde_json::from_str(&text).ok()?;
+    let file = status_file(profile, pid)?;
     if file.status.as_deref() != Some("idle") {
         return None;
     }
     file.status_updated_at
+}
+
+/// Whether the Claude with this PID says it is in a turn right now. The start time rules out a
+/// file that an earlier process with the same PID left behind.
+pub fn is_busy(profile: &Path, pid: u32) -> bool {
+    status_file(profile, pid).is_some_and(|file| file.status.as_deref() == Some("busy") && process_alive(pid, file.proc_start.as_deref()))
+}
+
+fn status_file(profile: &Path, pid: u32) -> Option<StatusFile> {
+    let text = fs::read_to_string(profile.join("sessions").join(format!("{pid}.json"))).ok()?;
+    serde_json::from_str(&text).ok()
 }
 
 #[cfg(windows)]
@@ -165,5 +176,20 @@ mod tests {
         fs::write(sessions.join("8.json"), r#"{"pid":8,"status":"busy","statusUpdatedAt":1800}"#).unwrap();
 
         assert_eq!((idle_since(&profile, 7), idle_since(&profile, 8), idle_since(&profile, 9)), (Some(1700), None, None));
+    }
+
+    #[test]
+    fn takes_busy_only_from_the_file_of_the_process_that_runs_now() {
+        let profile = std::env::temp_dir().join(format!("agentd-live-busy-{}", std::process::id()));
+        let sessions = profile.join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        let own = std::process::id();
+        fs::write(sessions.join(format!("{own}.json")), format!(r#"{{"pid":{own},"status":"busy"}}"#)).unwrap();
+        let is_own_busy = is_busy(&profile, own);
+        fs::write(sessions.join(format!("{own}.json")), format!(r#"{{"pid":{own},"status":"idle"}}"#)).unwrap();
+        // PIDs are multiples of 4 on Windows and never this large elsewhere.
+        fs::write(sessions.join("4294967291.json"), r#"{"pid":4294967291,"status":"busy"}"#).unwrap();
+
+        assert_eq!((is_own_busy, is_busy(&profile, own), is_busy(&profile, 4294967291)), (true, false, false));
     }
 }

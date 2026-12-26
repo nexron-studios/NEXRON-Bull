@@ -92,7 +92,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
     /// Holds the tab's replay lock throughout, so the replay is ordered against the pump's lines.
     fn attach(&self, id: Option<u64>, params: &StartParams, gate: &Arc<Mutex<Replayable>>) -> Attach {
         let replayable = locked(gate);
-        let (session_id, is_counted, pid, (profile, cwd), limit) = {
+        let (session_id, is_counted, (pid, result_at), (profile, cwd), limit) = {
             let sessions = self.sessions();
             let Some(session) = sessions.get(&params.tab) else { return Attach::Ended };
             if !Arc::ptr_eq(gate, &session.replayable) {
@@ -100,13 +100,15 @@ impl<W: Write + Send + 'static> Daemon<W> {
             }
             let is_counted = session.is_working || session.is_clearing();
             let place = (session.params.profile.clone(), session.params.cwd.clone());
-            (session.session_id.clone(), is_counted, session.child.id(), place, session.limit.clone())
+            (session.session_id.clone(), is_counted, (session.child.id(), session.result_at), place, session.limit.clone())
         };
         // agentd counts a turn from a message it sent. Claude also starts turns by itself (a
         // background task that finished, a prompt over Remote Control), and nothing may stream for
         // minutes during a tool call: without Claude's own word the app would show the chat as done.
-        // Read after the sessions lock, like `idle_despite_turn`.
-        let working = is_counted || profile_dir(profile.clone()).is_ok_and(|dir| live::is_busy(&dir, pid));
+        // Not just after a result, when Claude may not have written `idle` yet. Read after the
+        // sessions lock, like `idle_despite_turn`.
+        let is_settled = now_ms().saturating_sub(result_at) >= IDLE_SETTLE_MS;
+        let working = is_counted || is_settled && profile_dir(profile.clone()).is_ok_and(|dir| live::is_busy(&dir, pid));
         let tab = &params.tab;
         let (profile, account) = catalog::account_of(profile);
         self.emit(&Event::Started { id, tab: tab.clone(), session_id: session_id.clone(), working, profile, account, cwd });

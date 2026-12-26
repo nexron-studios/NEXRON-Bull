@@ -948,6 +948,8 @@ fn tells_an_app_that_attaches_of_a_turn_claude_started_by_itself() {
     agentd.expect(|e| e["type"] == "started" && e["tab"] == "t72");
     agentd.send(json!({ "op": "send", "tab": "t72", "content": [{ "type": "text", "text": "busy" }] }));
     agentd.expect(|e| claude_event(e, "result").is_some());
+    // Just after a result agentd does not take Claude's word yet (`IDLE_SETTLE_MS`).
+    thread::sleep(Duration::from_millis(1200));
 
     agentd.send(start);
     let again = agentd.expect(|e| e["type"] == "started" && e["tab"] == "t72");

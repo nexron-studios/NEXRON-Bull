@@ -107,6 +107,9 @@ pub(crate) struct Session {
     /// When the message that set `is_working` went out (ms since epoch), to tell a later idle
     /// report of Claude's from one before it.
     pub(crate) working_since: u64,
+    /// When Claude's last result arrived (ms since epoch): just after it, Claude's own status may
+    /// still say the turn runs.
+    pub(crate) result_at: u64,
     /// The session a sent `/clear` replaces, until Claude reports the new one in `system`/`init`.
     clearing: Option<String>,
     /// How Claude was started, to start it again on another account.
@@ -479,6 +482,7 @@ impl<W: Write + Send + 'static> Daemon<W> {
             session_id: session_id.clone(),
             is_working: false,
             working_since: 0,
+            result_at: 0,
             clearing: None,
             params,
             rate: None,
@@ -1080,7 +1084,10 @@ fn track_turn(session: &mut Session, event: &Value) {
         }
     }
     match event["type"].as_str() {
-        Some("result") => session.is_working = false,
+        Some("result") => {
+            session.is_working = false;
+            session.result_at = now_ms();
+        }
         // `/clear` starts a new session in the same process; later checks and replays need its id.
         // A subagent's events carry its parent call and say nothing about the tab's session.
         Some("system") if event["subtype"] == "init" && event["parent_tool_use_id"].is_null() => {

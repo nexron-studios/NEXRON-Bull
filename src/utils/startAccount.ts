@@ -29,6 +29,8 @@ const stopsModel = ({ key }: QuotaWindow, model: string): boolean => {
       return model.includes('opus')
     case 'seven_day_sonnet':
       return model.includes('sonnet')
+    case 'seven_day_fable':
+      return model.includes('fable')
     default:
       // A window from an agentd newer than this app says nothing about this chat.
       key satisfies never

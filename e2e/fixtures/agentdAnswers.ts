@@ -151,7 +151,7 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
               }
             ]
           },
-          // Ultra has no 5-hour window, only the week.
+          // Ultra has no 5-hour window, only the week and Fable's own.
           {
             profile: 'work',
             label: 'work',
@@ -163,6 +163,11 @@ export const answerOf = (request: Request, id: number | null, now: number): Agen
               {
                 key: 'seven_day',
                 used_percent: 10,
+                resets_at: new Date(now + 2.5 * DAY_MS).toISOString()
+              },
+              {
+                key: 'seven_day_fable',
+                used_percent: 34,
                 resets_at: new Date(now + 2.5 * DAY_MS).toISOString()
               }
             ]

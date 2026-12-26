@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Infinity as InfinityIcon } from '@lucide/vue'
 import AccountDot from '@/components/account/AccountDot.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -17,15 +16,19 @@ import { leftPercentOf } from '@/utils/percent'
 import {
   METER_LEVEL_CLASS,
   accountKeyOf,
-  hasNoFiveHourLimit,
   meterLevelOf,
   problemKeyOf,
-  windowOf
+  sidebarWindowKeysOf,
+  windowOf,
+  type LoginQuota,
+  type SidebarWindowKey
 } from '@/utils/quota'
 
 // Bottom of the sidebar (Figma "10 · Fassung 5"): per account a line with its name, below it the
-// 5 hours and the week side by side, each with its reset underneath. Two profiles on one email are
-// one account with one quota: one line naming both ("default · work"), not two identical lines.
+// 5 hours and the week side by side, each with its reset underneath. A plan without a 5-hour limit
+// (Ultra) leaves that one out, and Fable's own week takes the place (Jonas, 26.12.2026).
+// Two profiles on one email are one account with one quota: one line naming both
+// ("default · work"), not two identical lines.
 // Switching happens per chat, so there is no account switch here.
 
 const { t } = useI18n()
@@ -35,28 +38,30 @@ const resetTextOf = useResetText()
 const { accounts, isPending } = useQuota()
 const chat = useChatStore()
 
-const meterOf = (
-  used: number | null,
-  reset: string | null,
-  label: string,
-  name: string,
-  isUnlimited = false
-) => ({
-  label,
-  // Without a limit nothing resets, so the line below the bar says that instead.
-  note: isUnlimited ? t('sidebar.quota_unlimited') : reset,
-  meterLabel: name,
-  used,
-  isUnlimited,
-  text: used === null ? t('sidebar.quota_none') : format.value.usedPercent(leftPercentOf(used)),
-  textClass: METER_LEVEL_CLASS[meterLevelOf(used ?? 0)].text
-})
+/** Per window its short label and the full name for screen readers. */
+const METER_TEXT_KEYS: Record<SidebarWindowKey, { label: string; name: string }> = {
+  five_hour: { label: 'sidebar.quota_five_hour', name: 'sidebar.quota_line' },
+  seven_day: { label: 'sidebar.quota_week', name: 'sidebar.quota_week_line' },
+  seven_day_fable: { label: 'sidebar.quota_fable', name: 'sidebar.quota_fable_line' }
+}
+
+const meterOf = (account: LoginQuota, key: SidebarWindowKey, at: number) => {
+  const window = windowOf(account, key)
+  const used = window?.used_percent ?? null
+  return {
+    key,
+    label: t(METER_TEXT_KEYS[key].label),
+    name: t(METER_TEXT_KEYS[key].name, { account: account.names }),
+    reset: window && resetTextOf(window.resets_at, at),
+    used,
+    text: used === null ? t('sidebar.quota_none') : format.value.usedPercent(leftPercentOf(used)),
+    textClass: METER_LEVEL_CLASS[meterLevelOf(used ?? 0)].text
+  }
+}
 
 // An account without numbers (rate limited, logged out) keeps its line; the tooltip says why.
 const rows = computed(() =>
   accounts.value.map((account) => {
-    const fiveHour = windowOf(account, 'five_hour')
-    const week = windowOf(account, 'seven_day')
     const at = now.value.getTime()
     return {
       key: `${account.machine ?? ''}:${account.profile}`,
@@ -68,21 +73,7 @@ const rows = computed(() =>
       details: account.windows.length
         ? null
         : account.problem && t(problemKeyOf(account.problem, account.source)),
-      meters: [
-        meterOf(
-          fiveHour?.used_percent ?? null,
-          fiveHour && resetTextOf(fiveHour.resets_at, at),
-          t('sidebar.quota_five_hour'),
-          t('sidebar.quota_line', { account: account.names }),
-          hasNoFiveHourLimit(account)
-        ),
-        meterOf(
-          week?.used_percent ?? null,
-          week && resetTextOf(week.resets_at, at),
-          t('sidebar.quota_week'),
-          t('sidebar.quota_week_line', { account: account.names })
-        )
-      ]
+      meters: sidebarWindowKeysOf(account).map((key) => meterOf(account, key, at))
     }
   })
 )
@@ -111,39 +102,31 @@ const rows = computed(() =>
                   :account="row.label"
                 />
               </span>
-              <span class="flex items-start gap-3">
+              <span class="grid grid-cols-2 items-start gap-x-3 gap-y-1">
                 <span
                   v-for="meter in row.meters"
-                  :key="meter.label"
-                  class="flex min-w-0 flex-1 flex-col gap-0.5"
+                  :key="meter.key"
+                  class="flex min-w-0 flex-col gap-0.5 last:odd:col-span-2"
                 >
                   <span class="flex min-w-0 items-center gap-1.5">
                     <span class="shrink-0 text-muted-foreground">{{ meter.label }}</span>
                     <UsageQuotaBar
                       v-if="meter.used !== null"
-                      :label="meter.meterLabel"
+                      :label="meter.name"
                       :used-percent="meter.used"
                       class="min-w-4 flex-1"
                     />
                     <span
                       v-else
-                      class="h-1.5 min-w-4 flex-1 rounded-full"
-                      :class="meter.isUnlimited ? 'bg-brand/40' : 'bg-muted'"
+                      class="h-1.5 min-w-4 flex-1 rounded-full bg-muted"
                       aria-hidden="true"
                     />
-                    <span v-if="meter.isUnlimited" class="flex w-8 shrink-0 justify-end">
-                      <InfinityIcon class="size-4 text-muted-foreground" aria-hidden="true" />
-                    </span>
-                    <span
-                      v-else
-                      class="w-8 shrink-0 text-right tabular-nums"
-                      :class="meter.textClass"
-                    >
+                    <span class="w-8 shrink-0 text-right tabular-nums" :class="meter.textClass">
                       {{ meter.text }}
                     </span>
                   </span>
-                  <span v-if="meter.note" class="truncate text-muted-foreground tabular-nums">
-                    {{ meter.note }}
+                  <span v-if="meter.reset" class="truncate text-muted-foreground tabular-nums">
+                    {{ meter.reset }}
                   </span>
                 </span>
               </span>

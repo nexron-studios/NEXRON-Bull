@@ -477,8 +477,9 @@ export default {
     quota_five_hour: '5 h',
     quota_week: 'Week',
     quota_week_line: 'Week of {account}',
+    quota_fable: 'Fable',
+    quota_fable_line: 'Fable week of {account}',
     quota_none: 'n/a',
-    quota_unlimited: 'no limit',
     quota_loading: 'Loading quota'
   },
   prompt_input: {
@@ -807,7 +808,8 @@ export default {
       five_hour: '5 h',
       seven_day: 'Week',
       seven_day_opus: 'Week Opus',
-      seven_day_sonnet: 'Week Sonnet'
+      seven_day_sonnet: 'Week Sonnet',
+      seven_day_fable: 'Week Fable'
     },
     reset_hours: 'Resets in {hours}:{minutes} h',
     reset_days: 'Resets in {days} d {hours} h',

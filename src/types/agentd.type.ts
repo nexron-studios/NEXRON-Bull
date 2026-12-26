@@ -117,7 +117,8 @@ export const quotaWindowKeyList = [
   'five_hour',
   'seven_day',
   'seven_day_opus',
-  'seven_day_sonnet'
+  'seven_day_sonnet',
+  'seven_day_fable'
 ] as const
 export type QuotaWindowKey = (typeof quotaWindowKeyList)[number]
 

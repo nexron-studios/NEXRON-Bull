@@ -115,6 +115,17 @@ describe('startProfileOf', () => {
     expect(startLabel(quotas, { model: 'sonnet' })).toBe('gmail')
   })
 
+  it('should leave an account whose Fable week is used up only for a Fable chat', () => {
+    const full = quotaOf('gmail', 10, 10)
+    const windows = [
+      ...full.windows,
+      { key: 'seven_day_fable' as const, used_percent: 100, resets_at: null }
+    ]
+    const quotas = [{ ...full, windows }, quotaOf('office', 10, 10)]
+    expect(startLabel(quotas, { model: 'claude-fable-5-2' })).toBe('office')
+    expect(startLabel(quotas, { model: 'opus' })).toBe('gmail')
+  })
+
   it('should judge a login by the newest numbers of its profiles', () => {
     const twin = { ...spare, email: office.email }
     const quotas = [

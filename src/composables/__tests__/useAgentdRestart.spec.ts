@@ -6,16 +6,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newTab, type ChatTabState, type TabStatus } from '@/utils/chatTab'
 import { useAgentdRestart } from '../useAgentdRestart'
 
-const { chat, ask, hasOpenChange, restartLocalAgentd, isStale } = vi.hoisted(() => ({
+const { chat, ask, holdLocalChanges, release, restartLocalAgentd, isStale } = vi.hoisted(() => ({
   chat: {
     tabs: [] as ChatTabState[],
     hasQueued: vi.fn(),
-    stopAndWait: vi.fn(),
+    suspend: vi.fn(),
     reattach: vi.fn(),
-    ensureStarted: vi.fn()
+    wake: vi.fn()
   },
   ask: vi.fn(),
-  hasOpenChange: vi.fn(),
+  holdLocalChanges: vi.fn(),
+  release: vi.fn(),
   restartLocalAgentd: vi.fn(),
   isStale: { value: true }
 }))
@@ -25,7 +26,7 @@ vi.mock('@/composables/useStaleAgentd', () => ({ useStaleAgentd: () => ({ isStal
 vi.mock('@/api/services/machine.service', () => ({ machineService: { restartLocalAgentd } }))
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/services/agentd.service')>()),
-  agentdService: { ask, hasOpenChange, onEvent: () => () => {} }
+  agentdService: { ask, holdLocalChanges, onEvent: () => () => {} }
 }))
 
 /** Just past the moment a chat must have been idle. */
@@ -67,11 +68,12 @@ describe('useAgentdRestart', () => {
     isStale.value = true
     chat.tabs = reactive([tab('t1', 'idle'), tab('t2', 'ended')])
     chat.hasQueued.mockReset().mockReturnValue(false)
-    chat.stopAndWait.mockReset().mockResolvedValue(undefined)
+    chat.suspend.mockReset().mockResolvedValue(undefined)
     chat.reattach.mockReset().mockResolvedValue(undefined)
     ask.mockReset().mockResolvedValue({ type: 'running', id: 1, tabs: ['t1'] })
-    chat.ensureStarted.mockReset().mockResolvedValue(undefined)
-    hasOpenChange.mockReset().mockReturnValue(false)
+    chat.wake.mockReset()
+    release.mockReset()
+    holdLocalChanges.mockReset().mockReturnValue(release)
     restartLocalAgentd.mockReset().mockResolvedValue(undefined)
   })
 
@@ -83,7 +85,7 @@ describe('useAgentdRestart', () => {
     )
     mountRestart()
     await vi.advanceTimersByTimeAsync(SETTLED_MS)
-    expect(chat.stopAndWait).not.toHaveBeenCalled()
+    expect(chat.suspend).not.toHaveBeenCalled()
     expect(restartLocalAgentd).not.toHaveBeenCalled()
   })
 
@@ -100,10 +102,10 @@ describe('useAgentdRestart', () => {
     await vi.advanceTimersByTimeAsync(SETTLED_MS)
     await flushPromises()
 
-    expect(chat.stopAndWait.mock.calls).toEqual([['t1']])
+    expect(chat.suspend.mock.calls).toEqual([['t1']])
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
     expect(chat.reattach).toHaveBeenCalledWith(null)
-    expect(chat.ensureStarted.mock.calls).toEqual([['t1']])
+    expect(chat.wake.mock.calls.map(([id]) => id)).toEqual(['t1'])
   })
 
   it('should swap the server right after the app starts with quiet chats', async () => {
@@ -134,29 +136,53 @@ describe('useAgentdRestart', () => {
 
     await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
 
-    expect(chat.stopAndWait).not.toHaveBeenCalled()
+    expect(chat.suspend).not.toHaveBeenCalled()
   })
 
   it('should wait for a running command and swap once it is done', async () => {
-    hasOpenChange.mockReturnValue(true)
+    holdLocalChanges.mockReturnValue(null)
     mountRestart()
     await vi.advanceTimersByTimeAsync(SETTLED_MS)
-    expect(chat.stopAndWait).not.toHaveBeenCalled()
+    expect(chat.suspend).not.toHaveBeenCalled()
 
-    hasOpenChange.mockReturnValue(false)
+    holdLocalChanges.mockReturnValue(release)
     await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
 
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
   })
 
-  it('should resume the stopped chats when the swap is refused', async () => {
+  it('should resume the stopped chats when the swap is refused, and wait longer each time', async () => {
     restartLocalAgentd.mockRejectedValue(new Error('chats still run'))
+    // Like the real store: the chat is not idle while its Claude comes back.
+    chat.wake.mockImplementation(() => {
+      chat.tabs[0]!.status = 'starting'
+      setTimeout(() => (chat.tabs[0]!.status = 'idle'), 1000)
+    })
     mountRestart()
 
     await vi.advanceTimersByTimeAsync(SETTLED_MS)
 
-    expect(chat.ensureStarted.mock.calls).toEqual([['t1']])
+    expect(chat.wake.mock.calls.map(([id]) => id)).toEqual(['t1'])
+    expect(release).toHaveBeenCalledTimes(1)
     expect(chat.reattach).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(14 * 1000)
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2 * 1000)
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(20 * 1000)
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(2)
+  })
+
+  it('should wait while the history that may hold a loop still loads', async () => {
+    chat.tabs[0]!.history = 'loading'
+    mountRestart()
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
+    expect(chat.suspend).not.toHaveBeenCalled()
+
+    chat.tabs[0]!.history = 'loaded'
+    await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
   })
 
   it('should swap only once even if the server still reads as stale', async () => {
@@ -173,7 +199,7 @@ describe('useAgentdRestart', () => {
 
     await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
 
-    expect(chat.stopAndWait).not.toHaveBeenCalled()
+    expect(chat.suspend).not.toHaveBeenCalled()
     expect(restartLocalAgentd).not.toHaveBeenCalled()
   })
 
@@ -184,7 +210,7 @@ describe('useAgentdRestart', () => {
     await vi.advanceTimersByTimeAsync(PAST_RETRY_MS)
     await flushPromises()
 
-    expect(chat.stopAndWait).not.toHaveBeenCalled()
+    expect(chat.suspend).not.toHaveBeenCalled()
     expect(restartLocalAgentd).not.toHaveBeenCalled()
   })
 

@@ -16,8 +16,9 @@ import type { ChatTabState } from '@/utils/chatTab'
  * background task ended, and a held message goes out as a turn ends.
  */
 const SETTLE_MS = 3 * 1000
-/** After a try that something held up. */
+/** After a try that something held up; doubles each time a swap failed with the chats stopped. */
 const RETRY_MS = 15 * 1000
+const MAX_RETRY_MS = 10 * 60 * 1000
 /** An idle Claude exits at once when its input closes; past this something else went wrong. */
 const STOP_TIMEOUT_MS = 15 * 1000
 
@@ -40,6 +41,8 @@ export const useAgentdRestart = () => {
   let isRestarting = false
   /** Once per app start: a server that still reads stale after its swap must not swap forever. */
   let isSwapped = false
+  let retryMs = RETRY_MS
+  let notBefore = 0
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const localTabs = computed(() => chat.tabs.filter((tab) => tab.machine === null))
@@ -72,58 +75,62 @@ export const useAgentdRestart = () => {
       () => false
     )
 
-  /** What the swap would cut off although no chat works: nothing is stopped before this is clear. */
-  const isHeldUp = async () => {
-    if (agentdService.hasOpenChange(null)) return true
-    if (localTabs.value.some((tab) => tab.status !== 'ended' && hasPendingWakeup(tab, Date.now())))
-      return true
-    return (await hasUnstoppableChats()) || (await isShutdownArmed())
-  }
+  /** A loop that waits for its next round; one whose history still loads may have one. */
+  const mayHaveWakeup = (tab: ChatTabState) =>
+    tab.status !== 'ended' && (tab.history === 'loading' || hasPendingWakeup(tab, Date.now()))
 
-  /** Stops the idle chats' Claude and notes each in `stopped`, also when a later one refuses. */
-  const stopIdle = async (stopped: string[]) => {
+  /** What the swap would cut off although no chat works: nothing is stopped before this is clear. */
+  const isHeldUp = async () =>
+    localTabs.value.some(mayHaveWakeup) ||
+    (await hasUnstoppableChats()) ||
+    (await isShutdownArmed())
+
+  /** Stops the idle chats' Claude and notes each in `suspended`, also when a later one refuses. */
+  const suspendIdle = async (suspended: string[]) => {
     for (const { id } of localTabs.value) {
       // Read again for each: a prompt held or sent meanwhile keeps the chat as it is.
       const tab = chat.tabs.find((t) => t.id === id)
       if (!tab || tab.status === 'ended') continue
       if (!isQuietTab(tab)) throw new Error(`chat ${id} got busy`)
+      suspended.push(id)
       await Promise.race([
-        chat.stopAndWait(id),
+        chat.suspend(id),
         promiseTimeout(STOP_TIMEOUT_MS).then(() => {
           throw new Error(`Claude in chat ${id} did not stop`)
         })
       ])
-      stopped.push(id)
     }
   }
 
-  /** Not awaited: a chat that cannot start says so itself and must not hold up the others. */
-  const resume = (stopped: string[]) => {
-    for (const id of stopped)
-      chat.ensureStarted(id).catch((error: unknown) => {
-        console.warn('agentd.resume_failed', { id, error })
-      })
+  const swap = async (suspended: string[]) => {
+    if (await isHeldUp()) return false
+    const release = agentdService.holdLocalChanges()
+    if (!release) return false
+    try {
+      await suspendIdle(suspended)
+      await machineService.restartLocalAgentd()
+      return true
+    } finally {
+      // Before the reattach, which drops another app's chat that reads ended.
+      suspended.forEach(chat.wake)
+      release()
+    }
   }
 
   const restart = async () => {
     isRestarting = true
-    const stopped: string[] = []
+    const suspended: string[] = []
     try {
-      if (await isHeldUp()) return
-      await stopIdle(stopped)
-      if (agentdService.hasOpenChange(null)) throw new Error('a change started meanwhile')
-      await machineService.restartLocalAgentd()
-      isSwapped = true
+      isSwapped = await swap(suspended)
     } catch (error) {
-      // Something started meanwhile; the next try follows.
       console.warn('agentd.restart_refused', { error })
-    } finally {
-      // Before the reattach, which drops another app's chat that reads ended.
-      resume(stopped)
-      isRestarting = false
-      if (!isSwapped) plan(RETRY_MS)
     }
-    if (!isSwapped) return
+    isRestarting = false
+    if (!isSwapped) {
+      notBefore = Date.now() + retryMs
+      if (suspended.length) retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)
+      return plan()
+    }
     await chat.reattach(null).catch((error: unknown) => {
       console.warn('agentd.reattach_failed', { error })
     })
@@ -134,12 +141,12 @@ export const useAgentdRestart = () => {
     ])
   }
 
-  const plan = (delay: number) => {
+  const plan = () => {
     clearTimeout(timer)
     if (!isDue.value || isRestarting || isSwapped) return
-    timer = setTimeout(() => void restart(), delay)
+    timer = setTimeout(() => void restart(), Math.max(SETTLE_MS, notBefore - Date.now()))
   }
 
-  watch(isDue, () => plan(SETTLE_MS), { immediate: true })
+  watch(isDue, plan, { immediate: true })
   onScopeDispose(() => clearTimeout(timer))
 }

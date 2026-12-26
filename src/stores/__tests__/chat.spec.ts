@@ -1322,3 +1322,64 @@ describe('useChatStore: tabs in finish order', () => {
     ])
   })
 })
+
+describe('useChatStore: suspended for a new agentd', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    listeners.length = 0
+    send.mockClear()
+  })
+
+  const sentOps = () =>
+    (send.mock.calls as unknown[][]).map(([line]) => (line as { op: string }).op)
+
+  it('should send a prompt written while Claude stops once it is back', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    chat.send('t1', 'Weiter so', [])
+    expect(sentOps()).not.toContain('send')
+
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    expect(chat.tabs[0]!.pending).toHaveLength(1)
+    expect(useDraftStore().draftOf('t1').text).toBe('')
+
+    chat.wake('t1')
+    emit({
+      type: 'started',
+      id: null,
+      tab: 't1',
+      session_id: 's1',
+      working: false,
+      profile: null,
+      account: 'office',
+      cwd: 'C:\\work'
+    })
+    expect(sentOps().slice(-2)).toEqual(['start', 'send'])
+  })
+
+  it('should bring back a Claude that exits only after the swap was given up', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    chat.wake('t1')
+    expect(sentOps()).not.toContain('start')
+
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    expect(sentOps()).toContain('start')
+  })
+
+  it('should leave the start to an account move under way', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    chat.tabs[0]!.statusBeforeMove = 'ended'
+    chat.wake('t1')
+
+    expect(sentOps()).not.toContain('start')
+  })
+})

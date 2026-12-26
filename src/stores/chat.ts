@@ -179,6 +179,9 @@ export const useChatStore = defineStore(
     // Messages typed while Claude was still starting; sent once it reports `started`. Reactive, so
     // the pane can tell a chat with a prompt on the way from an empty one.
     const queued = ref(new Map<string, QueuedPrompt[]>())
+    // Chats whose Claude stops for the swap of the agentd server and comes back right after it.
+    // `waking`: the swap is over, but this Claude has not exited yet.
+    const suspended = new Map<string, 'suspended' | 'waking'>()
     // What the user typed for each pending prompt, by its uuid; goes back into the composer if
     // the prompt never reaches Claude. Plain map: images are whole data URLs.
     const sentDrafts = new Map<string, SentDraft>()
@@ -336,6 +339,15 @@ export const useChatStore = defineStore(
       queued.value.delete(id)
     }
 
+    /** Keeps a prompt until Claude runs in the tab, starting it if needed; false when it runs. */
+    const queueForStart = (tab: ChatTabState, entry: QueuedPrompt): boolean => {
+      const isSuspended = suspended.has(tab.id)
+      if (!isSuspended && tab.status !== 'ended' && tab.status !== 'starting') return false
+      queued.value.set(tab.id, [...(queued.value.get(tab.id) ?? []), entry])
+      if (!isSuspended && tab.status === 'ended') start(tab)
+      return true
+    }
+
     /** A prompt waits for Claude to start in this tab. */
     const hasQueued = (id: string) => !!queued.value.get(id)?.length
 
@@ -421,7 +433,9 @@ export const useChatStore = defineStore(
       const isRefused =
         (event.type === 'error' && !!before && isRefusal(before, event)) ||
         event.type === 'worktree_refused'
-      if (event.type === 'exited' || isRefused) {
+      // A suspended chat keeps what was sent meanwhile: it goes out once its Claude is back.
+      const isSuspendedExit = event.type === 'exited' && suspended.has(id)
+      if ((event.type === 'exited' && !isSuspendedExit) || isRefused) {
         giveBack(id)
         giveBackHeld(id)
       }
@@ -457,6 +471,7 @@ export const useChatStore = defineStore(
       if (retry) update(id, (tab) => ({ ...tab, retry }))
       if (event.type === 'limit') update(id, (tab) => withLimit(tab, event.state, now))
       if (event.type === 'started') flushQueue(id)
+      if (isSuspendedExit && suspended.get(id) === 'waking') wake(id)
       const tab = tabOf(id)
       if (tab && wasBusy && tab.turn === null) {
         refreshRecent(tab.machine)
@@ -684,12 +699,7 @@ export const useChatStore = defineStore(
       sentDrafts.set(prompt.uuid, { text, images })
       rememberImageNames(id, prompt.uuid)
       update(id, (t) => withPendingPrompt(t, prompt))
-      if (tab.status === 'ended' || tab.status === 'starting') {
-        const entry = { uuid: prompt.uuid, content }
-        queued.value.set(id, [...(queued.value.get(id) ?? []), entry])
-        if (tab.status === 'ended') start(tab)
-        return
-      }
+      if (queueForStart(tab, { uuid: prompt.uuid, content })) return
       // Into a running turn: the turn and an open approval stay as they are, and the message gets
       // a uuid, so a stop can still withdraw it while it waits.
       const isRunning = tab.status === 'working' || tab.status === 'asking'
@@ -710,11 +720,7 @@ export const useChatStore = defineStore(
       if (!tab) return
       if (isOffline.value) return keepInDraft(id, text, [])
       const entry = { uuid: crypto.randomUUID(), content: [{ type: 'text' as const, text }] }
-      if (tab.status === 'ended' || tab.status === 'starting') {
-        queued.value.set(id, [...(queued.value.get(id) ?? []), entry])
-        if (tab.status === 'ended') start(tab)
-        return
-      }
+      if (queueForStart(tab, entry)) return
       update(id, (t) => withTurnClock({ ...t, status: 'working', notice: null }, Date.now()))
       void sendNow(id, entry)
     }
@@ -900,6 +906,21 @@ export const useChatStore = defineStore(
       if (tab.status === 'working' || tab.status === 'asking') await interrupt(id)
       await toTab(id, { op: 'stop', tab: id })
       await exited
+    }
+
+    /** Stops an idle chat's Claude for the swap of the agentd server; `wake` brings it back. */
+    const suspend = (id: string): Promise<void> => {
+      suspended.set(id, 'suspended')
+      return stopAndWait(id)
+    }
+
+    /** Starts a suspended chat's Claude again, at once or when it has exited; its prompts follow. */
+    const wake = (id: string) => {
+      const tab = tabOf(id)
+      if (tab && tab.status !== 'ended') return void suspended.set(id, 'waking')
+      suspended.delete(id)
+      // A chat moving to another account is started there by the move.
+      if (tab && !tab.statusBeforeMove) start(tab)
     }
 
     /** The session the chat goes on with there; `null` when the move failed. */
@@ -1194,6 +1215,8 @@ export const useChatStore = defineStore(
       queueRemove,
       queueSend,
       stopAndWait,
+      suspend,
+      wake,
       reattach,
       watchMachines: attach.watchMachines,
       isOnlyWatched: attach.isOnlyWatched,

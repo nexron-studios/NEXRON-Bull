@@ -10,9 +10,14 @@ export { AgentdDisconnectedError, AgentdTimeoutError, type Machine }
 /** An agentd from before `hello` carried its request id never answers it; give up early. */
 export const HELLO_TIMEOUT_MS = 15 * 1000
 
-/** Requests that change files or run a command: agentd ending halfway would leave them half done. */
+/**
+ * Requests that change files or run a command: agentd ending halfway would leave them half done.
+ * `control` carries a rewind, `clear` moves the chat to a new session.
+ */
 const CHANGING_OPS: ReadonlySet<AgentdRequest['op']> = new Set([
   'run_shell',
+  'control',
+  'clear',
   'move_session',
   'delete_session',
   'create_profile',
@@ -43,6 +48,8 @@ const pending = new Map<number, Waiter>()
 // per lost connection, so this stays small.
 const endedConnections = new Set<number>()
 let nextId = 1
+/** Set while this computer's server is swapped; changes wait for it. */
+let localSwap: Promise<void> | null = null
 let unlisten: Promise<() => void> | null = null
 
 const fail = (id: number, error: Error) => {
@@ -108,6 +115,7 @@ export const agentdService = {
     timeoutMs?: number
   ): Promise<Extract<AgentdEvent, { type: T }>> => {
     await ensureListening()
+    if (machine === null && localSwap && CHANGING_OPS.has(message.op)) await localSwap
     const id = nextId++
     const answer = new Promise<AgentdEvent>((resolve, reject) => {
       const timer =
@@ -141,9 +149,21 @@ export const agentdService = {
       })
     }),
 
-  /** Whether a request of this window that changes something still runs on the machine. */
-  hasOpenChange: (machine: Machine): boolean =>
-    [...pending.values()].some((w) => w.machine === machine && CHANGING_OPS.has(w.op)),
+  /**
+   * Holds back this window's changes on this computer until the returned function is called;
+   * `null` while one still runs there.
+   */
+  holdLocalChanges: (): (() => void) | null => {
+    if ([...pending.values()].some((w) => w.machine === null && CHANGING_OPS.has(w.op))) return null
+    let release = () => {}
+    localSwap = new Promise((resolve) => {
+      release = () => {
+        localSwap = null
+        resolve()
+      }
+    })
+    return release
+  },
 
   onEvent: (listener: Listener): (() => void) => {
     void ensureListening()

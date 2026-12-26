@@ -80,7 +80,9 @@ round and no other app has a chat on the server, it stops the idle chats' Claude
 agentd in place (Windows: the running exe moves aside to `agentd.old.exe`, since a running exe can
 be renamed but not replaced), then kills the process on the server port. Whatever connects next
 starts the new server, and the stopped chats resume there at once, which restores their scheduled
-tasks. If something holds it up, it tries again every 15 s.
+tasks; prompts and changes sent meanwhile wait and go out then (`chat.suspend`/`wake`,
+`agentdService.holdLocalChanges`). If something holds it up, it tries again after 15 s, and after
+a failed swap at growing intervals.
 
 Claude itself runs from a copy as well (`agentd/src/claude_copy.rs`, Windows only): one per
 version in `%USERPROFILE%\.nexron-chat\claude\<version>\`, so tabs never lock the installed

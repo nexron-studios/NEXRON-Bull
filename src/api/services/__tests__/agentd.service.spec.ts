@@ -102,3 +102,25 @@ describe('agentdService.ask', () => {
     await failed
   })
 })
+
+describe('agentdService.holdLocalChanges', () => {
+  it('should refuse while a change runs and hold back new ones until released', async () => {
+    invoke.mockReset().mockResolvedValue(1)
+    const shell = { op: 'run_shell', cwd: 'C:\\work', command: 'npm ci' } as const
+    const running = agentdService.ask(shell)
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1))
+    expect(agentdService.holdLocalChanges()).toBeNull()
+    deliver(JSON.stringify({ type: 'shell_result', id: lastRequestId() }))
+    await running
+
+    const release = agentdService.holdLocalChanges()
+    const held = agentdService.ask(shell)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(invoke).toHaveBeenCalledTimes(1)
+
+    release?.()
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2))
+    deliver(JSON.stringify({ type: 'shell_result', id: lastRequestId() }))
+    await held
+  })
+})

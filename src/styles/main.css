@@ -410,8 +410,9 @@ html.dark {
 }
 
 /* Phones: keep bars and the composer clear of the notch and the home indicator. */
+/* `--safe-top`: 0 while the bridge notice sits above the page and takes the notch (App.vue). */
 @utility pt-safe {
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top, env(safe-area-inset-top));
 }
 /* `--safe-bottom`: 0 while the keyboard covers the home indicator (App.vue). */
 @utility pb-safe {

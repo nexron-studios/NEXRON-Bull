@@ -49,6 +49,7 @@ watchEffect(() => {
 })
 
 // A browser reaches agentd through the bridge, which first wants this device's token.
+const isBridgeUnreachable = computed(() => bridgeService.state.isUnreachable)
 const needsToken = computed(() => {
   if (isDesktopApp()) return false
   const { status, isSigningIn } = bridgeService.state
@@ -69,22 +70,22 @@ const needsToken = computed(() => {
       :class="{ 'is-behind': isBehindSheet }"
       :style="{
         paddingBottom: `${pageKeyboardOffset}px`,
-        '--safe-bottom': isPageKeyboardOpen ? '0px' : undefined
+        '--safe-bottom': isPageKeyboardOpen ? '0px' : undefined,
+        '--safe-top': isBridgeUnreachable ? '0px' : undefined
       }"
     >
       <BridgeTokenScreen v-if="needsToken" />
       <template v-else>
-        <RouterView />
-        <div v-if="!isDesktopApp()" role="status">
+        <!-- Above the page, in its flow: laid over it, the notice hid the phone's machine tabs. -->
+        <div v-if="!isDesktopApp()" role="status" class="shrink-0">
           <Transition
-            enter-active-class="transition-[transform,opacity] duration-200 ease-out-soft"
-            enter-from-class="-translate-y-2 opacity-0"
-            leave-active-class="transition-opacity duration-100 ease-out-soft"
-            leave-to-class="opacity-0"
+            enter-active-class="transition-opacity duration-200 ease-out-soft"
+            enter-from-class="opacity-0"
           >
-            <BridgeUnreachableNotice v-if="bridgeService.state.isUnreachable" />
+            <BridgeUnreachableNotice v-if="isBridgeUnreachable" />
           </Transition>
         </div>
+        <RouterView />
       </template>
     </div>
     <Toaster />

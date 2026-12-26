@@ -48,6 +48,9 @@ const METER_TEXT_KEYS: Record<SidebarWindowKey, { label: string; name: string }>
 const meterOf = (account: LoginQuota, key: SidebarWindowKey, at: number) => {
   const window = windowOf(account, key)
   const used = window?.used_percent ?? null
+  const level = meterLevelOf(used ?? 0)
+  // Fable stands out a little, by stronger text only: the bar keeps the colours of the level.
+  const isFable = key === 'seven_day_fable'
   return {
     key,
     label: t(METER_TEXT_KEYS[key].label),
@@ -55,7 +58,8 @@ const meterOf = (account: LoginQuota, key: SidebarWindowKey, at: number) => {
     reset: window && resetTextOf(window.resets_at, at),
     used,
     text: used === null ? t('sidebar.quota_none') : format.value.usedPercent(leftPercentOf(used)),
-    textClass: METER_LEVEL_CLASS[meterLevelOf(used ?? 0)].text
+    labelClass: isFable ? 'text-foreground' : 'text-muted-foreground',
+    textClass: isFable && level === 'normal' ? 'text-foreground' : METER_LEVEL_CLASS[level].text
   }
 }
 
@@ -109,7 +113,7 @@ const rows = computed(() =>
                   class="flex min-w-0 flex-col gap-0.5 last:odd:col-span-2"
                 >
                   <span class="flex min-w-0 items-center gap-1.5">
-                    <span class="shrink-0 text-muted-foreground">{{ meter.label }}</span>
+                    <span class="shrink-0" :class="meter.labelClass">{{ meter.label }}</span>
                     <UsageQuotaBar
                       v-if="meter.used !== null"
                       :label="meter.name"

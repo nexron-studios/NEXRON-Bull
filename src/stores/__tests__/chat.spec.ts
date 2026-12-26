@@ -5,7 +5,7 @@ import i18n from '@/i18n'
 import type { AgentdEvent, ChatMessage } from '@/types/agentd.type'
 import { useConnectorSetupStore } from '@/stores/connectorSetup'
 import { useSavedTabsStore } from '@/stores/savedTabs'
-import { AgentdDisconnectedError } from '@/api/services/agentd.service'
+import { AgentdDisconnectedError, agentdService } from '@/api/services/agentd.service'
 import { bridgeService } from '@/api/services/bridge.service'
 import { useDraftStore } from '@/stores/drafts'
 import { useHeldPromptsStore } from '@/stores/heldPrompts'
@@ -1320,5 +1320,109 @@ describe('useChatStore: tabs in finish order', () => {
       ],
       []
     ])
+  })
+})
+
+describe('useChatStore: suspended for a new agentd', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    listeners.length = 0
+    send.mockReset().mockResolvedValue(undefined)
+    vi.mocked(agentdService.waitFor).mockReturnValue(new Promise(() => {}))
+  })
+
+  const sentOps = () =>
+    (send.mock.calls as unknown[][]).map(([line]) => (line as { op: string }).op)
+
+  const emitStarted = () =>
+    emit({
+      type: 'started',
+      id: null,
+      tab: 't1',
+      session_id: 's1',
+      working: false,
+      profile: null,
+      account: 'office',
+      cwd: 'C:\\work'
+    })
+
+  it('should send a prompt written while Claude stops once it is back', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    chat.send('t1', 'Weiter so', [])
+    expect(sentOps()).not.toContain('send')
+
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    expect(chat.tabs[0]!.pending).toHaveLength(1)
+    expect(useDraftStore().draftOf('t1').text).toBe('')
+
+    void chat.wake('t1')
+    emitStarted()
+    expect(sentOps().slice(-2)).toEqual(['start', 'send'])
+  })
+
+  it('should bring back a Claude that exits only after the swap was given up', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    void chat.wake('t1')
+    expect(sentOps()).not.toContain('start')
+
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    expect(sentOps()).toContain('start')
+  })
+
+  it('should send directly again once a chat is back, however it came back', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    // Given up before Claude exited, and then the connection dropped.
+    void chat.suspend('t1')
+    void chat.wake('t1')
+    emit({ type: 'disconnected', machine: null, connection: 1 })
+    emitStarted()
+    send.mockClear()
+
+    chat.send('t1', 'Noch da?', [])
+    expect(sentOps()).toEqual(['send'])
+  })
+
+  it('should stay usable when the stop never went out', async () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+    send.mockRejectedValueOnce(new Error('pipe closed'))
+
+    await expect(chat.suspend('t1')).rejects.toThrow('pipe closed')
+    chat.send('t1', 'Noch da?', [])
+
+    expect(sentOps().at(-1)).toBe('send')
+  })
+
+  it('should not bring back a chat the user stopped meanwhile, and give its prompt back', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    chat.send('t1', 'Weiter so', [])
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    void chat.stopAndWait('t1')
+    void chat.wake('t1')
+
+    expect(sentOps()).not.toContain('start')
+    expect(useDraftStore().draftOf('t1').text).toBe('Weiter so')
+  })
+
+  it('should not start a suspended chat on the old server for a control request', () => {
+    const chat = useChatStore()
+    chat.tabs = [liveTab('t1', null)]
+
+    void chat.suspend('t1')
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    void chat.ensureStarted('t1')
+
+    expect(sentOps()).not.toContain('start')
   })
 })

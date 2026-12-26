@@ -179,6 +179,9 @@ export const useChatStore = defineStore(
     // Messages typed while Claude was still starting; sent once it reports `started`. Reactive, so
     // the pane can tell a chat with a prompt on the way from an empty one.
     const queued = ref(new Map<string, QueuedPrompt[]>())
+    // Chats whose Claude stops for the swap of the agentd server and comes back right after it.
+    // `waking`: the swap is over, but this Claude has not exited yet.
+    const suspended = new Map<string, 'suspended' | 'waking'>()
     // What the user typed for each pending prompt, by its uuid; goes back into the composer if
     // the prompt never reaches Claude. Plain map: images are whole data URLs.
     const sentDrafts = new Map<string, SentDraft>()
@@ -336,6 +339,15 @@ export const useChatStore = defineStore(
       queued.value.delete(id)
     }
 
+    /** Keeps a prompt until Claude runs in the tab, starting it if needed; false when it runs. */
+    const queueForStart = (tab: ChatTabState, entry: QueuedPrompt): boolean => {
+      const isSuspended = suspended.has(tab.id)
+      if (!isSuspended && tab.status !== 'ended' && tab.status !== 'starting') return false
+      queued.value.set(tab.id, [...(queued.value.get(tab.id) ?? []), entry])
+      if (!isSuspended && tab.status === 'ended') start(tab)
+      return true
+    }
+
     /** A prompt waits for Claude to start in this tab. */
     const hasQueued = (id: string) => !!queued.value.get(id)?.length
 
@@ -407,7 +419,12 @@ export const useChatStore = defineStore(
     }
 
     const handleEvent = (event: AgentdEvent) => {
-      if (event.type === 'disconnected') return attach.markDisconnected(event.machine)
+      if (event.type === 'disconnected') {
+        // Their exit will not be heard any more; the reattach starts what still runs.
+        for (const [id, state] of suspended)
+          if (state === 'waking' && tabOf(id)?.machine === event.machine) suspended.delete(id)
+        return attach.markDisconnected(event.machine)
+      }
       if (!('tab' in event) || !event.tab) return
       const id = event.tab
       if (event.type === 'started' && !tabOf(id)) return void attach.adoptStarted()
@@ -421,7 +438,9 @@ export const useChatStore = defineStore(
       const isRefused =
         (event.type === 'error' && !!before && isRefusal(before, event)) ||
         event.type === 'worktree_refused'
-      if (event.type === 'exited' || isRefused) {
+      // A suspended chat keeps what was sent meanwhile: it goes out once its Claude is back.
+      const isSuspendedExit = event.type === 'exited' && suspended.has(id)
+      if ((event.type === 'exited' && !isSuspendedExit) || isRefused) {
         giveBack(id)
         giveBackHeld(id)
       }
@@ -456,7 +475,12 @@ export const useChatStore = defineStore(
       const retry = event.type === 'claude' ? apiRetryOf(event.event, now) : null
       if (retry) update(id, (tab) => ({ ...tab, retry }))
       if (event.type === 'limit') update(id, (tab) => withLimit(tab, event.state, now))
-      if (event.type === 'started') flushQueue(id)
+      if (event.type === 'started') {
+        suspended.delete(id)
+        flushQueue(id)
+      }
+      // `start` reports its own failure in the chat.
+      if (isSuspendedExit && suspended.get(id) === 'waking') wake(id).catch(() => undefined)
       const tab = tabOf(id)
       if (tab && wasBusy && tab.turn === null) {
         refreshRecent(tab.machine)
@@ -684,12 +708,7 @@ export const useChatStore = defineStore(
       sentDrafts.set(prompt.uuid, { text, images })
       rememberImageNames(id, prompt.uuid)
       update(id, (t) => withPendingPrompt(t, prompt))
-      if (tab.status === 'ended' || tab.status === 'starting') {
-        const entry = { uuid: prompt.uuid, content }
-        queued.value.set(id, [...(queued.value.get(id) ?? []), entry])
-        if (tab.status === 'ended') start(tab)
-        return
-      }
+      if (queueForStart(tab, { uuid: prompt.uuid, content })) return
       // Into a running turn: the turn and an open approval stay as they are, and the message gets
       // a uuid, so a stop can still withdraw it while it waits.
       const isRunning = tab.status === 'working' || tab.status === 'asking'
@@ -710,11 +729,7 @@ export const useChatStore = defineStore(
       if (!tab) return
       if (isOffline.value) return keepInDraft(id, text, [])
       const entry = { uuid: crypto.randomUUID(), content: [{ type: 'text' as const, text }] }
-      if (tab.status === 'ended' || tab.status === 'starting') {
-        queued.value.set(id, [...(queued.value.get(id) ?? []), entry])
-        if (tab.status === 'ended') start(tab)
-        return
-      }
+      if (queueForStart(tab, entry)) return
       update(id, (t) => withTurnClock({ ...t, status: 'working', notice: null }, Date.now()))
       void sendNow(id, entry)
     }
@@ -723,7 +738,8 @@ export const useChatStore = defineStore(
     const ensureStarted = async (id: string) => {
       const tab = tabOf(id)
       if (!tab) throw new Error(`no tab ${id}`)
-      if (tab.status !== 'ended' && tab.status !== 'starting') return
+      const isSuspended = suspended.has(id)
+      if (!isSuspended && tab.status !== 'ended' && tab.status !== 'starting') return
       // Its worktree is named after the first prompt; nothing else may make it before that.
       if (tab.isWorktreePlanned && tab.status === 'ended')
         throw new Error(i18n.global.t('worktree.waits_for_prompt'))
@@ -731,9 +747,11 @@ export const useChatStore = defineStore(
         (e) =>
           'tab' in e &&
           e.tab === id &&
-          ['started', 'error', 'exited', 'worktree_refused'].includes(e.type)
+          ['started', 'error', 'exited', 'worktree_refused'].includes(e.type) &&
+          // The swap's own stop; its Claude comes back.
+          !(isSuspended && e.type === 'exited')
       )
-      if (tab.status === 'ended') start(tab)
+      if (tab.status === 'ended' && !isSuspended) start(tab)
       const event = await answer
       if (event.type === 'error') throw new Error(event.message)
       if (event.type === 'worktree_refused') throw new Error(startRefusalNoticeOf(event))
@@ -894,12 +912,40 @@ export const useChatStore = defineStore(
     /** Ends Claude for this tab and resolves once the process is gone. */
     const stopAndWait = async (id: string) => {
       const tab = tabOf(id)
+      // Stopped for good or moved: the swap must not bring it back, and what waited goes back.
+      if (suspended.delete(id) && tab?.status === 'ended') giveBackQueued(id)
       if (!tab || tab.status === 'ended') return
       const exited = agentdService.waitFor((e) => e.type === 'exited' && e.tab === id)
       // Stopping waits for the current turn; interrupting first ends it right away.
       if (tab.status === 'working' || tab.status === 'asking') await interrupt(id)
       await toTab(id, { op: 'stop', tab: id })
       await exited
+    }
+
+    /** Stops an idle chat's Claude for the swap of the agentd server; `wake` brings it back. */
+    const suspend = async (id: string) => {
+      const stopped = stopAndWait(id)
+      suspended.set(id, 'suspended')
+      try {
+        await stopped
+      } catch (error) {
+        // The stop never went out: Claude still runs.
+        suspended.delete(id)
+        throw error
+      }
+    }
+
+    /**
+     * Starts a suspended chat's Claude again and resolves once it runs; its prompts follow. One
+     * that has not exited yet starts when it does.
+     */
+    const wake = async (id: string) => {
+      const tab = tabOf(id)
+      if (!tab) suspended.delete(id)
+      if (!tab || !suspended.has(id)) return
+      if (tab.status !== 'ended') return void suspended.set(id, 'waking')
+      suspended.delete(id)
+      await ensureStarted(id)
     }
 
     /** The session the chat goes on with there; `null` when the move failed. */
@@ -1194,6 +1240,8 @@ export const useChatStore = defineStore(
       queueRemove,
       queueSend,
       stopAndWait,
+      suspend,
+      wake,
       reattach,
       watchMachines: attach.watchMachines,
       isOnlyWatched: attach.isOnlyWatched,

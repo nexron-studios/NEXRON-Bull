@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRestartable } from '../agentdRestart'
+import { hasPendingWakeup, isRestartable } from '../agentdRestart'
 import { newTab, type ChatTabState } from '../chatTab'
 
 const NO_HOLDS = { hasHeld: false, hasQueued: false, isRemote: false }
@@ -57,5 +57,32 @@ describe('isRestartable', () => {
   it('should refuse a chat that is moving to another account', () => {
     expect(isRestartable(tab({ statusBeforeMove: 'idle' }), NO_HOLDS)).toBe(false)
     expect(isRestartable(tab({ moveAfterTurn: '/home/.claude-work' }), NO_HOLDS)).toBe(false)
+  })
+})
+
+describe('hasPendingWakeup', () => {
+  const AT = '2026-12-26T20:00:00Z'
+  const minutesLater = (minutes: number) => Date.parse(AT) + minutes * 60 * 1000
+  const withCalls = (...inputs: Record<string, unknown>[]) =>
+    tab({
+      messages: inputs.map((input, n) => ({
+        uuid: `m${n}`,
+        role: 'assistant' as const,
+        at: AT,
+        blocks: [{ type: 'tool_use' as const, id: `c${n}`, name: 'ScheduleWakeup', input }]
+      }))
+    })
+
+  it('should hold until the round is due and not after it', () => {
+    const loop = withCalls({ delaySeconds: 1200 })
+    expect(hasPendingWakeup(loop, minutesLater(19))).toBe(true)
+    expect(hasPendingWakeup(loop, minutesLater(22))).toBe(false)
+  })
+
+  it('should not hold for a loop that was ended or a chat without one', () => {
+    expect(
+      hasPendingWakeup(withCalls({ delaySeconds: 1200 }, { stop: true }), minutesLater(1))
+    ).toBe(false)
+    expect(hasPendingWakeup(tab(), minutesLater(1))).toBe(false)
   })
 })

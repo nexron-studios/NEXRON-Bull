@@ -10,6 +10,23 @@ export { AgentdDisconnectedError, AgentdTimeoutError, type Machine }
 /** An agentd from before `hello` carried its request id never answers it; give up early. */
 export const HELLO_TIMEOUT_MS = 15 * 1000
 
+/**
+ * Requests that change files or run a command: agentd ending halfway would leave them half done.
+ * `control` carries a rewind, `clear` moves the chat to a new session.
+ */
+const CHANGING_OPS: ReadonlySet<AgentdRequest['op']> = new Set([
+  'run_shell',
+  'control',
+  'clear',
+  'configure',
+  'move_session',
+  'delete_session',
+  'create_profile',
+  'merge_into_preview',
+  'remove_worktree',
+  'tidy_worktree'
+])
+
 type Listener = (event: AgentdEvent) => void
 
 /** Chosen once: a page never moves between the app window and a browser. */
@@ -17,6 +34,7 @@ const transport: AgentdTransport = isDesktopApp() ? tauriTransport : bridgeServi
 
 const listeners = new Set<Listener>()
 interface Waiter {
+  op: AgentdRequest['op']
   machine: Machine
   /** The connection the request went out on, once `agentd_request` said which */
   connection?: number
@@ -31,6 +49,8 @@ const pending = new Map<number, Waiter>()
 // per lost connection, so this stays small.
 const endedConnections = new Set<number>()
 let nextId = 1
+/** Set while this computer's server is swapped; changes wait for it. */
+let localSwap: Promise<void> | null = null
 let unlisten: Promise<() => void> | null = null
 
 const fail = (id: number, error: Error) => {
@@ -96,13 +116,14 @@ export const agentdService = {
     timeoutMs?: number
   ): Promise<Extract<AgentdEvent, { type: T }>> => {
     await ensureListening()
+    if (machine === null && localSwap && CHANGING_OPS.has(message.op)) await localSwap
     const id = nextId++
     const answer = new Promise<AgentdEvent>((resolve, reject) => {
       const timer =
         timeoutMs === undefined
           ? undefined
           : setTimeout(() => fail(id, new AgentdTimeoutError(machine)), timeoutMs)
-      pending.set(id, { machine, resolve, reject, timer })
+      pending.set(id, { op: message.op, machine, resolve, reject, timer })
     })
     const sent = request(JSON.stringify({ ...message, id }), machine).then(
       (connection) => markSentOn(id, connection),
@@ -128,6 +149,22 @@ export const agentdService = {
         resolve(event)
       })
     }),
+
+  /**
+   * Holds back this window's changes on this computer until the returned function is called;
+   * `null` while one still runs there.
+   */
+  holdLocalChanges: (): (() => void) | null => {
+    if ([...pending.values()].some((w) => w.machine === null && CHANGING_OPS.has(w.op))) return null
+    let release = () => {}
+    localSwap = new Promise((resolve) => {
+      release = () => {
+        localSwap = null
+        resolve()
+      }
+    })
+    return release
+  },
 
   onEvent: (listener: Listener): (() => void) => {
     void ensureListening()

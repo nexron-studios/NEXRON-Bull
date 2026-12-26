@@ -6,22 +6,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newTab, type ChatTabState, type TabStatus } from '@/utils/chatTab'
 import { useAgentdRestart } from '../useAgentdRestart'
 
-const { chat, ask, holdLocalChanges, release, restartLocalAgentd, isStale } = vi.hoisted(() => ({
-  chat: {
-    tabs: [] as ChatTabState[],
-    hasQueued: vi.fn(),
-    suspend: vi.fn(),
-    reattach: vi.fn(),
-    wake: vi.fn()
-  },
-  ask: vi.fn(),
-  holdLocalChanges: vi.fn(),
-  release: vi.fn(),
-  restartLocalAgentd: vi.fn(),
-  isStale: { value: true }
-}))
+const { chat, remote, ask, holdLocalChanges, release, restartLocalAgentd, isStale } = vi.hoisted(
+  () => ({
+    chat: {
+      tabs: [] as ChatTabState[],
+      hasQueued: vi.fn(),
+      suspend: vi.fn(),
+      reattach: vi.fn(),
+      wake: vi.fn()
+    },
+    remote: { stateOf: vi.fn(), restore: vi.fn() },
+    ask: vi.fn(),
+    holdLocalChanges: vi.fn(),
+    release: vi.fn(),
+    restartLocalAgentd: vi.fn(),
+    isStale: { value: true }
+  })
+)
 
 vi.mock('@/stores/chat', () => ({ useChatStore: () => chat }))
+vi.mock('@/stores/remoteControl', () => ({ useRemoteControlStore: () => remote }))
 vi.mock('@/composables/useStaleAgentd', () => ({ useStaleAgentd: () => ({ isStale }) }))
 vi.mock('@/api/services/machine.service', () => ({ machineService: { restartLocalAgentd } }))
 vi.mock('@/api/services/agentd.service', async (importOriginal) => ({
@@ -68,6 +72,8 @@ describe('useAgentdRestart', () => {
     isStale.value = true
     chat.tabs = reactive([tab('t1', 'idle'), tab('t2', 'ended')])
     chat.hasQueued.mockReset().mockReturnValue(false)
+    remote.stateOf.mockReset().mockReturnValue('off')
+    remote.restore.mockReset()
     chat.suspend.mockReset().mockResolvedValue(undefined)
     chat.reattach.mockReset().mockResolvedValue(undefined)
     ask.mockReset().mockResolvedValue({ type: 'running', id: 1, tabs: ['t1'] })
@@ -106,6 +112,20 @@ describe('useAgentdRestart', () => {
     expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
     expect(chat.reattach).toHaveBeenCalledWith(null)
     expect(chat.wake.mock.calls.map(([id]) => id)).toEqual(['t1'])
+  })
+
+  it('should swap under a chat the phone steers and have it join again', async () => {
+    chat.tabs = reactive([tab('t1', 'idle'), tab('t3', 'idle')])
+    ask.mockResolvedValue({ type: 'running', id: 1, tabs: ['t1', 't3'] })
+    remote.stateOf.mockImplementation((id: string) => (id === 't1' ? 'on' : 'off'))
+    mountRestart()
+
+    await vi.advanceTimersByTimeAsync(SETTLED_MS)
+    await flushPromises()
+
+    expect(chat.suspend.mock.calls).toEqual([['t1'], ['t3']])
+    expect(restartLocalAgentd).toHaveBeenCalledTimes(1)
+    expect(remote.restore.mock.calls).toEqual([['t1']])
   })
 
   it('should swap the server right after the app starts with quiet chats', async () => {

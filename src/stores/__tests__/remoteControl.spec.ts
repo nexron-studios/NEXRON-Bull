@@ -32,6 +32,17 @@ const bridgeState = (state: string): AgentdEvent => ({
   event: { type: 'system', subtype: 'bridge_state', state }
 })
 
+const started = {
+  type: 'started',
+  id: null,
+  tab: 't1',
+  session_id: 's1',
+  working: false,
+  profile: null,
+  account: 'office',
+  cwd: '/work'
+} as AgentdEvent
+
 const openIdleTab = () => {
   const tab = newTab({
     id: 't1',
@@ -128,18 +139,41 @@ describe('useRemoteControlStore', () => {
 
     emit({ type: 'exited', tab: 't1', code: 0 })
     expect(remote.stateOf('t1')).toBe('off')
-    emit({
-      type: 'started',
-      id: null,
-      tab: 't1',
-      session_id: 's1',
-      working: false,
-      profile: null,
-      account: 'office',
-      cwd: '/work'
-    } as AgentdEvent)
+    emit(started)
 
     await vi.waitFor(() => expect(remote.stateOf('t1')).toBe('on'))
     expect(controlRequests()).toHaveLength(2)
+  })
+
+  it('restores it for a tab whose stopped Claude reported its bridge as gone', async () => {
+    ask.mockResolvedValue({ type: 'control_result', tab: 't1', response: {} })
+    const remote = useRemoteControlStore()
+    await remote.toggle('t1')
+    // On its way out Claude says the bridge is gone, which reads like the user turning it off.
+    emit(bridgeState('disconnected'))
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    emit(started)
+    expect(controlRequests()).toHaveLength(1)
+
+    remote.restore('t1')
+
+    await vi.waitFor(() => expect(remote.stateOf('t1')).toBe('on'))
+    expect(controlRequests()).toEqual([
+      { subtype: 'remote_control', enabled: true },
+      { subtype: 'remote_control', enabled: true }
+    ])
+  })
+
+  it('restores nothing for a tab that is on, or whose Claude has ended', async () => {
+    ask.mockResolvedValue({ type: 'control_result', tab: 't1', response: {} })
+    const remote = useRemoteControlStore()
+    await remote.toggle('t1')
+
+    remote.restore('t1')
+    emit({ type: 'exited', tab: 't1', code: 0 })
+    useChatStore().tabs = useChatStore().tabs.map((tab) => ({ ...tab, status: 'ended' }))
+    remote.restore('t1')
+
+    expect(controlRequests()).toHaveLength(1)
   })
 })

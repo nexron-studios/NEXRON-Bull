@@ -82,7 +82,9 @@ be renamed but not replaced), then kills the process on the server port. Whateve
 starts the new server, and the stopped chats resume there at once, which restores their scheduled
 tasks; prompts and changes sent meanwhile wait and go out then (`chat.suspend`/`wake`,
 `agentdService.holdLocalChanges`). If something holds it up, it tries again after 15 s, and after
-a failed swap at growing intervals.
+a failed swap at growing intervals. A chat the phone steers over Remote Control is swapped like any
+other (Jonas, 26.12.2026; it used to hold every update back): its new Claude joins claude.ai again
+(`remoteControl.restore`), which the Claude app lists as a new session.
 
 Claude itself runs from a copy as well (`agentd/src/claude_copy.rs`, Windows only): one per
 version in `%USERPROFILE%\.nexron-chat\claude\<version>\`, so tabs never lock the installed

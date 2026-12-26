@@ -51,8 +51,7 @@ export const useAgentdRestart = () => {
   const isQuietTab = (tab: ChatTabState) =>
     isRestartable(tab, {
       hasHeld: held.heldOf(tab.id).length > 0,
-      hasQueued: chat.hasQueued(tab.id),
-      isRemote: remote.stateOf(tab.id) !== 'off'
+      hasQueued: chat.hasQueued(tab.id)
     })
   const isQuiet = computed(() => localTabs.value.every(isQuietTab))
   const isDue = computed(() => isStale.value && isQuiet.value)
@@ -108,6 +107,7 @@ export const useAgentdRestart = () => {
     if (await isHeldUp()) return false
     const release = agentdService.holdLocalChanges()
     if (!release) return false
+    const steered = localTabs.value.filter((tab) => remote.stateOf(tab.id) !== 'off')
     try {
       await suspendIdle(suspended)
       await machineService.restartLocalAgentd()
@@ -117,6 +117,8 @@ export const useAgentdRestart = () => {
       // start says so itself.
       const woken = Promise.allSettled(suspended.map((id) => chat.wake(id)))
       await Promise.race([woken, promiseTimeout(WAKE_TIMEOUT_MS)])
+      // The phone loses a chat it steered unless its new Claude joins claude.ai again.
+      for (const { id } of steered) remote.restore(id)
       release()
     }
   }

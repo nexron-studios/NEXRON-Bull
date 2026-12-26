@@ -43,6 +43,26 @@ for (const { path, ready } of SCREENS) {
   })
 }
 
+test('the notice of a lost bridge sits above the page, not over it', async ({
+  page,
+  fakeBridge
+}) => {
+  await page.goto('/')
+  await expect(page.getByText(OPEN_CHAT_TITLE).filter({ visible: true }).first()).toBeVisible()
+  fakeBridge.isUp = false
+  await fakeBridge.drop()
+  // With the full stop: a chat's own notice starts "No connection to <machine>".
+  const notice = page.getByRole('status').filter({ hasText: /No connection\.|Keine Verbindung\./ })
+  await expect(notice).toBeVisible({ timeout: 10_000 })
+  // Laid over the page it once hid the phone's machine tabs.
+  const gap = await notice.evaluate((el) => {
+    const below = el.nextElementSibling
+    if (!below) throw new Error('nothing below the notice')
+    return below.getBoundingClientRect().top - el.getBoundingClientRect().bottom
+  })
+  expect(gap, 'px between the notice and the page below it').toBeGreaterThanOrEqual(0)
+})
+
 test.describe('with five machines', () => {
   test.use({ machines: ['mac', 'studio-pc', 'workstation-in-the-office', OFFLINE_MACHINE] })
 

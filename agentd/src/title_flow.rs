@@ -96,13 +96,29 @@ impl<W: Write + Send + 'static> Daemon<W> {
         if !carried.is_new {
             return;
         }
-        let title = self.titles.get(session_id).or_else(|| {
-            let transcript = find_transcript(Some(from.to_path_buf()), session_id).ok().flatten()?;
-            titles::clean(&catalog::title_of(&transcript)?)
-        });
+        let title = self.titles.get(session_id).or_else(|| transcript_title(Some(from.to_path_buf()), session_id));
         if let Some(title) = title {
             self.titles.set(&carried.session_id, &title, now_ms());
         }
+    }
+
+    /// `retitle` names a chat after the messages Bull sends. One that gets its prompts from outside
+    /// (the Claude app over Remote Control) would stay unnamed in every app: when a turn ends it
+    /// takes what the lists show for it. A message sent through Bull later names it as usual.
+    pub(crate) fn name_untitled(&self, tab: &str) {
+        // A title call under way brings the better name; this one would only flash before it.
+        if self.title_waiting().contains_key(tab) {
+            return;
+        }
+        let Some((session_id, profile)) = self.with_session(tab, |session| (session.session_id.clone(), session.params.profile.clone())) else {
+            return;
+        };
+        if self.titles.get(&session_id).is_some() {
+            return;
+        }
+        let Some(title) = transcript_title(profile, &session_id) else { return };
+        self.titles.set(&session_id, &title, now_ms());
+        self.emit(&Event::Title { tab: tab.to_string(), session_id, title });
     }
 
     /// The title of a running tab, sent again to an app that attaches.
@@ -111,6 +127,12 @@ impl<W: Write + Send + 'static> Daemon<W> {
             self.emit(&Event::Title { tab: tab.to_string(), session_id: session_id.to_string(), title });
         }
     }
+}
+
+/// What the lists show for a session Haiku never named: Claude's own title, else the first prompt.
+fn transcript_title(profile: Option<PathBuf>, session_id: &str) -> Option<String> {
+    let transcript = find_transcript(profile, session_id).ok().flatten()?;
+    titles::clean(&catalog::title_of(&transcript)?)
 }
 
 fn now_ms() -> u64 {
